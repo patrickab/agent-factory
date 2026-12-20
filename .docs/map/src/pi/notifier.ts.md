@@ -37,19 +37,20 @@ Invariants:
 ## Imported by
 
 - [`src/pi/supervisor-session.ts`](supervisor-session.ts.md)
+- [`src/pi/thread-supervisors.ts`](thread-supervisors.ts.md)
 - [`src/scenarios/scenario-kit.ts`](../scenarios/scenario-kit.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`startNotifier`](#interface-startNotifier) | function | ×2 | ×2 |  | `src/pi/notifier.ts:58-224` |
-| [`Notifier`](#interface-Notifier) | interface | ×1 | ×1 |  | `src/pi/notifier.ts:43-47` |
+| [`startNotifier`](#interface-startNotifier) | function | ×3 | ×3 |  | `src/pi/notifier.ts:58-224` |
+| [`Notifier`](#interface-Notifier) | interface | ×2 | ×2 |  | `src/pi/notifier.ts:43-47` |
 | [`NotifierOptions`](#interface-NotifierOptions) | interface | ×0 | ×0 |  | `src/pi/notifier.ts:25-41` |
 
 <a id="interface-startNotifier"></a>
 
-**`startNotifier`** · `src/pi/notifier.ts:58-224` · function · ×2 files · ×2 uses
+**`startNotifier`** · `src/pi/notifier.ts:58-224` · function · ×3 files · ×3 uses
 
 ```ts
 export function startNotifier(options: NotifierOptions): Notifier
@@ -57,7 +58,7 @@ export function startNotifier(options: NotifierOptions): Notifier
 
 <a id="interface-Notifier"></a>
 
-**`Notifier`** · `src/pi/notifier.ts:43-47` · interface · ×1 files · ×1 uses
+**`Notifier`** · `src/pi/notifier.ts:43-47` · interface · ×2 files · ×2 uses
 
 ```ts
 export interface Notifier

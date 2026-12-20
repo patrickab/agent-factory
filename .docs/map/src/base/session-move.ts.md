@@ -29,29 +29,20 @@ Invariants:
 - [`src/agents/role-child.ts`](../agents/role-child.ts.md)
 - [`src/pool/pi-slot-host-runner.ts`](../pool/pi-slot-host-runner.ts.md)
 - [`src/task/runner.ts`](../task/runner.ts.md)
+- [`src/task/thread-task.ts`](../task/thread-task.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`moveSession`](#interface-moveSession) | function | ×3 | ×3 | Points the session's folder at `slotDir`. Its file (null before its first run) is rewritten, atomically, only where it… | `src/base/session-move.ts:29-40` |
+| [`sessionFolder`](#interface-sessionFolder) | constant | ×3 | ×4 | The folder the session works in: its header's cwd. | `src/base/session-move.ts:14` |
 | [`lastSlotDir`](#interface-lastSlotDir) | constant | ×2 | ×3 | The slot folder the session ran in last, null before its first run. | `src/base/session-move.ts:17` |
-| [`moveSession`](#interface-moveSession) | function | ×2 | ×2 | Points the session's folder at `slotDir`. Its file (null before its first run) is rewritten, atomically, only where it… | `src/base/session-move.ts:29-40` |
-| [`sessionFolder`](#interface-sessionFolder) | constant | ×2 | ×3 | The folder the session works in: its header's cwd. | `src/base/session-move.ts:14` |
 | [`rewriteSessionPaths`](#interface-rewriteSessionPaths) | function | ×0 | ×0 | Replaces `fromDir` by `toDir` wherever `fromDir` stands as a whole path prefix. | `src/base/session-move.ts:20-23` |
-
-<a id="interface-lastSlotDir"></a>
-
-**`lastSlotDir`** · `src/base/session-move.ts:17` · constant · ×2 files · ×3 uses
-
-```ts
-export const lastSlotDir
-```
-
-The slot folder the session ran in last, null before its first run.
 
 <a id="interface-moveSession"></a>
 
-**`moveSession`** · `src/base/session-move.ts:29-40` · function · ×2 files · ×2 uses
+**`moveSession`** · `src/base/session-move.ts:29-40` · function · ×3 files · ×3 uses
 
 ```ts
 export async function moveSession(session: Session, sessionFile: string | null, slotDir: string): Promise<void>
@@ -62,13 +53,23 @@ names a slot no longer behind the folder: a header from before session folders, 
 
 <a id="interface-sessionFolder"></a>
 
-**`sessionFolder`** · `src/base/session-move.ts:14` · constant · ×2 files · ×3 uses
+**`sessionFolder`** · `src/base/session-move.ts:14` · constant · ×3 files · ×4 uses
 
 ```ts
 export const sessionFolder
 ```
 
 The folder the session works in: its header's cwd.
+
+<a id="interface-lastSlotDir"></a>
+
+**`lastSlotDir`** · `src/base/session-move.ts:17` · constant · ×2 files · ×3 uses
+
+```ts
+export const lastSlotDir
+```
+
+The slot folder the session ran in last, null before its first run.
 
 <a id="interface-rewriteSessionPaths"></a>
 

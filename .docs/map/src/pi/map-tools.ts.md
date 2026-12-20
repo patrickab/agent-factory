@@ -47,11 +47,11 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`mapToolContext`](#interface-mapToolContext) | function | ×2 | ×3 | The map context of the repository `cwd` is a checkout of, at `commit`. | `src/pi/map-tools.ts:64-66` |
+| [`mapToolContext`](#interface-mapToolContext) | function | ×2 | ×4 | The map context of the repository `cwd` is a checkout of, at `commit`. | `src/pi/map-tools.ts:64-66` |
 | [`registerSupervisorMapRead`](#interface-registerSupervisorMapRead) | function | ×2 | ×2 | A supervisor session's read-only `map_read`: the repository its cwd is a checkout of, at HEAD; no plan, so nothing is… | `src/pi/map-tools.ts:364-366` |
 | [`MAP_TOOL_SPECS`](#interface-MAP_TOOL_SPECS) | constant | ×1 | ×2 | The map tools on a full context, Pi-free: the agent tool table (`agent-tools.ts`) serves them too. | `src/pi/map-tools.ts:328-349` |
 | [`MapTool`](#interface-MapTool) | type | ×1 | ×1 |  | `src/pi/map-tools.ts:77` |
-| [`MapToolContext`](#interface-MapToolContext) | type | ×1 | ×4 | `writes`: the only directories `map_write` may write (a scout's); `scoutDir`: where its writes are recorded. | `src/pi/map-tools.ts:57` |
+| [`MapToolContext`](#interface-MapToolContext) | type | ×1 | ×6 | `writes`: the only directories `map_write` may write (a scout's); `scoutDir`: where its writes are recorded. | `src/pi/map-tools.ts:57` |
 | [`registerMapTools`](#interface-registerMapTools) | function | ×1 | ×1 | Registers the map tools `names`; `context` is asked at every call. | `src/pi/map-tools.ts:357-359` |
 | [`MAP_TOOLS`](#interface-MAP_TOOLS) | constant | ×0 | ×0 |  | `src/pi/map-tools.ts:47` |
 | [`MapAgent`](#interface-MapAgent) | type | ×0 | ×0 | Who calls the map tools: its role, the author its writes name, its plan (null: none) and pi session. | `src/pi/map-tools.ts:51` |
@@ -59,7 +59,7 @@ Facts:
 
 <a id="interface-mapToolContext"></a>
 
-**`mapToolContext`** · `src/pi/map-tools.ts:64-66` · function · ×2 files · ×3 uses
+**`mapToolContext`** · `src/pi/map-tools.ts:64-66` · function · ×2 files · ×4 uses
 
 ```ts
 export async function mapToolContext(cwd: string, commit: string, agent: MapAgent): Promise<MapToolContext>
@@ -97,7 +97,7 @@ export type MapTool<Params, Context>
 
 <a id="interface-MapToolContext"></a>
 
-**`MapToolContext`** · `src/pi/map-tools.ts:57` · type · ×1 files · ×4 uses
+**`MapToolContext`** · `src/pi/map-tools.ts:57` · type · ×1 files · ×6 uses
 
 ```ts
 export type MapToolContext

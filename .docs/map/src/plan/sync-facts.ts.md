@@ -22,23 +22,24 @@ The facts a target sync is built from (contract target-sync), deterministic and 
 
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/plan/target-sync.ts`](target-sync.ts.md)
+- [`src/task/runner.ts`](../task/runner.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`affectedFiles`](#interface-affectedFiles) | function | ×2 | ×3 | The changed files that matter to the touched ones, sorted: changed ∩ touched, plus each changed file a touched file… | `src/plan/sync-facts.ts:69-77` |
-| [`changedFiles`](#interface-changedFiles) | function | ×2 | ×3 | Files `from..to` changes, sorted. | `src/plan/sync-facts.ts:56-58` |
-| [`syncMessage`](#interface-syncMessage) | function | ×2 | ×2 | The message of an affected sync: `conflicts` first (resolving them comes before one's own work), the waves merged in… | `src/plan/sync-facts.ts:92-104` |
-| [`targetGate`](#interface-targetGate) | function | ×2 | ×2 | Whether `commit` of `target` may be synced. A commit no plan landed is proven (`baseProof`, which skips a wave's merge… | `src/plan/sync-facts.ts:33-44` |
-| [`touchedFiles`](#interface-touchedFiles) | function | ×1 | ×1 | Files changed since `base` in `root`: committed plus uncommitted (tracked and untracked), sorted. | `src/plan/sync-facts.ts:61-63` |
+| [`affectedFiles`](#interface-affectedFiles) | function | ×1 | ×2 | The changed files that matter to the touched ones, sorted: changed ∩ touched, plus each changed file a touched file… | `src/plan/sync-facts.ts:69-77` |
+| [`changedFiles`](#interface-changedFiles) | function | ×1 | ×2 | Files `from..to` changes, sorted. | `src/plan/sync-facts.ts:56-58` |
+| [`syncMessage`](#interface-syncMessage) | function | ×1 | ×1 | The message of an affected sync: `conflicts` first (resolving them comes before one's own work), the waves merged in… | `src/plan/sync-facts.ts:92-104` |
+| [`targetGate`](#interface-targetGate) | function | ×1 | ×1 | Whether `commit` of `target` may be synced. A commit no plan landed is proven (`baseProof`, which skips a wave's merge… | `src/plan/sync-facts.ts:33-44` |
 | [`SYNC_DIFF_LINES`](#interface-SYNC_DIFF_LINES) | constant | ×0 | ×0 | Lines of diff one sync message shows at most, over all its files. | `src/plan/sync-facts.ts:26` |
 | [`SyncMessageInput`](#interface-SyncMessageInput) | interface | ×0 | ×0 |  | `src/plan/sync-facts.ts:79-85` |
 | [`TargetGate`](#interface-TargetGate) | type | ×0 | ×0 |  | `src/plan/sync-facts.ts:21` |
+| [`touchedFiles`](#interface-touchedFiles) | function | ×0 | ×0 | Files changed since `base` in `root`: committed plus uncommitted (tracked and untracked), sorted. | `src/plan/sync-facts.ts:61-63` |
 
 <a id="interface-affectedFiles"></a>
 
-**`affectedFiles`** · `src/plan/sync-facts.ts:69-77` · function · ×2 files · ×3 uses
+**`affectedFiles`** · `src/plan/sync-facts.ts:69-77` · function · ×1 files · ×2 uses
 
 ```ts
 export async function affectedFiles(repo: string, commit: string | null, changed: readonly string[], touched: readonly string[]): Promise<string[]>
@@ -49,7 +50,7 @@ imports (repo-map's imports, read at `commit` of `repo`, null = its working tree
 
 <a id="interface-changedFiles"></a>
 
-**`changedFiles`** · `src/plan/sync-facts.ts:56-58` · function · ×2 files · ×3 uses
+**`changedFiles`** · `src/plan/sync-facts.ts:56-58` · function · ×1 files · ×2 uses
 
 ```ts
 export async function changedFiles(cwd: string, from: string, to: string): Promise<string[]>
@@ -59,7 +60,7 @@ Files `from..to` changes, sorted.
 
 <a id="interface-syncMessage"></a>
 
-**`syncMessage`** · `src/plan/sync-facts.ts:92-104` · function · ×2 files · ×2 uses
+**`syncMessage`** · `src/plan/sync-facts.ts:92-104` · function · ×1 files · ×1 uses
 
 ```ts
 export async function syncMessage({ cwd, from, to, files, conflicts }: SyncMessageInput): Promise<string>
@@ -71,7 +72,7 @@ diff, cut at `SYNC_DIFF_LINES` in total; a file cut or left out is named with th
 
 <a id="interface-targetGate"></a>
 
-**`targetGate`** · `src/plan/sync-facts.ts:33-44` · function · ×2 files · ×2 uses
+**`targetGate`** · `src/plan/sync-facts.ts:33-44` · function · ×1 files · ×1 uses
 
 ```ts
 export async function targetGate(repo: string, target: string, commit: string, fallbackOrigin: string | null, env: RunnerEnv): Promise<TargetGate>
@@ -80,16 +81,6 @@ export async function targetGate(repo: string, target: string, commit: string, f
 Whether `commit` of `target` may be synced. A commit no plan landed is proven (`baseProof`, which skips a wave's merge commit; a
 passed, flaky or running proof reused) with `fallbackOrigin` told of its end: every commit the factory authored is
 green already, so the author of an unproven commit is outside it.
-
-<a id="interface-touchedFiles"></a>
-
-**`touchedFiles`** · `src/plan/sync-facts.ts:61-63` · function · ×1 files · ×1 uses
-
-```ts
-export async function touchedFiles(root: string, base: string): Promise<string[]>
-```
-
-Files changed since `base` in `root`: committed plus uncommitted (tracked and untracked), sorted.
 
 <a id="interface-SYNC_DIFF_LINES"></a>
 
@@ -116,3 +107,13 @@ export interface SyncMessageInput
 ```ts
 export type TargetGate
 ```
+
+<a id="interface-touchedFiles"></a>
+
+**`touchedFiles`** · `src/plan/sync-facts.ts:61-63` · function · ×0 files · ×0 uses
+
+```ts
+export async function touchedFiles(root: string, base: string): Promise<string[]>
+```
+
+Files changed since `base` in `root`: committed plus uncommitted (tracked and untracked), sorted.

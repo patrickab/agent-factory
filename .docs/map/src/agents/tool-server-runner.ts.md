@@ -14,3 +14,4 @@ The machine-wide tool server: `bun tool-server-runner.ts`, started on demand by 
 - [`src/base/spawn.ts`](../base/spawn.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
 - [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
+- [`src/pi/thread-supervisors.ts`](../pi/thread-supervisors.ts.md)

@@ -22,7 +22,7 @@
 | [`task/`](src/task.md)                            | ? |
 | [`views/`](src/views.md)                          | ? |
 | [`wave/`](src/wave.md)                            | ? |
-| [`agent-call.ts`](src/agent-call.ts.md)           | `bun agent-call.ts &lt;tool> --session &lt;engine session id>`: runs one tool of the agent tool table (`pi/agent-tools.ts`)… |
+| [`agent-call.ts`](src/agent-call.ts.md)           | CLI entry that runs one factory agent tool for a t3 thread or bound supervisor thread, by engine session id. |
 | [`answer-samples.ts`](src/answer-samples.ts.md)   | Generated sample answers of waves.list, brainstorm.get, plans.get and insights, typed against answers.ts. |
 | [`answer-shapes.json`](src/answer-shapes.json.md) | Generated key-path -> type map of each published answer, with its version; detects breaking changes. |
 | [`answers.ts`](src/answers.ts.md)                 | Closed set of published answer types and shared enumerations (tiers, roles, states, views); imports nothing. |
@@ -30,6 +30,10 @@
 | [`core.ts`](src/core.ts.md)                       | The one module clients import: re-exports ACTIONS, callAction, FactoryError and view types. |
 | [`release.ts`](src/release.ts.md)                 | Release promotion, rollback and status: the current factory code is releases/current, moved only by promote. |
 | [`test-preload.ts`](src/test-preload.ts.md)       | Test preload: fake systemd-run on PATH, private agent dir and memory-store root, 30 s timeout, no role env. |
+
+## Entry points
+
+- [`src/agent-call.ts`](src/agent-call.ts.md) — Per-tool-call child of the t3 tool server
 
 ## Imported by
 
@@ -44,7 +48,7 @@
 | [`SCENARIOS_DIR`](src/release.ts.md#interface-SCENARIOS_DIR) | constant | ×1 | ×1 | The end-to-end scenario tests, relative to the repository. | `src/release.ts:152` |
 | [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:480-492` |
 | [`answerSamples`](src/views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:441-444` |
-| [`computeWaveTable`](src/wave/wave-table.ts.md#interface-computeWaveTable) | function | ×1 | ×1 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:50-79` |
+| [`computeWaveTable`](src/wave/wave-table.ts.md#interface-computeWaveTable) | function | ×1 | ×1 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:52-81` |
 | [`ifMissing`](src/base/util.ts.md#interface-ifMissing) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
 | [`isWaveId`](src/wave/wave-store.ts.md#interface-isWaveId) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:43-45` |
 | [`lookWave`](src/wave/wave-views.ts.md#interface-lookWave) | function | ×1 | ×1 | The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and runs.… | `src/wave/wave-views.ts:156-216` |
@@ -94,7 +98,7 @@ export function answerSamples(): AnswerSamples
 
 One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan and waves.
 
-**`computeWaveTable`** · `src/wave/wave-table.ts:50-79` · function · ×1 files · ×1 uses
+**`computeWaveTable`** · `src/wave/wave-table.ts:52-81` · function · ×1 files · ×1 uses
 
 ```ts
 export async function computeWaveTable(look: WaveLook): Promise<WaveTable>

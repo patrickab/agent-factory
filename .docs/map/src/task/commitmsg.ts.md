@@ -25,7 +25,6 @@ Invariants:
 ## Imported by
 
 - [`src/actions/actions-tasks.ts`](../actions/actions-tasks.ts.md)
-- [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/task/merge.ts`](merge.ts.md)
 - [`src/task/ops.ts`](ops.ts.md)
@@ -41,8 +40,8 @@ Invariants:
 | --- | --- | --- | --- | --- | --- |
 | [`requireConventionalTitle`](#interface-requireConventionalTitle) | function | ×4 | ×4 | Refuses a wave or task title that is no conventional commit subject; `what` names it in the refusal. | `src/task/commitmsg.ts:32-34` |
 | [`commitMessageFallback`](#interface-commitMessageFallback) | function | ×3 | ×3 | The message of a task whose title is used as it is: a conventional title, or the fallback of an invalid answer. | `src/task/commitmsg.ts:37-39` |
-| [`isConventionalTitle`](#interface-isConventionalTitle) | function | ×3 | ×3 |  | `src/task/commitmsg.ts:27-29` |
 | [`CommitMessage`](#interface-CommitMessage) | interface | ×2 | ×3 |  | `src/task/commitmsg.ts:21-25` |
+| [`isConventionalTitle`](#interface-isConventionalTitle) | function | ×2 | ×3 |  | `src/task/commitmsg.ts:27-29` |
 | [`parseCommitMessage`](#interface-parseCommitMessage) | function | ×2 | ×2 | The coder's answer as a commit message, or null when it is not one: a title matching `COMMIT_TITLE_RE` of at most… | `src/task/commitmsg.ts:54-65` |
 | [`COMMIT_MESSAGE_PROMPT`](#interface-COMMIT_MESSAGE_PROMPT) | constant | ×1 | ×1 | What the coder is asked for once the last round passed, when the task title is not a conventional commit title. | `src/task/commitmsg.ts:42-46` |
 | [`commitText`](#interface-commitText) | function | ×1 | ×1 | The message as `git commit -m` takes it. | `src/task/commitmsg.ts:68-70` |
@@ -71,20 +70,20 @@ export function commitMessageFallback(taskTitle: string): CommitMessage
 
 The message of a task whose title is used as it is: a conventional title, or the fallback of an invalid answer.
 
-<a id="interface-isConventionalTitle"></a>
-
-**`isConventionalTitle`** · `src/task/commitmsg.ts:27-29` · function · ×3 files · ×3 uses
-
-```ts
-export function isConventionalTitle(title: string): boolean
-```
-
 <a id="interface-CommitMessage"></a>
 
 **`CommitMessage`** · `src/task/commitmsg.ts:21-25` · interface · ×2 files · ×3 uses
 
 ```ts
 export interface CommitMessage
+```
+
+<a id="interface-isConventionalTitle"></a>
+
+**`isConventionalTitle`** · `src/task/commitmsg.ts:27-29` · function · ×2 files · ×3 uses
+
+```ts
+export function isConventionalTitle(title: string): boolean
 ```
 
 <a id="interface-parseCommitMessage"></a>

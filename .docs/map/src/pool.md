@@ -37,7 +37,7 @@
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`lookPiSlots`](pool/pi-slots.ts.md#interface-lookPiSlots) | function | ×9 | ×8 | The pool as it is, read without a lock. | `src/pool/pi-slots.ts:240-248` |
-| [`PiEvent`](pool/pi-slot-host.ts.md#interface-PiEvent) | type | ×6 | ×19 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
+| [`PiEvent`](pool/pi-slot-host.ts.md#interface-PiEvent) | type | ×8 | ×22 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
 | [`PiSlot`](pool/pi-slots.ts.md#interface-PiSlot) | interface | ×5 | ×7 |  | `src/pool/pi-slots.ts:27-32` |
 | [`SlotDependencies`](pool/pi-slots-folder.ts.md#interface-SlotDependencies) | type | ×3 | ×7 | The cross-repository dependencies a slot folder links, as shared checkouts of the plan `plan` (its name). | `src/pool/pi-slots-folder.ts:26` |
 | [`acquireSlot`](pool/pi-slots.ts.md#interface-acquireSlot) | function | ×3 | ×3 | A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when… | `src/pool/pi-slots.ts:112-128` |
@@ -45,6 +45,7 @@
 | [`Assignment`](pool/pi-slot-host.ts.md#interface-Assignment) | interface | ×2 | ×4 |  | `src/pool/pi-slot-host.ts:26-35` |
 | [`SlotOwner`](pool/pi-slots.ts.md#interface-SlotOwner) | interface | ×2 | ×2 |  | `src/pool/pi-slots.ts:34-37` |
 | [`SlotWait`](pool/pi-slot-host.ts.md#interface-SlotWait) | interface | ×2 | ×2 | When a launch asked for its pi-slot and when it got it, ISO. | `src/pool/pi-slot-host.ts:296-299` |
+| [`isAssistantEnd`](pool/pi-slot-host.ts.md#interface-isAssistantEnd) | constant | ×2 | ×2 |  | `src/pool/pi-slot-host.ts:335` |
 | [`recordLaunch`](pool/pi-slot-host.ts.md#interface-recordLaunch) | function | ×2 | ×2 | Records the `launch` fact of `assignment` (awaited: call it before `startAgent`) and the slot wait before it; the… | `src/pool/pi-slot-host.ts:341-375` |
 | [`slotWaitingFor`](pool/test-slots.ts.md#interface-slotWaitingFor) | function | ×2 | ×2 | Which queue one of `pids` waits for now, null when none. | `src/pool/test-slots.ts:92-95` |
 | [`startAgent`](pool/pi-slot-host.ts.md#interface-startAgent) | function | ×2 | ×2 | Runs `assignment` in the slot's warm pi, starting or replacing its host first when needed. | `src/pool/pi-slot-host.ts:134-150` |
@@ -54,7 +55,6 @@
 | [`SaveDeadHolderWork`](pool/pi-slots.ts.md#interface-SaveDeadHolderWork) | type | ×1 | ×1 | Saves what `deadHolder`, which died holding `slot` without `release`, left in its folder; throws to keep the folder. | `src/pool/pi-slots.ts:46` |
 | [`SlotCheckout`](pool/pi-slots-folder.ts.md#interface-SlotCheckout) | type | ×1 | ×1 |  | `src/pool/pi-slots-folder.ts:24` |
 | [`SlotLease`](pool/pi-slots.ts.md#interface-SlotLease) | interface | ×1 | ×1 |  | `src/pool/pi-slots.ts:39-43` |
-| [`isAssistantEnd`](pool/pi-slot-host.ts.md#interface-isAssistantEnd) | constant | ×1 | ×1 |  | `src/pool/pi-slot-host.ts:335` |
 | [`pool`](pool/pool.ts.md#interface-pool) | function | ×1 | ×1 |  | `src/pool/pool.ts:83-152` |
 | [`runInSlot`](pool/test-slots.ts.md#interface-runInSlot) | function | ×1 | ×1 | `factory slot -- &lt;command...>`: runs `argv` holding a slot (directly with `FACTORY_SLOT_HELD` set); its exit code. | `src/pool/test-slots.ts:98-122` |
 | [`slotPool`](pool/test-slots.ts.md#interface-slotPool) | function | ×1 | ×2 | The queue `name` as this process's environment configures it. | `src/pool/test-slots.ts:49-56` |
@@ -68,7 +68,7 @@ export async function lookPiSlots(): Promise<PiSlotsLook>
 
 The pool as it is, read without a lock.
 
-**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×6 files · ×19 uses
+**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×8 files · ×22 uses
 
 ```ts
 export type PiEvent
@@ -136,6 +136,12 @@ export interface SlotWait
 
 When a launch asked for its pi-slot and when it got it, ISO.
 
+**`isAssistantEnd`** · `src/pool/pi-slot-host.ts:335` · constant · ×2 files · ×2 uses
+
+```ts
+export const isAssistantEnd
+```
+
 **`recordLaunch`** · `src/pool/pi-slot-host.ts:341-375` · function · ×2 files · ×2 uses
 
 ```ts
@@ -199,12 +205,6 @@ export type SlotCheckout
 
 ```ts
 export interface SlotLease
-```
-
-**`isAssistantEnd`** · `src/pool/pi-slot-host.ts:335` · constant · ×1 files · ×1 uses
-
-```ts
-export const isAssistantEnd
 ```
 
 **`pool`** · `src/pool/pool.ts:83-152` · function · ×1 files · ×1 uses

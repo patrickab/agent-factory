@@ -11,6 +11,7 @@
 | Name                                                    | Description |
 | ------------------------------------------------------- | --- |
 | [`architect.role.md`](roles/architect.role.md.md)       | ? |
+| [`coder.role.md`](roles/coder.role.md.md)               | ? |
 | [`orchestrator.role.md`](roles/orchestrator.role.md.md) | ? |
 | [`read-only-shell.md`](roles/read-only-shell.md.md)     | ? |
 | [`reviewer.role.md`](roles/reviewer.role.md.md)         | ? |

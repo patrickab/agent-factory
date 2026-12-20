@@ -2,7 +2,7 @@
 
 Per-repository settings table, tier/role model resolution over defaults.yaml, agent config and factory home paths.
 
-Owns the one `SETTINGS` table (schema, default, scopes repo/task/wave), tolerant checking per scope, per-repo YAML files (`<factoryHome>/repos/<encoded path>.yaml`, which double as repository registration), and resolution of `models`/`roles` merged per name over `defaults.yaml`. Also resolves role tier/model (`roleTier`, `roleModel`, `coderModels`, `taskCoderTier`, the DECISION GATEs), loads the agent configuration (`agents` key of defaults.yaml with `<factoryHome>/agents.yaml` replacing keys whole, including the machine's optional t3 `engine`) and resolves factory extensions (missing one fails the launch).
+Owns the one `SETTINGS` table (schema, default, scopes repo/task/wave), tolerant checking per scope, per-repo YAML files (`<factoryHome>/repos/<encoded path>.yaml`, which double as repository registration), and resolution of `models`/`roles` merged per name over `defaults.yaml`. Also resolves role tier/model (the DECISION GATEs), loads the agent configuration (`agents` key of defaults.yaml with `<factoryHome>/agents.yaml` replacing keys whole, including the machine's optional t3 `engine` and `harnesses`) and resolves factory extensions (missing one fails the launch).
 
 Consumes:
 - defaults.yaml at repo root
@@ -14,13 +14,15 @@ Consumes:
 Provides:
 - SETTINGS, settingsSchema, checkSettings, loadSettings, saveSettings, resolveSettings, registeredRepos, settingsPath
 - roleTier, roleModel, coderModels, taskCoderTier, WAVE_TIERS, TASK_TIERS, MAX_ROUNDS_LIMIT
-- agentConfig (with optional engine: EngineConfig {url, token}), agentConfigPath, factoryExtensions, agentDir, factoryHome, repoDirName, loadDefaults, DEFAULTS_PATH
+- agentConfig (optional engine {url, token}, optional harnesses tier -> harness id), agentConfigPath, factoryExtensions, agentDir, factoryHome, repoDirName, loadDefaults, DEFAULTS_PATH
+- threadHarness(tier): the configured harness of the tier, else "pi-bare"
 
 Invariants:
 - checkSettings drops keys outside the scope (another scope's, removed, `by`) before validating
 - loadDefaults requires every tier and role named
 - agentDir and agentConfig are read on every call so tests and changed files reach the next launch
-- The shipped defaults must set every agent key but `engine`, which is the machine's own; a malformed engine (not url and token strings) fails naming the file
+- The shipped defaults must set every agent key but `engine` and `harnesses`, which are the machine's own; a malformed one fails naming the file and key
+- harnesses keys must be tiers and values non-empty strings
 - A coder task's tier must be one of roles.coder, default the last
 - preview is stored for clients and never acted on
 
@@ -48,6 +50,7 @@ Facts:
 - [`src/agents/agent-roles.ts`](../agents/agent-roles.ts.md)
 - [`src/agents/agent-runs.ts`](../agents/agent-runs.ts.md)
 - [`src/agents/context-launcher.ts`](../agents/context-launcher.ts.md)
+- [`src/agents/role-child.ts`](../agents/role-child.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/agents/tool-server.ts`](../agents/tool-server.ts.md)
 - [`src/base/dependency-checkouts.ts`](dependency-checkouts.ts.md)
@@ -74,6 +77,7 @@ Facts:
 - [`src/task/launch.ts`](../task/launch.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
 - [`src/task/tasks.ts`](../task/tasks.ts.md)
+- [`src/task/thread-task.ts`](../task/thread-task.ts.md)
 - [`src/wave/contracts.ts`](../wave/contracts.ts.md)
 - [`src/wave/gates-prove.ts`](../wave/gates-prove.ts.md)
 - [`src/wave/orchestrator.ts`](../wave/orchestrator.ts.md)
@@ -89,28 +93,29 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`factoryHome`](#interface-factoryHome) | function | ×24 | ×29 |  | `src/base/settings.ts:217-219` |
-| [`resolveSettings`](#interface-resolveSettings) | function | ×10 | ×12 | Each key: the last layer that sets it, else the table's default. `models` and `roles` merge per name over… | `src/base/settings.ts:278-289` |
-| [`loadSettings`](#interface-loadSettings) | function | ×9 | ×9 | A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key. | `src/base/settings.ts:249-257` |
-| [`roleTier`](#interface-roleTier) | function | ×5 | ×5 | The tier `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. | `src/base/settings.ts:293-299` |
+| [`factoryHome`](#interface-factoryHome) | function | ×24 | ×30 |  | `src/base/settings.ts:233-235` |
+| [`resolveSettings`](#interface-resolveSettings) | function | ×10 | ×12 | Each key: the last layer that sets it, else the table's default. `models` and `roles` merge per name over… | `src/base/settings.ts:294-305` |
+| [`loadSettings`](#interface-loadSettings) | function | ×9 | ×9 | A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key. | `src/base/settings.ts:265-273` |
+| [`roleTier`](#interface-roleTier) | function | ×5 | ×5 | The tier `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. | `src/base/settings.ts:309-315` |
 | [`WAVE_TIERS`](#interface-WAVE_TIERS) | constant | ×4 | ×5 | The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks. | `src/base/settings.ts:26` |
-| [`agentConfig`](#interface-agentConfig) | function | ×3 | ×3 | The shipped `agents` with each key the machine file sets replaced; `~/` expanded in every path. | `src/base/settings.ts:144-150` |
+| [`agentConfig`](#interface-agentConfig) | function | ×3 | ×3 | The shipped `agents` with each key the machine file sets replaced; `~/` expanded in every path. | `src/base/settings.ts:148-154` |
 | [`settingsSchema`](#interface-settingsSchema) | function | ×3 | ×3 | The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file. | `src/base/settings.ts:72-74` |
-| [`agentConfigPath`](#interface-agentConfigPath) | function | ×2 | ×3 |  | `src/base/settings.ts:139-141` |
-| [`factoryExtensions`](#interface-factoryExtensions) | function | ×2 | ×2 | Pi's `-e` sources of every factory pi in load order: the factory entry, then the configured extensions, an `npm:` one… | `src/base/settings.ts:204-206` |
-| [`registeredRepos`](#interface-registeredRepos) | function | ×2 | ×5 | The repositories that have a settings file, sorted. | `src/base/settings.ts:241-246` |
-| [`releasesDir`](#interface-releasesDir) | function | ×2 | ×15 | The factory's releases (`src/release.ts`): its link `current` names the commit every runner and Pi's plugin run. | `src/base/settings.ts:222-224` |
-| [`repoDirName`](#interface-repoDirName) | function | ×2 | ×2 | Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per repository, as pi-host names it. | `src/base/settings.ts:227-229` |
-| [`roleModel`](#interface-roleModel) | function | ×2 | ×3 | The model `role` runs on: the model of its `roleTier`. | `src/base/settings.ts:302-304` |
-| [`saveSettings`](#interface-saveSettings) | function | ×2 | ×3 | Checks `settings` like `loadSettings`, drops unknown keys, writes atomically (temp file in the same dir + rename).… | `src/base/settings.ts:263-272` |
-| [`taskCoderTier`](#interface-taskCoderTier) | function | ×2 | ×2 | DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it,… | `src/base/settings.ts:313-318` |
-| [`EngineConfig`](#interface-EngineConfig) | type | ×1 | ×1 |  | `src/base/settings.ts:131` |
+| [`agentConfigPath`](#interface-agentConfigPath) | function | ×2 | ×3 |  | `src/base/settings.ts:143-145` |
+| [`factoryExtensions`](#interface-factoryExtensions) | function | ×2 | ×2 | Pi's `-e` sources of every factory pi in load order: the factory entry, then the configured extensions, an `npm:` one… | `src/base/settings.ts:220-222` |
+| [`registeredRepos`](#interface-registeredRepos) | function | ×2 | ×5 | The repositories that have a settings file, sorted. | `src/base/settings.ts:257-262` |
+| [`releasesDir`](#interface-releasesDir) | function | ×2 | ×15 | The factory's releases (`src/release.ts`): its link `current` names the commit every runner and Pi's plugin run. | `src/base/settings.ts:238-240` |
+| [`repoDirName`](#interface-repoDirName) | function | ×2 | ×2 | Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per repository, as pi-host names it. | `src/base/settings.ts:243-245` |
+| [`roleModel`](#interface-roleModel) | function | ×2 | ×3 | The model `role` runs on: the model of its `roleTier`. | `src/base/settings.ts:318-320` |
+| [`saveSettings`](#interface-saveSettings) | function | ×2 | ×3 | Checks `settings` like `loadSettings`, drops unknown keys, writes atomically (temp file in the same dir + rename).… | `src/base/settings.ts:279-288` |
+| [`taskCoderTier`](#interface-taskCoderTier) | function | ×2 | ×2 | DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it,… | `src/base/settings.ts:329-334` |
+| [`threadHarness`](#interface-threadHarness) | function | ×2 | ×2 | The harness a thread of an agent on `tier` runs on: the configured one, else pi-bare. | `src/base/settings.ts:157-159` |
+| [`EngineConfig`](#interface-EngineConfig) | type | ×1 | ×1 |  | `src/base/settings.ts:133` |
 | [`ResolvedSettings`](#interface-ResolvedSettings) | type | ×1 | ×2 |  | `src/base/settings.ts:65` |
 | [`TASK_TIERS`](#interface-TASK_TIERS) | constant | ×1 | ×1 | The tiers a `tasks.start` task may name, by its role. | `src/base/settings.ts:28` |
-| [`coderModels`](#interface-coderModels) | function | ×1 | ×2 | The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. | `src/base/settings.ts:308-310` |
+| [`coderModels`](#interface-coderModels) | function | ×1 | ×2 | The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. | `src/base/settings.ts:324-326` |
 | [`loadDefaults`](#interface-loadDefaults) | function | ×1 | ×1 | The factory's default tiers and roles: every tier and role named. | `src/base/settings.ts:94-103` |
-| [`settingsPath`](#interface-settingsPath) | function | ×1 | ×1 | `repo` is the primary checkout's absolute path. Encoded, so no two paths share a file. | `src/base/settings.ts:236-238` |
-| [`AgentConfig`](#interface-AgentConfig) | interface | ×0 | ×0 | - `extensions`: pi `-e` sources after the factory entry: "npm:&lt;package>", "builtin:&lt;name>" or a path | `src/base/settings.ts:122-129` |
+| [`settingsPath`](#interface-settingsPath) | function | ×1 | ×1 | `repo` is the primary checkout's absolute path. Encoded, so no two paths share a file. | `src/base/settings.ts:252-254` |
+| [`AgentConfig`](#interface-AgentConfig) | interface | ×0 | ×0 | - `extensions`: pi `-e` sources after the factory entry: "npm:&lt;package>", "builtin:&lt;name>" or a path | `src/base/settings.ts:123-131` |
 | [`DEFAULTS_PATH`](#interface-DEFAULTS_PATH) | constant | ×0 | ×0 |  | `src/base/settings.ts:91` |
 | [`MAX_ROUNDS_LIMIT`](#interface-MAX_ROUNDS_LIMIT) | constant | ×0 | ×0 | DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT) | `src/base/settings.ts:24` |
 | [`ModelSettings`](#interface-ModelSettings) | type | ×0 | ×0 |  | `src/base/settings.ts:64` |
@@ -121,7 +126,7 @@ Facts:
 
 <a id="interface-factoryHome"></a>
 
-**`factoryHome`** · `src/base/settings.ts:217-219` · function · ×24 files · ×29 uses
+**`factoryHome`** · `src/base/settings.ts:233-235` · function · ×24 files · ×30 uses
 
 ```ts
 export function factoryHome(): string
@@ -129,7 +134,7 @@ export function factoryHome(): string
 
 <a id="interface-resolveSettings"></a>
 
-**`resolveSettings`** · `src/base/settings.ts:278-289` · function · ×10 files · ×12 uses
+**`resolveSettings`** · `src/base/settings.ts:294-305` · function · ×10 files · ×12 uses
 
 ```ts
 export function resolveSettings(layers: readonly StoredSettings[]): ResolvedSettings
@@ -140,7 +145,7 @@ merge per name over `defaults.yaml`.
 
 <a id="interface-loadSettings"></a>
 
-**`loadSettings`** · `src/base/settings.ts:249-257` · function · ×9 files · ×9 uses
+**`loadSettings`** · `src/base/settings.ts:265-273` · function · ×9 files · ×9 uses
 
 ```ts
 export async function loadSettings(repo: string): Promise<StoredSettings>
@@ -150,7 +155,7 @@ A missing file is `{}`. An invalid file throws an `Error` naming the file and th
 
 <a id="interface-roleTier"></a>
 
-**`roleTier`** · `src/base/settings.ts:293-299` · function · ×5 files · ×5 uses
+**`roleTier`** · `src/base/settings.ts:309-315` · function · ×5 files · ×5 uses
 
 ```ts
 export function roleTier(settings: ModelSettings, role: ModelRole, tier?: Tier): Tier
@@ -170,7 +175,7 @@ The tiers a role and a wave's task may run on: mini serves only supervisor scout
 
 <a id="interface-agentConfig"></a>
 
-**`agentConfig`** · `src/base/settings.ts:144-150` · function · ×3 files · ×3 uses
+**`agentConfig`** · `src/base/settings.ts:148-154` · function · ×3 files · ×3 uses
 
 ```ts
 export function agentConfig(): AgentConfig
@@ -190,7 +195,7 @@ The settings `scope` takes, each optional, no other key: an action's param and t
 
 <a id="interface-agentConfigPath"></a>
 
-**`agentConfigPath`** · `src/base/settings.ts:139-141` · function · ×2 files · ×3 uses
+**`agentConfigPath`** · `src/base/settings.ts:143-145` · function · ×2 files · ×3 uses
 
 ```ts
 export function agentConfigPath(): string
@@ -198,7 +203,7 @@ export function agentConfigPath(): string
 
 <a id="interface-factoryExtensions"></a>
 
-**`factoryExtensions`** · `src/base/settings.ts:204-206` · function · ×2 files · ×2 uses
+**`factoryExtensions`** · `src/base/settings.ts:220-222` · function · ×2 files · ×2 uses
 
 ```ts
 export function factoryExtensions(): string[]
@@ -208,7 +213,7 @@ Pi's `-e` sources of every factory pi in load order: the factory entry, then the
 
 <a id="interface-registeredRepos"></a>
 
-**`registeredRepos`** · `src/base/settings.ts:241-246` · function · ×2 files · ×5 uses
+**`registeredRepos`** · `src/base/settings.ts:257-262` · function · ×2 files · ×5 uses
 
 ```ts
 export async function registeredRepos(): Promise<string[]>
@@ -218,7 +223,7 @@ The repositories that have a settings file, sorted.
 
 <a id="interface-releasesDir"></a>
 
-**`releasesDir`** · `src/base/settings.ts:222-224` · function · ×2 files · ×15 uses
+**`releasesDir`** · `src/base/settings.ts:238-240` · function · ×2 files · ×15 uses
 
 ```ts
 export function releasesDir(): string
@@ -228,7 +233,7 @@ The factory's releases (`src/release.ts`): its link `current` names the commit e
 
 <a id="interface-repoDirName"></a>
 
-**`repoDirName`** · `src/base/settings.ts:227-229` · function · ×2 files · ×2 uses
+**`repoDirName`** · `src/base/settings.ts:243-245` · function · ×2 files · ×2 uses
 
 ```ts
 export function repoDirName(repo: string): string
@@ -238,7 +243,7 @@ Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per rep
 
 <a id="interface-roleModel"></a>
 
-**`roleModel`** · `src/base/settings.ts:302-304` · function · ×2 files · ×3 uses
+**`roleModel`** · `src/base/settings.ts:318-320` · function · ×2 files · ×3 uses
 
 ```ts
 export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier): string
@@ -248,7 +253,7 @@ The model `role` runs on: the model of its `roleTier`.
 
 <a id="interface-saveSettings"></a>
 
-**`saveSettings`** · `src/base/settings.ts:263-272` · function · ×2 files · ×3 uses
+**`saveSettings`** · `src/base/settings.ts:279-288` · function · ×2 files · ×3 uses
 
 ```ts
 export async function saveSettings(repo: string, settings: StoredSettings, by?: string): Promise<void>
@@ -259,7 +264,7 @@ Checks `settings` like `loadSettings`, drops unknown keys, writes atomically (te
 
 <a id="interface-taskCoderTier"></a>
 
-**`taskCoderTier`** · `src/base/settings.ts:313-318` · function · ×2 files · ×2 uses
+**`taskCoderTier`** · `src/base/settings.ts:329-334` · function · ×2 files · ×2 uses
 
 ```ts
 export function taskCoderTier(settings: ModelSettings, role: TaskRole, tier?: Tier): Tier
@@ -267,9 +272,19 @@ export function taskCoderTier(settings: ModelSettings, role: TaskRole, tier?: Ti
 
 DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it, else the `coder` role's default
 
+<a id="interface-threadHarness"></a>
+
+**`threadHarness`** · `src/base/settings.ts:157-159` · function · ×2 files · ×2 uses
+
+```ts
+export function threadHarness(tier: Tier): string
+```
+
+The harness a thread of an agent on `tier` runs on: the configured one, else pi-bare.
+
 <a id="interface-EngineConfig"></a>
 
-**`EngineConfig`** · `src/base/settings.ts:131` · type · ×1 files · ×1 uses
+**`EngineConfig`** · `src/base/settings.ts:133` · type · ×1 files · ×1 uses
 
 ```ts
 export type EngineConfig
@@ -295,7 +310,7 @@ The tiers a `tasks.start` task may name, by its role.
 
 <a id="interface-coderModels"></a>
 
-**`coderModels`** · `src/base/settings.ts:308-310` · function · ×1 files · ×2 uses
+**`coderModels`** · `src/base/settings.ts:324-326` · function · ×1 files · ×2 uses
 
 ```ts
 export function coderModels(settings: ModelSettings, specs: readonly { key: string; model?: Tier }[]): Record<string, string>
@@ -315,7 +330,7 @@ The factory's default tiers and roles: every tier and role named.
 
 <a id="interface-settingsPath"></a>
 
-**`settingsPath`** · `src/base/settings.ts:236-238` · function · ×1 files · ×1 uses
+**`settingsPath`** · `src/base/settings.ts:252-254` · function · ×1 files · ×1 uses
 
 ```ts
 export function settingsPath(repo: string): string
@@ -325,7 +340,7 @@ export function settingsPath(repo: string): string
 
 <a id="interface-AgentConfig"></a>
 
-**`AgentConfig`** · `src/base/settings.ts:122-129` · interface · ×0 files · ×0 uses
+**`AgentConfig`** · `src/base/settings.ts:123-131` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface AgentConfig
@@ -336,6 +351,7 @@ export interface AgentConfig
 - `hiddenTools`: tools no role sees
 - `prompts`, `fastPrompts`: per role the fragment files leading its (fast-lane) system prompt
 - `engine`: the machine's t3 engine (`base/engine.ts`); absent: agents run on Pi
+- `harnesses`: tier -> harness id of the threads the factory starts (`threadHarness`); absent: pi-bare
 
 <a id="interface-DEFAULTS_PATH"></a>
 

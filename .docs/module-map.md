@@ -8,7 +8,7 @@
 .
 ├── .gitignore                       Git ignore list: node_modules/ and .runs/.
 ├── AGENTS.md                        Rules every change keeps: design, safety, formats, simplicity, decision gates, tests, directory/tier layout.
-├── README.md                        Concepts, invariants, lifecycles, target sync, factory.yaml keys, install, state layout and run facts of the factory.
+├── README.md                        Concepts, invariants, lifecycles, target sync, factory.yaml keys, install, state layout and thread facts of the factory.
 ├── VIEWS.md                         The view contract: agent text, FactoryCard shape, notices, wave table, Pi card/widget/tree/agents-table grid, details.
 ├── bun.lock                         ?
 ├── bunfig.toml                      Bun config: preloads src/test-preload.ts before every test file.
@@ -17,6 +17,7 @@
 ├── package.json                     Package manifest: exports core/answers/answer-samples, `factory` bin, scripts, Pi extension entry, pinned deps.
 ├── roles/                           ?
 │   ├── architect.role.md            ?
+│   ├── coder.role.md                ?
 │   ├── orchestrator.role.md         ?
 │   ├── read-only-shell.md           ?
 │   ├── reviewer.role.md             ?
@@ -35,6 +36,7 @@
 │   │   ├── actions-contracts.ts     contracts.apply: change one contract fact (a memory-store op) and tell the waves that list it.
 │   │   ├── actions-decisions.ts     The decisions namespace: lists a session's decisions and records ones the supervisor took on the owner's behalf.
 │   │   ├── actions-gates.ts         gates.prove: run a branch's merge_gates in the background, plus notices of ended/interrupted proofs.
+│   │   ├── actions-grants.ts        The grants namespace: the CLI-only steps through which a thread outside the factory's process (a gigachad thread)…
 │   │   ├── actions-help.ts          help: one action's full text, or every action one line each.
 │   │   ├── actions-insights.ts      The insights namespace: `insights`, the waves' tables aggregated (`stats/insights.ts`, contracts insights-answer and…
 │   │   ├── actions-map.ts           The map namespace: `map.agentView`, what an agent of a role sees of a repository's map (`agentMapView`), part by part…
@@ -47,11 +49,11 @@
 │   │   ├── actions-waves.ts         waves.* actions: start, add, get, table, list, retry, cancel, remove, message, update.
 │   │   ├── factory-tool.ts          The `factory` Pi tool built from ACTIONS: role-scoped description, merged schema, call and view.
 │   │   └── namespaces.ts            The namespace list, the ACTIONS table, ActionName types and callAction (params checked once by schema).
-│   ├── agent-call.ts                `bun agent-call.ts <tool> --session <engine session id>`: runs one tool of the agent tool table (`pi/agent-tools.ts`)…
+│   ├── agent-call.ts                CLI entry that runs one factory agent tool for a t3 thread or bound supervisor thread, by engine session id.
 │   ├── agents/                      ?
 │   │   ├── agent-contexts.ts        Append-only context records per agent session: launch parts and first-answer cache share.
 │   │   ├── agent-roles.ts           The one role table ROLES (contexts, tools, extension, plan value) from which every role list derives.
-│   │   ├── agent-runs.ts            Agent records: one jsonl line per agent launch per caller, plus the one session-file finder.
+│   │   ├── agent-runs.ts            Agent records (one jsonl line per launch per caller), the one session-file finder and the session-to-threads map.
 │   │   ├── context-launcher.ts      Renders a role's system prompt and first message from the role table and launcher inputs.
 │   │   ├── context-map.ts           Builds the map parts of agents' launch contexts from repo-map, and the per-role view of them that map.agentView answers.
 │   │   ├── map-use.ts               Per-plan log of map deliveries, reads and writes (map-use.jsonl) and the plan's cached map report.
@@ -61,8 +63,9 @@
 │   │   ├── scout-runner.ts          Detached runner of one scout: queue slot, role child in a pi-slot at the snapshot, report.md with MEMORY section.
 │   │   ├── scouts.ts                Scout domain: declaration/state log, detached job, view, cancel, join-by-concern, send with folder snapshot.
 │   │   ├── session-figures.ts       An agent's figures from the entries of its Pi session files (contract `agent-table`), without I/O.
+│   │   ├── thread-transcript.ts     A t3 thread's transcript in Pi's shapes, so every reader of Pi messages, entries and usage reads a thread as a Pi…
 │   │   ├── tool-server-runner.ts    The machine-wide tool server: `bun tool-server-runner.ts`, started on demand by its client (`tool-server.ts`) with…
-│   │   ├── tool-server.ts           The client of the machine-wide tool server (`tool-server-runner.ts`): the MCP server under the name `factory` that…
+│   │   ├── tool-server.ts           The client of the machine-wide tool server (`tool-server-runner.ts`): two MCP servers under the name `factory`, on…
 │   │   └── wave-flow.ts             How a wave's time flowed between its tasks and agents (contract agent-table `WaveFlow`), pure over spans in ms since…
 │   ├── answer-samples.ts            Generated sample answers of waves.list, brainstorm.get, plans.get and insights, typed against answers.ts.
 │   ├── answer-shapes.json           Generated key-path -> type map of each published answer, with its version; detects breaking changes.
@@ -96,8 +99,8 @@
 │   │   └── notify.ts                Pure rules for which notices a session is owed: wave, task, reviewer, peer, silence, folded notices and their keys.
 │   ├── pi/                          ?
 │   │   ├── agent-tools.ts           The agent tool table: every factory tool a t3 thread may get, Pi-free, by name. The tool server…
-│   │   ├── agent-values.ts          Agent values a factory agent's tools and hooks read, from the slot host's assignment file or a thread record.
-│   │   ├── brainstorm-session.ts    Brainstorm tool and per-turn change diff, scoped to the session's own records, for a marked brainstorm session.
+│   │   ├── agent-values.ts          Agent values a factory agent's tools and hooks read, from the slot host's assignment file.
+│   │   ├── brainstorm-session.ts    Brainstorm tool and change digests, scoped to the session's own records, for Pi and thread supervisor sessions.
 │   │   ├── cards-tui.ts             Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch.
 │   │   ├── defaults-command.ts      `/factory-defaults`: shows a repository's tier models and role tiers and stores a pick via settings.set.
 │   │   ├── factory-agent.ts         The extension every factory pi loads first: role tool visibility, every role's extension, run-fact recording.
@@ -113,6 +116,7 @@
 │   │   ├── supervisor-session.ts    The supervisor (task-less) session part of the extension: notifier, waves widget, brainstorm tools, commands.
 │   │   ├── task-detail-tui.ts       Scrollable framed TUI window for a task, orchestrator, reviewer or architect detail.
 │   │   ├── task-session.ts          A factory task's own Pi session: round pipeline, output limits, worktree guard, target sync, task tools and verbs.
+│   │   ├── thread-supervisors.ts    Delivery of factory notices to thread supervisors (contract supervisor-delivery, Notice delivery): one notifier…
 │   │   └── tool.ts                  The `factory` tool in Pi and `factoryCall`: every action runs in a CLI child of the checkout on disk.
 │   ├── plan/                        ?
 │   │   ├── architect-runner.ts      Detached runner entry for the architect job: one turn, then the plan's approval again.
@@ -158,18 +162,20 @@
 │   │   ├── map-gaps.ts              Map gaps a change leaves: headerless code files, overviews made stale and stale file notes, via repo-map at a commit.
 │   │   ├── merge.ts                 The merge step of a task or wave: commit, bring the target in, merge gates, guarded move of the target branch.
 │   │   ├── move-target.sh           Shell program that moves a target branch to a task's commit under the merge lock (fast-forward or compare-and-swap).
-│   │   ├── ops.ts                   Operations of a task in its Pi session (start, retry, cancel, init, reviewed, resume, merge) over an explicit OpsDeps.
+│   │   ├── ops.ts                   Operations of a factory task (verbs, round end, settle, merge, resume) over OpsDeps, for Pi and thread coders.
 │   │   ├── output-limits.ts         Counts a coder's output tokens per round/report span over its session entries and decides when to tell or stop it.
 │   │   ├── pipeline.ts              Control flow of one task round over injected steps: gates, protected paths, tests, map gaps, then reviewing or merging.
 │   │   ├── review-browser.ts        The reviewer's browser on the running preview: the values a review with a ready preview gets, the one agent-browser…
 │   │   ├── reviewer.ts              The reviewer child: shows the diff via read_diff, reads its verdict (Pi tool call or thread handoff) into a ReviewerRun.
-│   │   ├── runner.ts                Detached per-message process that runs a task's agent in a pi-slot until the task rests, feeding it inbox lines.
+│   │   ├── runner.ts                Detached per-message process that runs a task's agent (Pi or t3 thread) in a pi-slot until the task rests.
 │   │   ├── session-inbox.ts         Reads of a task's Pi session file (factory entries) and its inbox of follow-up messages.
 │   │   ├── state.ts                 Pure task state: session entry shapes, the reducer that rebuilds a task Snapshot, round budget and coder feedback texts.
 │   │   ├── task-shape.ts            Shape of a wave task's body (one text or change/contracts/tests): types, validator, test-file reader and markdown.
 │   │   ├── task-steps.ts            Task steps that need nothing of its wave: its diff, a command to a resting task, and what removing it would drop.
-│   │   ├── task-views.ts            The task as clients see it (TaskView), read from its session file, with timeline, scouts and per-action refusals.
+│   │   ├── task-views.ts            The task as clients see it (TaskView), read from its session, with timeline, scouts and per-action refusals.
 │   │   ├── tasks.ts                 The factory's list of tasks outside any Pi session: one JSON record per task and the task lock.
+│   │   ├── thread-task.ts           A task's coder or documenter as a t3 thread (contract thread-coders): the task flow the factory Pi extension runs for a…
+│   │   ├── tool-outbox.ts           A thread coder's tool outbox: what its tools (`pi/agent-tools.ts`, in the tool server's process) hand to the task…
 │   │   └── worktree-sync.ts         Brings a running coder's worktree up to a commit of its mainBranch (contract target-sync, task side). A merge, never a…
 │   ├── test-preload.ts              Test preload: fake systemd-run on PATH, private agent dir and memory-store root, 30 s timeout, no role env.
 │   ├── views/                       ?
@@ -219,6 +225,10 @@
 │       └── wave-wait.ts             tasks.wait: polls watched tasks, waves and gate proofs until all rest, one needs attention, or the timeout passes.
 └── tsconfig.json                    Strict noEmit TypeScript config over src/ and scripts/, Bun types, .ts imports allowed.
 ```
+
+## Entry points
+
+- [`src/agent-call.ts`](map/src/agent-call.ts.md) — Per-tool-call child of the t3 tool server
 
 ## Pages
 

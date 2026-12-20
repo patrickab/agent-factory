@@ -13,9 +13,9 @@ A wave's table (contract agent-table): one row per agent of its look with its se
 - [`src/agents/metrics.ts`](../agents/metrics.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/agents/session-figures.ts`](../agents/session-figures.ts.md)
+- [`src/agents/thread-transcript.ts`](../agents/thread-transcript.ts.md)
 - [`src/agents/wave-flow.ts`](../agents/wave-flow.ts.md)
 - [`src/answers.ts`](../answers.ts.md)
-- [`src/task/session-inbox.ts`](../task/session-inbox.ts.md)
 - [`src/task/state.ts`](../task/state.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
 - [`src/wave/role-figures.ts`](role-figures.ts.md)
@@ -34,12 +34,12 @@ A wave's table (contract agent-table): one row per agent of its look with its se
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`computeWaveTable`](#interface-computeWaveTable) | function | ×3 | ×3 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:50-79` |
-| [`waveTable`](#interface-waveTable) | function | ×1 | ×1 | The wave `waveId`'s table: its kept one once final, else computed now. | `src/wave/wave-table.ts:33-36` |
+| [`computeWaveTable`](#interface-computeWaveTable) | function | ×3 | ×3 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:52-81` |
+| [`waveTable`](#interface-waveTable) | function | ×1 | ×1 | The wave `waveId`'s table: its kept one once final, else computed now. | `src/wave/wave-table.ts:35-38` |
 
 <a id="interface-computeWaveTable"></a>
 
-**`computeWaveTable`** · `src/wave/wave-table.ts:50-79` · function · ×3 files · ×3 uses
+**`computeWaveTable`** · `src/wave/wave-table.ts:52-81` · function · ×3 files · ×3 uses
 
 ```ts
 export async function computeWaveTable(look: WaveLook): Promise<WaveTable>
@@ -49,7 +49,7 @@ The table of the wave as `look` shows it, computed now.
 
 <a id="interface-waveTable"></a>
 
-**`waveTable`** · `src/wave/wave-table.ts:33-36` · function · ×1 files · ×1 uses
+**`waveTable`** · `src/wave/wave-table.ts:35-38` · function · ×1 files · ×1 uses
 
 ```ts
 export async function waveTable(waveId: string): Promise<WaveTable>

@@ -1,12 +1,12 @@
 # `src/pi/agent-values.ts`
 
-Agent values a factory agent's tools and hooks read, from the slot host's assignment file or a thread record.
+Agent values a factory agent's tools and hooks read, from the slot host's assignment file.
 
-`agentValue(name)` reads the file `FACTORY_PI_SLOT_ASSIGNMENT` names at every call, so a warm pi can serve the next agent. That is the pi-slot host's assignment file, or for a t3 thread's tool call (`agent-call.ts`) the thread record, which has the same shape plus role and workspace. Without that env var (a user's own Pi) there are no values and `isFactoryPi()` is false. `agentChildEnv` builds a child env with every known agent value name removed from process.env and the file's values added.
+`agentValue(name)` reads only the file named by env FACTORY_PI_SLOT_ASSIGNMENT, at every call, so a warm pi can serve the next agent. It never looks up a thread by session id itself: for a t3 thread's tool call, agent-call.ts first points that env var at the thread record file (same shape as an assignment plus role and workspace). Without the env var (a user's own Pi, or a pi-bare thread whose Pi environment does not carry it) there are no values and isFactoryPi() is false.
 
 Consumes:
 - the assignment file or thread record {systemPrompt, values, startedAt, ...}
-- env-name constants from architect, orchestrator, reviewer, review-browser (preview URL, browser session, screenshots), scouts, launch, session-inbox, agent-roles
+- env-name constants from architect, orchestrator, reviewer, review-browser, scouts, launch, session-inbox, agent-roles
 
 Provides:
 - ASSIGNMENT_ENV, REVIEW_WAVE_ENV, REVIEW_TASK_ENV, REVIEW_PLAN_ENV, AGENT_VALUE_NAMES
@@ -16,6 +16,7 @@ Provides:
 Invariants:
 - A missing assignment file reads as no values; a malformed one throws
 - AGENT_VALUE_NAMES must list every variable an agent tool reads as an agent value, or it leaks into child envs
+- isFactoryPi is `ASSIGNMENT_ENV in process.env`: the only thing that makes pi/index.ts choose the task kind at start
 
 ## Directory
 
@@ -52,8 +53,8 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`agentChildEnv`](#interface-agentChildEnv) | function | ×5 | ×8 | The environment of a child process an extension starts: the pi's own, its agent values from the assignment. | `src/pi/agent-values.ts:96-100` |
-| [`agentValue`](#interface-agentValue) | function | ×4 | ×18 |  | `src/pi/agent-values.ts:77-81` |
+| [`agentChildEnv`](#interface-agentChildEnv) | function | ×5 | ×9 | The environment of a child process an extension starts: the pi's own, its agent values from the assignment. | `src/pi/agent-values.ts:96-100` |
+| [`agentValue`](#interface-agentValue) | function | ×4 | ×19 |  | `src/pi/agent-values.ts:77-81` |
 | [`isFactoryPi`](#interface-isFactoryPi) | function | ×4 | ×9 | A user's own Pi session is not a factory pi. | `src/pi/agent-values.ts:115-117` |
 | [`ASSIGNMENT_ENV`](#interface-ASSIGNMENT_ENV) | constant | ×2 | ×2 | Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file. | `src/pi/agent-values.ts:18` |
 | [`isScoutPi`](#interface-isScoutPi) | function | ×2 | ×2 | Whether this pi runs a scout: a scout starts no scout. | `src/pi/agent-values.ts:84-86` |
@@ -67,7 +68,7 @@ Invariants:
 
 <a id="interface-agentChildEnv"></a>
 
-**`agentChildEnv`** · `src/pi/agent-values.ts:96-100` · function · ×5 files · ×8 uses
+**`agentChildEnv`** · `src/pi/agent-values.ts:96-100` · function · ×5 files · ×9 uses
 
 ```ts
 export function agentChildEnv(): Record<string, string | undefined>
@@ -77,7 +78,7 @@ The environment of a child process an extension starts: the pi's own, its agent 
 
 <a id="interface-agentValue"></a>
 
-**`agentValue`** · `src/pi/agent-values.ts:77-81` · function · ×4 files · ×18 uses
+**`agentValue`** · `src/pi/agent-values.ts:77-81` · function · ×4 files · ×19 uses
 
 ```ts
 export function agentValue(name: string): string | undefined

@@ -13,6 +13,7 @@ Consumes:
 Provides:
 - Brainstorm, BrainstormMark, BrainstormRoleName, PointKind, POINT_KINDS
 - openBrainstorm and requireBrainstorm (optional origin: writes as that session's), findBrainstorm, brainstormStore, lookBrainstorm, sessionBrainstormLook
+- brainstormOf(repo, origin): the cached Brainstorm without touching disk; the thread supervisor's tool table reads the brainstorm tool's schema from brainstormOf("", null)
 - sessionsOf: a record's owning session origins, [] for records older than the field
 - markBrainstormSession (writes the mark with each log's last seq as baseline; also serves brainstorm.open), brainstormSession, itemsByPriority, fromParam
 
@@ -45,6 +46,7 @@ State:
 - [`scripts/waves-list-sample.ts`](../../scripts/waves-list-sample.ts.md)
 - [`src/actions/actions-brainstorm.ts`](../actions/actions-brainstorm.ts.md)
 - [`src/actions/actions-tasks.ts`](../actions/actions-tasks.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/brainstorm-session.ts`](../pi/brainstorm-session.ts.md)
 - [`src/plan/feedback.ts`](feedback.ts.md)
 - [`src/plan/plan-approval.ts`](plan-approval.ts.md)
@@ -58,16 +60,17 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`Brainstorm`](#interface-Brainstorm) | type | ×6 | ×15 |  | `src/plan/brainstorm.ts:236-251` |
+| [`Brainstorm`](#interface-Brainstorm) | type | ×6 | ×16 |  | `src/plan/brainstorm.ts:236-251` |
 | [`findBrainstorm`](#interface-findBrainstorm) | function | ×3 | ×3 | The brainstorm of `repo`, or null when it has no brainstorm store. | `src/plan/brainstorm.ts:310-312` |
+| [`openBrainstorm`](#interface-openBrainstorm) | function | ×3 | ×5 | The brainstorm of `repo` (its primary checkout), its store created when missing; with `origin`, each add is stamped as… | `src/plan/brainstorm.ts:304-307` |
+| [`brainstormSession`](#interface-brainstormSession) | function | ×2 | ×4 | The brainstorm `origin` opened, null for an ordinary session. | `src/plan/brainstorm.ts:339-347` |
 | [`lookBrainstorm`](#interface-lookBrainstorm) | function | ×2 | ×2 | Every log of the brainstorm as the user sees it. | `src/plan/brainstorm.ts:363-367` |
 | [`markBrainstormSession`](#interface-markBrainstormSession) | function | ×2 | ×2 | Make `origin` a factory session of the brainstorm of `repo`, with each log's last seq as its baseline; a later call… | `src/plan/brainstorm.ts:330-336` |
-| [`openBrainstorm`](#interface-openBrainstorm) | function | ×2 | ×3 | The brainstorm of `repo` (its primary checkout), its store created when missing; with `origin`, each add is stamped as… | `src/plan/brainstorm.ts:304-307` |
 | [`requireBrainstorm`](#interface-requireBrainstorm) | function | ×2 | ×2 | The brainstorm of `repo`, its writes as `origin`'s like `openBrainstorm`'s; `not_found` when it has no brainstorm store. | `src/plan/brainstorm.ts:315-318` |
 | [`sessionsOf`](#interface-sessionsOf) | function | ×2 | ×3 | The sessions a record's values name; none for a record older than the field. | `src/plan/brainstorm.ts:74-76` |
 | [`BrainstormRoleName`](#interface-BrainstormRoleName) | type | ×1 | ×1 |  | `src/plan/brainstorm.ts:170` |
 | [`PointKind`](#interface-PointKind) | type | ×1 | ×1 |  | `src/plan/brainstorm.ts:143` |
-| [`brainstormSession`](#interface-brainstormSession) | function | ×1 | ×2 | The brainstorm `origin` opened, null for an ordinary session. | `src/plan/brainstorm.ts:339-347` |
+| [`brainstormOf`](#interface-brainstormOf) | function | ×1 | ×1 |  | `src/plan/brainstorm.ts:273-301` |
 | [`fromParam`](#interface-fromParam) | function | ×1 | ×1 | The checked `from` ids: each a live idea or decision of the brainstorm the caller's session has open (else the task… | `src/plan/brainstorm.ts:378-390` |
 | [`sessionBrainstormLook`](#interface-sessionBrainstormLook) | function | ×1 | ×1 | The brainstorm of the session's mark; null for an ordinary session or a brainstorm without store (never creates one). | `src/plan/brainstorm.ts:370-375` |
 | [`BrainstormMark`](#interface-BrainstormMark) | type | ×0 | ×0 | `seqs`: each log's last seq when the session opened the brainstorm; absent in marks written before it was stored. | `src/plan/brainstorm.ts:321` |
@@ -77,7 +80,7 @@ State:
 
 <a id="interface-Brainstorm"></a>
 
-**`Brainstorm`** · `src/plan/brainstorm.ts:236-251` · type · ×6 files · ×15 uses
+**`Brainstorm`** · `src/plan/brainstorm.ts:236-251` · type · ×6 files · ×16 uses
 
 ```ts
 export type Brainstorm
@@ -92,6 +95,26 @@ export function findBrainstorm(repo: string): Brainstorm | null
 ```
 
 The brainstorm of `repo`, or null when it has no brainstorm store.
+
+<a id="interface-openBrainstorm"></a>
+
+**`openBrainstorm`** · `src/plan/brainstorm.ts:304-307` · function · ×3 files · ×5 uses
+
+```ts
+export async function openBrainstorm(repo: string, origin?: string): Promise<Brainstorm>
+```
+
+The brainstorm of `repo` (its primary checkout), its store created when missing; with `origin`, each add is stamped as that session's.
+
+<a id="interface-brainstormSession"></a>
+
+**`brainstormSession`** · `src/plan/brainstorm.ts:339-347` · function · ×2 files · ×4 uses
+
+```ts
+export function brainstormSession(origin: string): BrainstormMark | null
+```
+
+The brainstorm `origin` opened, null for an ordinary session.
 
 <a id="interface-lookBrainstorm"></a>
 
@@ -112,16 +135,6 @@ export async function markBrainstormSession(origin: string, repo: string): Promi
 ```
 
 Make `origin` a factory session of the brainstorm of `repo`, with each log's last seq as its baseline; a later call overwrites: a session works with the brainstorm it opened last.
-
-<a id="interface-openBrainstorm"></a>
-
-**`openBrainstorm`** · `src/plan/brainstorm.ts:304-307` · function · ×2 files · ×3 uses
-
-```ts
-export async function openBrainstorm(repo: string, origin?: string): Promise<Brainstorm>
-```
-
-The brainstorm of `repo` (its primary checkout), its store created when missing; with `origin`, each add is stamped as that session's.
 
 <a id="interface-requireBrainstorm"></a>
 
@@ -159,15 +172,13 @@ export type BrainstormRoleName
 export type PointKind
 ```
 
-<a id="interface-brainstormSession"></a>
+<a id="interface-brainstormOf"></a>
 
-**`brainstormSession`** · `src/plan/brainstorm.ts:339-347` · function · ×1 files · ×2 uses
+**`brainstormOf`** · `src/plan/brainstorm.ts:273-301` · function · ×1 files · ×1 uses
 
 ```ts
-export function brainstormSession(origin: string): BrainstormMark | null
+export function brainstormOf(repo: string, origin: string | null): Brainstorm
 ```
-
-The brainstorm `origin` opened, null for an ordinary session.
 
 <a id="interface-fromParam"></a>
 

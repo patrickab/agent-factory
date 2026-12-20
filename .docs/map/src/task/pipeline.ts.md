@@ -44,7 +44,6 @@ Facts:
 
 ## Imported by
 
-- [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/task/ops.ts`](ops.ts.md)
 
 ## Interfaces

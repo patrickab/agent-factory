@@ -48,7 +48,9 @@ Invariants:
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/base/config.ts`](config.ts.md)
 - [`src/base/dependency-checkouts.ts`](dependency-checkouts.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
+- [`src/pi/thread-supervisors.ts`](../pi/thread-supervisors.ts.md)
 - [`src/plan/architect.ts`](../plan/architect.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
@@ -87,24 +89,24 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`git`](#interface-git) | function | ×34 | ×152 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`git`](#interface-git) | function | ×33 | ×152 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`primaryCheckout`](#interface-primaryCheckout) | function | ×9 | ×14 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
 | [`nulList`](#interface-nulList) | function | ×8 | ×13 |  | `src/base/git.ts:51-53` |
-| [`primaryCheckout`](#interface-primaryCheckout) | function | ×8 | ×13 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
 | [`mergeTrees`](#interface-mergeTrees) | function | ×6 | ×9 | `git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths. | `src/base/git.ts:56-61` |
 | [`taskBase`](#interface-taskBase) | function | ×6 | ×12 | The commit the task's own change sits on: its stack commit, else the merge base of HEAD and its target branch. What is… | `src/base/git.ts:155-157` |
+| [`snapshotCommit`](#interface-snapshotCommit) | function | ×5 | ×5 | The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched. | `src/base/git.ts:104-108` |
 | [`checkedOutBranch`](#interface-checkedOutBranch) | function | ×4 | ×4 | The short name of the branch checked out in `cwd`: a linked worktree answers its own. | `src/base/git.ts:44-49` |
-| [`isAncestor`](#interface-isAncestor) | function | ×4 | ×4 | Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise. | `src/base/git.ts:129-133` |
-| [`snapshotCommit`](#interface-snapshotCommit) | function | ×4 | ×4 | The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched. | `src/base/git.ts:104-108` |
 | [`treeDiff`](#interface-treeDiff) | function | ×4 | ×4 | The tree `tree` (`snapshotTree`: untracked files included) against `base`. `LOCKFILES` go last in the patch. | `src/base/git.ts:217-229` |
 | [`TaskDiff`](#interface-TaskDiff) | interface | ×3 | ×5 |  | `src/base/git.ts:207-214` |
 | [`abortLeftoverRebase`](#interface-abortLeftoverRebase) | function | ×3 | ×4 | Aborts a rebase that a killed merge left behind in `root`. `exec` must be one a cancel does not stop. | `src/base/git.ts:202-205` |
 | [`dropPackageSnapshots`](#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:320-322` |
-| [`snapshotTree`](#interface-snapshotTree) | function | ×3 | ×5 | Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a… | `src/base/git.ts:84-101` |
+| [`isAncestor`](#interface-isAncestor) | function | ×3 | ×4 | Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise. | `src/base/git.ts:129-133` |
 | [`stackBase`](#interface-stackBase) | function | ×3 | ×5 | The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,… | `src/base/git.ts:141-149` |
 | [`worktreePath`](#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:325-327` |
 | [`LOCKFILES`](#interface-LOCKFILES) | constant | ×2 | ×2 | Lockfiles: their bodies are noise in a review and go last in a patch. A change to one makes a merge run… | `src/base/git.ts:22` |
 | [`assertCheckoutReady`](#interface-assertCheckoutReady) | function | ×2 | ×4 | Throws unless `root` is on `branch` with no merge, cherry-pick, revert or rebase in progress. | `src/base/git.ts:173-179` |
 | [`rebaseInProgress`](#interface-rebaseInProgress) | function | ×2 | ×4 | The conflicting (unmerged) files of a rebase in progress in `root`, or null when no rebase is in progress. | `src/base/git.ts:182-186` |
+| [`snapshotTree`](#interface-snapshotTree) | function | ×2 | ×5 | Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a… | `src/base/git.ts:84-101` |
 | [`worktreeChangedPaths`](#interface-worktreeChangedPaths) | function | ×2 | ×2 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`worktreeChanges`](#interface-worktreeChanges) | function | ×2 | ×6 | True when tracked files in `root` differ from HEAD, staged or not; with `untracked`, also untracked files that are not… | `src/base/git.ts:192-194` |
 | [`addAllArgs`](#interface-addAllArgs) | function | ×1 | ×1 | `git add -A` arguments that leave out untracked nested repositories: one without a commit makes `add` fail, one with a… | `src/base/git.ts:75-78` |
@@ -122,13 +124,23 @@ Invariants:
 
 <a id="interface-git"></a>
 
-**`git`** · `src/base/git.ts:25-32` · function · ×34 files · ×152 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×33 files · ×152 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>
 ```
 
 Stdout of `git <args>` in `cwd`, trimmed. Throws with the end of the output when git fails.
+
+<a id="interface-primaryCheckout"></a>
+
+**`primaryCheckout`** · `src/base/git.ts:66-69` · function · ×9 files · ×14 uses
+
+```ts
+export async function primaryCheckout(exec: Exec, cwd: string): Promise<{ primary: string; gitDir: string }>
+```
+
+Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives).
 
 <a id="interface-nulList"></a>
 
@@ -137,16 +149,6 @@ Stdout of `git <args>` in `cwd`, trimmed. Throws with the end of the output when
 ```ts
 export function nulList(text: string): string[]
 ```
-
-<a id="interface-primaryCheckout"></a>
-
-**`primaryCheckout`** · `src/base/git.ts:66-69` · function · ×8 files · ×13 uses
-
-```ts
-export async function primaryCheckout(exec: Exec, cwd: string): Promise<{ primary: string; gitDir: string }>
-```
-
-Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives).
 
 <a id="interface-mergeTrees"></a>
 
@@ -169,6 +171,16 @@ export async function taskBase(exec: Exec, root: string, task: TaskBaseInput, he
 The commit the task's own change sits on: its stack commit, else the merge base of HEAD and its target branch. What
 is in it is not the task's. The diff is taken against it, and `factory.yaml` and the role prompts are read from it.
 
+<a id="interface-snapshotCommit"></a>
+
+**`snapshotCommit`** · `src/base/git.ts:104-108` · function · ×5 files · ×5 uses
+
+```ts
+export async function snapshotCommit(exec: Exec, root: string, message: string): Promise<string>
+```
+
+The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched.
+
 <a id="interface-checkedOutBranch"></a>
 
 **`checkedOutBranch`** · `src/base/git.ts:44-49` · function · ×4 files · ×4 uses
@@ -178,26 +190,6 @@ export async function checkedOutBranch(exec: Exec, cwd: string | undefined): Pro
 ```
 
 The short name of the branch checked out in `cwd`: a linked worktree answers its own.
-
-<a id="interface-isAncestor"></a>
-
-**`isAncestor`** · `src/base/git.ts:129-133` · function · ×4 files · ×4 uses
-
-```ts
-export async function isAncestor(exec: Exec, root: string, ancestor: string, commit: string): Promise<boolean>
-```
-
-Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise.
-
-<a id="interface-snapshotCommit"></a>
-
-**`snapshotCommit`** · `src/base/git.ts:104-108` · function · ×4 files · ×4 uses
-
-```ts
-export async function snapshotCommit(exec: Exec, root: string, message: string): Promise<string>
-```
-
-The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched.
 
 <a id="interface-treeDiff"></a>
 
@@ -238,16 +230,15 @@ export async function dropPackageSnapshots(exec: Exec, path: string): Promise<vo
 Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller
 that removes the worktree next: one call each, where `git worktree remove` deletes every file of them.
 
-<a id="interface-snapshotTree"></a>
+<a id="interface-isAncestor"></a>
 
-**`snapshotTree`** · `src/base/git.ts:84-101` · function · ×3 files · ×5 uses
+**`isAncestor`** · `src/base/git.ts:129-133` · function · ×3 files · ×4 uses
 
 ```ts
-export async function snapshotTree(exec: Exec, root: string): Promise<string>
+export async function isAncestor(exec: Exec, root: string, ancestor: string, commit: string): Promise<boolean>
 ```
 
-Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a
-scratch copy of its index: the checkout's own index stays as it is.
+Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise.
 
 <a id="interface-stackBase"></a>
 
@@ -299,6 +290,17 @@ export async function rebaseInProgress(exec: Exec, root: string): Promise<string
 ```
 
 The conflicting (unmerged) files of a rebase in progress in `root`, or null when no rebase is in progress.
+
+<a id="interface-snapshotTree"></a>
+
+**`snapshotTree`** · `src/base/git.ts:84-101` · function · ×2 files · ×5 uses
+
+```ts
+export async function snapshotTree(exec: Exec, root: string): Promise<string>
+```
+
+Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a
+scratch copy of its index: the checkout's own index stays as it is.
 
 <a id="interface-worktreeChangedPaths"></a>
 

@@ -35,42 +35,50 @@ State:
 
 ## Imported by
 
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/agent-values.ts`](../pi/agent-values.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/pi/tool.ts`](../pi/tool.ts.md)
-- [`src/plan/plan-views.ts`](../plan/plan-views.ts.md)
-- [`src/stats/cold-resumes.ts`](../stats/cold-resumes.ts.md)
 - [`src/task/core-test-kit.ts`](core-test-kit.ts.md)
 - [`src/task/launch.ts`](launch.ts.md)
 - [`src/task/merge.ts`](merge.ts.md)
 - [`src/task/runner.ts`](runner.ts.md)
 - [`src/task/task-steps.ts`](task-steps.ts.md)
-- [`src/task/task-views.ts`](task-views.ts.md)
+- [`src/task/thread-task.ts`](thread-task.ts.md)
+- [`src/task/tool-outbox.ts`](tool-outbox.ts.md)
 - [`src/wave/contracts.ts`](../wave/contracts.ts.md)
-- [`src/wave/orchestrator-session.ts`](../wave/orchestrator-session.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
-- [`src/wave/wave-table.ts`](../wave/wave-table.ts.md)
 - [`src/wave/wave-task-steps.ts`](../wave/wave-task-steps.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`sessionEntries`](#interface-sessionEntries) | function | ×8 | ×11 | The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line… | `src/task/session-inbox.ts:21-26` |
-| [`TASK_SESSION_ENV`](#interface-TASK_SESSION_ENV) | constant | ×4 | ×4 | Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). | `src/task/session-inbox.ts:14` |
+| [`TASK_SESSION_ENV`](#interface-TASK_SESSION_ENV) | constant | ×5 | ×5 | Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). | `src/task/session-inbox.ts:14` |
+| [`sessionEntries`](#interface-sessionEntries) | function | ×5 | ×7 | The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line… | `src/task/session-inbox.ts:21-26` |
 | [`lastFactoryState`](#interface-lastFactoryState) | function | ×4 | ×7 | The data of the last `factory-state` entry of the session file, `undefined` before the first. | `src/task/session-inbox.ts:40-42` |
-| [`readFactoryStates`](#interface-readFactoryStates) | function | ×3 | ×5 | The `factory-state` entries of the session file so far: how many, and the data of the last one. | `src/task/session-inbox.ts:29-32` |
-| [`readInboxOffset`](#interface-readInboxOffset) | function | ×2 | ×3 |  | `src/task/session-inbox.ts:49-53` |
+| [`readFactoryStates`](#interface-readFactoryStates) | function | ×4 | ×7 | The `factory-state` entries of the session file so far: how many, and the data of the last one. | `src/task/session-inbox.ts:29-32` |
+| [`readInboxOffset`](#interface-readInboxOffset) | function | ×4 | ×5 |  | `src/task/session-inbox.ts:49-53` |
+| [`writeInboxOffset`](#interface-writeInboxOffset) | function | ×3 | ×3 | Atomic: a reader never sees a torn offset. | `src/task/session-inbox.ts:56-58` |
+| [`unreadInboxLines`](#interface-unreadInboxLines) | function | ×2 | ×3 | The complete lines of the inbox after `offset` (a line still being written stays), and the offset after them. | `src/task/session-inbox.ts:61-72` |
 | [`inboxReadPath`](#interface-inboxReadPath) | function | ×1 | ×1 | The sidecar of an inbox that holds how many of its bytes have been sent to Pi (`&lt;inbox>.read`). | `src/task/session-inbox.ts:45-47` |
 | [`takeInboxLine`](#interface-takeInboxLine) | function | ×1 | ×1 | The first unsent message of the inbox, marked sent (`&lt;inbox>.read` moved past it), for the next runner's prompt;… | `src/task/session-inbox.ts:91-103` |
 | [`taskMainBranch`](#interface-taskMainBranch) | function | ×1 | ×2 | The branch the task merges into (`Task.mainBranch`), `undefined` before its `factory-task` entry is written. | `src/task/session-inbox.ts:35-37` |
-| [`unreadInboxLines`](#interface-unreadInboxLines) | function | ×1 | ×2 | The complete lines of the inbox after `offset` (a line still being written stays), and the offset after them. | `src/task/session-inbox.ts:61-72` |
 | [`withdrawInboxLine`](#interface-withdrawInboxLine) | function | ×1 | ×1 | Takes back the caller's own `line` (as appended, newline included) while it is unsent: blanked in place, so the offsets… | `src/task/session-inbox.ts:109-119` |
-| [`writeInboxOffset`](#interface-writeInboxOffset) | function | ×1 | ×1 | Atomic: a reader never sees a torn offset. | `src/task/session-inbox.ts:56-58` |
+
+<a id="interface-TASK_SESSION_ENV"></a>
+
+**`TASK_SESSION_ENV`** · `src/task/session-inbox.ts:14` · constant · ×5 files · ×5 uses
+
+```ts
+export const TASK_SESSION_ENV
+```
+
+Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it).
 
 <a id="interface-sessionEntries"></a>
 
-**`sessionEntries`** · `src/task/session-inbox.ts:21-26` · function · ×8 files · ×11 uses
+**`sessionEntries`** · `src/task/session-inbox.ts:21-26` · function · ×5 files · ×7 uses
 
 ```ts
 export async function sessionEntries(path: string | null, customType?: string): Promise<Record<string, unknown>[]>
@@ -79,16 +87,6 @@ export async function sessionEntries(path: string | null, customType?: string): 
 The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line
 is skipped. With `customType` a line is parsed only if it holds the type's name: most of a session is tool output, and
 every state read would parse all of it.
-
-<a id="interface-TASK_SESSION_ENV"></a>
-
-**`TASK_SESSION_ENV`** · `src/task/session-inbox.ts:14` · constant · ×4 files · ×4 uses
-
-```ts
-export const TASK_SESSION_ENV
-```
-
-Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it).
 
 <a id="interface-lastFactoryState"></a>
 
@@ -102,7 +100,7 @@ The data of the last `factory-state` entry of the session file, `undefined` befo
 
 <a id="interface-readFactoryStates"></a>
 
-**`readFactoryStates`** · `src/task/session-inbox.ts:29-32` · function · ×3 files · ×5 uses
+**`readFactoryStates`** · `src/task/session-inbox.ts:29-32` · function · ×4 files · ×7 uses
 
 ```ts
 export async function readFactoryStates(sessionDir: string, sessionId: string): Promise<{ count: number; last: StateData | undefined }>
@@ -112,11 +110,31 @@ The `factory-state` entries of the session file so far: how many, and the data o
 
 <a id="interface-readInboxOffset"></a>
 
-**`readInboxOffset`** · `src/task/session-inbox.ts:49-53` · function · ×2 files · ×3 uses
+**`readInboxOffset`** · `src/task/session-inbox.ts:49-53` · function · ×4 files · ×5 uses
 
 ```ts
 export async function readInboxOffset(inboxPath: string): Promise<number>
 ```
+
+<a id="interface-writeInboxOffset"></a>
+
+**`writeInboxOffset`** · `src/task/session-inbox.ts:56-58` · function · ×3 files · ×3 uses
+
+```ts
+export async function writeInboxOffset(inboxPath: string, offset: number): Promise<void>
+```
+
+Atomic: a reader never sees a torn offset.
+
+<a id="interface-unreadInboxLines"></a>
+
+**`unreadInboxLines`** · `src/task/session-inbox.ts:61-72` · function · ×2 files · ×3 uses
+
+```ts
+export async function unreadInboxLines(inboxPath: string, offset: number): Promise<{ texts: string[]; next: number }>
+```
+
+The complete lines of the inbox after `offset` (a line still being written stays), and the offset after them.
 
 <a id="interface-inboxReadPath"></a>
 
@@ -149,16 +167,6 @@ export async function taskMainBranch(sessionDir: string, sessionId: string): Pro
 
 The branch the task merges into (`Task.mainBranch`), `undefined` before its `factory-task` entry is written.
 
-<a id="interface-unreadInboxLines"></a>
-
-**`unreadInboxLines`** · `src/task/session-inbox.ts:61-72` · function · ×1 files · ×2 uses
-
-```ts
-export async function unreadInboxLines(inboxPath: string, offset: number): Promise<{ texts: string[]; next: number }>
-```
-
-The complete lines of the inbox after `offset` (a line still being written stays), and the offset after them.
-
 <a id="interface-withdrawInboxLine"></a>
 
 **`withdrawInboxLine`** · `src/task/session-inbox.ts:109-119` · function · ×1 files · ×1 uses
@@ -169,13 +177,3 @@ export async function withdrawInboxLine(inboxPath: string, line: string): Promis
 
 Takes back the caller's own `line` (as appended, newline included) while it is unsent: blanked in place, so the
 offsets of the lines around it hold and every reader passes over it. An earlier sender's unsent line stays.
-
-<a id="interface-writeInboxOffset"></a>
-
-**`writeInboxOffset`** · `src/task/session-inbox.ts:56-58` · function · ×1 files · ×1 uses
-
-```ts
-export async function writeInboxOffset(inboxPath: string, offset: number): Promise<void>
-```
-
-Atomic: a reader never sees a torn offset.

@@ -44,6 +44,7 @@ Invariants:
 - [`src/task/launch.ts`](../task/launch.ts.md)
 - [`src/task/ops.ts`](../task/ops.ts.md)
 - [`src/task/runner.ts`](../task/runner.ts.md)
+- [`src/task/thread-task.ts`](../task/thread-task.ts.md)
 - [`src/wave/orchestrator.ts`](../wave/orchestrator.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
 
@@ -54,9 +55,9 @@ Invariants:
 | [`compose`](#interface-compose) | function | ×7 | ×7 | The `role`'s system prompt and first message from `inputs`, and their parts. | `src/agents/context-launcher.ts:138-148` |
 | [`factParts`](#interface-factParts) | function | ×3 | ×3 | Recorded context parts as run-fact parts, each in exactly one kind. | `src/agents/context-launcher.ts:125-127` |
 | [`ContextInput`](#interface-ContextInput) | type | ×2 | ×2 | The named inputs a launcher supplies. | `src/agents/context-launcher.ts:24-50` |
+| [`threadBriefing`](#interface-threadBriefing) | function | ×2 | ×2 | The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none. | `src/agents/context-launcher.ts:133-135` |
 | [`ContextInputs`](#interface-ContextInputs) | type | ×1 | ×1 |  | `src/agents/context-launcher.ts:57` |
 | [`ContextPart`](#interface-ContextPart) | type | ×1 | ×11 |  | `src/agents/context-launcher.ts:52-55` |
-| [`threadBriefing`](#interface-threadBriefing) | function | ×1 | ×1 | The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none. | `src/agents/context-launcher.ts:133-135` |
 
 <a id="interface-compose"></a>
 
@@ -88,6 +89,16 @@ export type ContextInput
 
 The named inputs a launcher supplies.
 
+<a id="interface-threadBriefing"></a>
+
+**`threadBriefing`** · `src/agents/context-launcher.ts:133-135` · function · ×2 files · ×2 uses
+
+```ts
+export function threadBriefing(parts: readonly ContextPartRecord[]): string
+```
+
+The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none.
+
 <a id="interface-ContextInputs"></a>
 
 **`ContextInputs`** · `src/agents/context-launcher.ts:57` · type · ×1 files · ×1 uses
@@ -103,13 +114,3 @@ export type ContextInputs
 ```ts
 export type ContextPart
 ```
-
-<a id="interface-threadBriefing"></a>
-
-**`threadBriefing`** · `src/agents/context-launcher.ts:133-135` · function · ×1 files · ×1 uses
-
-```ts
-export function threadBriefing(parts: readonly ContextPartRecord[]): string
-```
-
-The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none.

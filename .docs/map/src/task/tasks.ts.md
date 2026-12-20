@@ -39,6 +39,7 @@ State:
 - [`src/actions/action.ts`](../actions/action.ts.md)
 - [`src/agents/scout-runner.ts`](../agents/scout-runner.ts.md)
 - [`src/notify/notice-look.ts`](../notify/notice-look.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/factory-agent.ts`](../pi/factory-agent.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/scenarios/scenario-kit.ts`](../scenarios/scenario-kit.ts.md)
@@ -50,6 +51,8 @@ State:
 - [`src/task/runner.ts`](runner.ts.md)
 - [`src/task/task-steps.ts`](task-steps.ts.md)
 - [`src/task/task-views.ts`](task-views.ts.md)
+- [`src/task/thread-task.ts`](thread-task.ts.md)
+- [`src/task/worktree-sync.ts`](worktree-sync.ts.md)
 - [`src/views/brainstorm-answer.ts`](../views/brainstorm-answer.ts.md)
 - [`src/views/plan-card.ts`](../views/plan-card.ts.md)
 - [`src/views/tree-input.ts`](../views/tree-input.ts.md)
@@ -73,10 +76,10 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`TaskRecord`](#interface-TaskRecord) | interface | ×17 | ×61 |  | `src/task/tasks.ts:14-50` |
+| [`TaskRecord`](#interface-TaskRecord) | interface | ×19 | ×67 |  | `src/task/tasks.ts:14-50` |
 | [`listTasks`](#interface-listTasks) | function | ×11 | ×15 | Every task, oldest first; only those of `repo` when given. Files that are no valid task record are skipped. | `src/task/tasks.ts:113-121` |
 | [`tasksById`](#interface-tasksById) | function | ×11 | ×12 | Every task record by its id. | `src/task/tasks.ts:124-126` |
-| [`readTask`](#interface-readTask) | function | ×6 | ×9 | The record in `&lt;id>.json`. Throws an `Error` naming the file when `id` is no task id or the file is invalid. | `src/task/tasks.ts:100-110` |
+| [`readTask`](#interface-readTask) | function | ×8 | ×11 | The record in `&lt;id>.json`. Throws an `Error` naming the file when `id` is no task id or the file is invalid. | `src/task/tasks.ts:100-110` |
 | [`writeTask`](#interface-writeTask) | function | ×4 | ×8 |  | `src/task/tasks.ts:95-97` |
 | [`sessionTask`](#interface-sessionTask) | function | ×3 | ×7 | The record of the task whose Pi session is `sessionId`. | `src/task/tasks.ts:129-131` |
 | [`tagInGroup`](#interface-tagInGroup) | function | ×3 | ×3 | Whether `tag` is `group` or lies under it: `a` holds `a/b`, not `ab`. | `src/task/tasks.ts:64-66` |
@@ -91,7 +94,7 @@ State:
 
 <a id="interface-TaskRecord"></a>
 
-**`TaskRecord`** · `src/task/tasks.ts:14-50` · interface · ×17 files · ×61 uses
+**`TaskRecord`** · `src/task/tasks.ts:14-50` · interface · ×19 files · ×67 uses
 
 ```ts
 export interface TaskRecord
@@ -119,7 +122,7 @@ Every task record by its id.
 
 <a id="interface-readTask"></a>
 
-**`readTask`** · `src/task/tasks.ts:100-110` · function · ×6 files · ×9 uses
+**`readTask`** · `src/task/tasks.ts:100-110` · function · ×8 files · ×11 uses
 
 ```ts
 export async function readTask(id: string): Promise<TaskRecord>

@@ -56,6 +56,7 @@ Invariants:
 - [`src/actions/actions-contracts.ts`](actions-contracts.ts.md)
 - [`src/actions/actions-decisions.ts`](actions-decisions.ts.md)
 - [`src/actions/actions-gates.ts`](actions-gates.ts.md)
+- [`src/actions/actions-grants.ts`](actions-grants.ts.md)
 - [`src/actions/actions-help.ts`](actions-help.ts.md)
 - [`src/actions/actions-insights.ts`](actions-insights.ts.md)
 - [`src/actions/actions-map.ts`](actions-map.ts.md)
@@ -77,8 +78,8 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`action`](#interface-action) | function | ×15 | ×51 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
-| [`namespace`](#interface-namespace) | function | ×15 | ×15 | `declared` as it is, its action names and types inferred for `ActionName` and `ActionResult`. | `src/actions/action.ts:104-106` |
+| [`action`](#interface-action) | function | ×16 | ×54 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
+| [`namespace`](#interface-namespace) | function | ×16 | ×16 | `declared` as it is, its action names and types inferred for `ActionName` and `ActionResult`. | `src/actions/action.ts:104-106` |
 | [`primaryOf`](#interface-primaryOf) | function | ×9 | ×18 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
 | [`REPO`](#interface-REPO) | constant | ×7 | ×14 |  | `src/actions/action.ts:137` |
 | [`ActionSpec`](#interface-ActionSpec) | interface | ×3 | ×2 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
@@ -100,7 +101,7 @@ Invariants:
 
 <a id="interface-action"></a>
 
-**`action`** · `src/actions/action.ts:80-92` · function · ×15 files · ×51 uses
+**`action`** · `src/actions/action.ts:80-92` · function · ×16 files · ×54 uses
 
 ```ts
 export function action<const P extends Properties, R>(declared: ActionDeclaration<P, R>): Action<StaticObject<P>, R>
@@ -110,7 +111,7 @@ An action; its JSON keeps the key order clients print: summary, help, params, mu
 
 <a id="interface-namespace"></a>
 
-**`namespace`** · `src/actions/action.ts:104-106` · function · ×15 files · ×15 uses
+**`namespace`** · `src/actions/action.ts:104-106` · function · ×16 files · ×16 uses
 
 ```ts
 export function namespace<const Actions extends Record<string, AnyAction>>(declared: Namespace<Actions>): Namespace<Actions>

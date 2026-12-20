@@ -37,6 +37,7 @@ Invariants:
 - [`src/actions/actions-contracts.ts`](../actions/actions-contracts.ts.md)
 - [`src/actions/actions-decisions.ts`](../actions/actions-decisions.ts.md)
 - [`src/actions/actions-gates.ts`](../actions/actions-gates.ts.md)
+- [`src/actions/actions-grants.ts`](../actions/actions-grants.ts.md)
 - [`src/actions/actions-help.ts`](../actions/actions-help.ts.md)
 - [`src/actions/actions-map.ts`](../actions/actions-map.ts.md)
 - [`src/actions/actions-plans.ts`](../actions/actions-plans.ts.md)
@@ -56,6 +57,7 @@ Invariants:
 - [`src/agents/scout-runner.ts`](../agents/scout-runner.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/agents/session-figures.ts`](../agents/session-figures.ts.md)
+- [`src/agents/thread-transcript.ts`](../agents/thread-transcript.ts.md)
 - [`src/agents/tool-server-runner.ts`](../agents/tool-server-runner.ts.md)
 - [`src/agents/tool-server.ts`](../agents/tool-server.ts.md)
 - [`src/base/config.ts`](config.ts.md)
@@ -119,6 +121,9 @@ Invariants:
 - [`src/task/task-steps.ts`](../task/task-steps.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
 - [`src/task/tasks.ts`](../task/tasks.ts.md)
+- [`src/task/thread-task.ts`](../task/thread-task.ts.md)
+- [`src/task/tool-outbox.ts`](../task/tool-outbox.ts.md)
+- [`src/task/worktree-sync.ts`](../task/worktree-sync.ts.md)
 - [`src/views/agent-view.ts`](../views/agent-view.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
 - [`src/views/plan-answer.ts`](../views/plan-answer.ts.md)
@@ -162,12 +167,12 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×77 | ×271 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×47 | ×113 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](#interface-FactoryError) | class | ×78 | ×274 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×49 | ×121 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×30 | ×132 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`isRecord`](#interface-isRecord) | function | ×23 | ×57 |  | `src/base/util.ts:56-58` |
+| [`writeAtomic`](#interface-writeAtomic) | re-export | ×23 | ×27 |  | `src/base/util.ts:14` |
 | [`ifMissing`](#interface-ifMissing) | re-export | ×22 | ×48 |  | `src/base/util.ts:14` |
-| [`writeAtomic`](#interface-writeAtomic) | re-export | ×20 | ×24 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×15 | ×29 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×21 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
@@ -176,14 +181,14 @@ Invariants:
 | [`NO_USAGE`](#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
 | [`addUsage`](#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
 | [`dollars`](#interface-dollars) | function | ×6 | ×28 | `$2.10`; `?` for an unknown cost. | `src/base/util.ts:105-107` |
+| [`FactoryErrorCode`](#interface-FactoryErrorCode) | type | ×5 | ×5 |  | `src/base/util.ts:25` |
 | [`cacheHitRate`](#interface-cacheHitRate) | function | ×5 | ×5 | Cache reads over all input tokens (input + cacheRead + cacheWrite), 0..1; null without input tokens. | `src/base/util.ts:126-130` |
 | [`kiloTokens`](#interface-kiloTokens) | function | ×5 | ×11 | `115k`. | `src/base/util.ts:100-102` |
-| [`FactoryErrorCode`](#interface-FactoryErrorCode) | type | ×4 | ×4 |  | `src/base/util.ts:25` |
+| [`readJsonl`](#interface-readJsonl) | function | ×5 | ×9 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
 | [`byId`](#interface-byId) | function | ×4 | ×5 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`duration`](#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
 | [`jsonLines`](#interface-jsonLines) | re-export | ×4 | ×5 |  | `src/base/util.ts:14` |
 | [`piUsage`](#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
-| [`readJsonl`](#interface-readJsonl) | function | ×4 | ×8 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
 | [`FactoryErrorDetail`](#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`checked`](#interface-checked) | function | ×2 | ×2 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
 | [`fileStamp`](#interface-fileStamp) | function | ×2 | ×5 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
@@ -194,7 +199,7 @@ Invariants:
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×77 files · ×271 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×78 files · ×274 uses
 
 ```ts
 export class FactoryError extends Error
@@ -204,7 +209,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×47 files · ×113 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×49 files · ×121 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -228,13 +233,13 @@ An id as the views show it: its first 8 characters.
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
+<a id="interface-writeAtomic"></a>
+
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×23 files · ×27 uses
+
 <a id="interface-ifMissing"></a>
 
 **`ifMissing`** · `src/base/util.ts:14` · re-export · ×22 files · ×48 uses
-
-<a id="interface-writeAtomic"></a>
-
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×20 files · ×24 uses
 
 <a id="interface-oneLine"></a>
 
@@ -304,6 +309,14 @@ export function dollars(cost: number | null): string
 
 `$2.10`; `?` for an unknown cost.
 
+<a id="interface-FactoryErrorCode"></a>
+
+**`FactoryErrorCode`** · `src/base/util.ts:25` · type · ×5 files · ×5 uses
+
+```ts
+export type FactoryErrorCode
+```
+
 <a id="interface-cacheHitRate"></a>
 
 **`cacheHitRate`** · `src/base/util.ts:126-130` · function · ×5 files · ×5 uses
@@ -324,13 +337,15 @@ export function kiloTokens(tokens: number): string
 
 `115k`.
 
-<a id="interface-FactoryErrorCode"></a>
+<a id="interface-readJsonl"></a>
 
-**`FactoryErrorCode`** · `src/base/util.ts:25` · type · ×4 files · ×4 uses
+**`readJsonl`** · `src/base/util.ts:110-112` · function · ×5 files · ×9 uses
 
 ```ts
-export type FactoryErrorCode
+export async function readJsonl<T = Record<string, unknown>>(path: string): Promise<T[]>
 ```
+
+`jsonLines` of the file `path`; none when it does not exist.
 
 <a id="interface-byId"></a>
 
@@ -365,16 +380,6 @@ export function piUsage(raw: unknown): Usage | null
 ```
 
 Pi's `usage` of one assistant message, a field it left out counted 0; null without one.
-
-<a id="interface-readJsonl"></a>
-
-**`readJsonl`** · `src/base/util.ts:110-112` · function · ×4 files · ×8 uses
-
-```ts
-export async function readJsonl<T = Record<string, unknown>>(path: string): Promise<T[]>
-```
-
-`jsonLines` of the file `path`; none when it does not exist.
 
 <a id="interface-FactoryErrorDetail"></a>
 

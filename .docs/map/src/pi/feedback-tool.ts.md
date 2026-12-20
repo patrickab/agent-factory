@@ -45,7 +45,7 @@ Invariants:
 | [`FEEDBACK_SPEC`](#interface-FEEDBACK_SPEC) | constant | ×1 | ×1 |  | `src/pi/feedback-tool.ts:38-45` |
 | [`FeedbackContext`](#interface-FeedbackContext) | interface | ×1 | ×1 | Whose feedback it is: null when the session holds neither task nor wave; `task` null for a wave's own. | `src/pi/feedback-tool.ts:19-23` |
 | [`FeedbackParams`](#interface-FeedbackParams) | type | ×1 | ×1 |  | `src/pi/feedback-tool.ts:36` |
-| [`recordFeedback`](#interface-recordFeedback) | function | ×1 | ×1 | Stores `role`'s feedback for `whose`; `entry` is the stored entry, absent on a refusal. | `src/pi/feedback-tool.ts:48-62` |
+| [`recordFeedback`](#interface-recordFeedback) | function | ×1 | ×2 | Stores `role`'s feedback for `whose`; `entry` is the stored entry, absent on a refusal. | `src/pi/feedback-tool.ts:48-62` |
 | [`FEEDBACK_TOOL`](#interface-FEEDBACK_TOOL) | constant | ×0 | ×0 |  | `src/pi/feedback-tool.ts:16` |
 | [`FeedbackToolGate`](#interface-FeedbackToolGate) | interface | ×0 | ×0 |  | `src/pi/feedback-tool.ts:25-28` |
 
@@ -85,7 +85,7 @@ export type FeedbackParams
 
 <a id="interface-recordFeedback"></a>
 
-**`recordFeedback`** · `src/pi/feedback-tool.ts:48-62` · function · ×1 files · ×1 uses
+**`recordFeedback`** · `src/pi/feedback-tool.ts:48-62` · function · ×1 files · ×2 uses
 
 ```ts
 export async function recordFeedback(params: FeedbackParams, role: string, whose: () => Promise<FeedbackContext | null>): Promise<{ text: string; isError: boolean; entry?: FeedbackEntry }>

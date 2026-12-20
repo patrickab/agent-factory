@@ -18,9 +18,10 @@ Provides:
 - Script names used by gates and docs
 
 Invariants:
-- Coders never touch manifests or lockfiles: a dependency change is named, not made
+- Coders never touch manifests or lockfiles unless their task names them: a dependency change is named, not made
 - The repo-map pin must include the `affectedTests` export that scripts/changed-tests.ts uses (contract repo-map-affected-tests)
 - harness-bridge is a private GitHub repo: the `github:` form 404s on the tarball API, so it is pinned as `git+ssh://git@github.com/patrickab/harness-bridge.git#<commit>`
+- The harness-bridge pin (branch factory-on-t3) must carry run hooks and `RoleRunInput.hooks` (contract thread-coders)
 
 ## Directory
 

@@ -16,6 +16,7 @@
 | [`actions-contracts.ts`](actions/actions-contracts.ts.md)   | contracts.apply: change one contract fact (a memory-store op) and tell the waves that list it. |
 | [`actions-decisions.ts`](actions/actions-decisions.ts.md)   | The decisions namespace: lists a session's decisions and records ones the supervisor took on the owner's behalf. |
 | [`actions-gates.ts`](actions/actions-gates.ts.md)           | gates.prove: run a branch's merge_gates in the background, plus notices of ended/interrupted proofs. |
+| [`actions-grants.ts`](actions/actions-grants.ts.md)         | The grants namespace: the CLI-only steps through which a thread outside the factory's process (a gigachad thread)… |
 | [`actions-help.ts`](actions/actions-help.ts.md)             | help: one action's full text, or every action one line each. |
 | [`actions-insights.ts`](actions/actions-insights.ts.md)     | The insights namespace: `insights`, the waves' tables aggregated (`stats/insights.ts`, contracts insights-answer and… |
 | [`actions-map.ts`](actions/actions-map.ts.md)               | The map namespace: `map.agentView`, what an agent of a role sees of a repository's map (`agentMapView`), part by part… |
@@ -53,14 +54,14 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`callAction`](actions/namespaces.ts.md#interface-callAction) | function | ×5 | ×8 | Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`. | `src/actions/namespaces.ts:127` |
-| [`ActionResult`](actions/namespaces.ts.md#interface-ActionResult) | type | ×3 | ×3 | What the action `N` answers. | `src/actions/namespaces.ts:68` |
+| [`callAction`](actions/namespaces.ts.md#interface-callAction) | function | ×5 | ×8 | Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`. | `src/actions/namespaces.ts:129` |
+| [`ActionResult`](actions/namespaces.ts.md#interface-ActionResult) | type | ×3 | ×3 | What the action `N` answers. | `src/actions/namespaces.ts:70` |
 | [`callFactoryTool`](actions/factory-tool.ts.md#interface-callFactoryTool) | function | ×3 | ×5 | Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent is… | `src/actions/factory-tool.ts:90-102` |
-| [`ACTIONS`](actions/namespaces.ts.md#interface-ACTIONS) | constant | ×2 | ×6 | Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load. | `src/actions/namespaces.ts:71-79` |
-| [`ActionName`](actions/namespaces.ts.md#interface-ActionName) | type | ×2 | ×1 | The name of an action of a namespace in `NAMESPACES`. | `src/actions/namespaces.ts:63` |
+| [`ACTIONS`](actions/namespaces.ts.md#interface-ACTIONS) | constant | ×2 | ×6 | Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load. | `src/actions/namespaces.ts:73-81` |
+| [`ActionName`](actions/namespaces.ts.md#interface-ActionName) | type | ×2 | ×1 | The name of an action of a namespace in `NAMESPACES`. | `src/actions/namespaces.ts:65` |
 | [`primaryOf`](actions/action.ts.md#interface-primaryOf) | function | ×2 | ×2 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
 | [`ActionSpec`](actions/action.ts.md#interface-ActionSpec) | interface | ×1 | ×0 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
-| [`CallOptions`](actions/namespaces.ts.md#interface-CallOptions) | interface | ×1 | ×0 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/namespaces.ts:87-93` |
+| [`CallOptions`](actions/namespaces.ts.md#interface-CallOptions) | interface | ×1 | ×0 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/namespaces.ts:89-95` |
 | [`actionView`](actions/factory-tool.ts.md#interface-actionView) | function | ×1 | ×2 | The card of `name`'s result from its view, and the agent's text of it; with a cause (`decisions.ts`) the card is a… | `src/actions/factory-tool.ts:135-150` |
 | [`agentActions`](actions/action.ts.md#interface-agentActions) | function | ×1 | ×1 | The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param in… | `src/actions/action.ts:223-230` |
 | [`factoryToolDescription`](actions/factory-tool.ts.md#interface-factoryToolDescription) | function | ×1 | ×1 | The opening sentence, the blurb of each namespace offering an action (namespaces' order), how answers work. | `src/actions/factory-tool.ts:23-32` |
@@ -68,7 +69,7 @@
 | [`hasView`](actions/factory-tool.ts.md#interface-hasView) | function | ×1 | ×1 | Whether an agent may call `name`: it has a view. | `src/actions/factory-tool.ts:38-40` |
 | [`offeredActions`](actions/factory-tool.ts.md#interface-offeredActions) | function | ×1 | ×1 | The actions the `factory` tool offers `role`: its callable ones, the supervisor's but the repair actions. | `src/actions/factory-tool.ts:52-55` |
 
-**`callAction`** · `src/actions/namespaces.ts:127` · function · ×5 files · ×8 uses
+**`callAction`** · `src/actions/namespaces.ts:129` · function · ×5 files · ×8 uses
 
 ```ts
 export async function callAction<N extends ActionName>(name: N, params?: unknown, options?: CallOptions): Promise<ActionResult<N>>
@@ -76,7 +77,7 @@ export async function callAction<N extends ActionName>(name: N, params?: unknown
 
 Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`.
 
-**`ActionResult`** · `src/actions/namespaces.ts:68` · type · ×3 files · ×3 uses
+**`ActionResult`** · `src/actions/namespaces.ts:70` · type · ×3 files · ×3 uses
 
 ```ts
 export type ActionResult<N extends ActionName>
@@ -93,7 +94,7 @@ export async function callFactoryTool(params: unknown, role: ToolRole, options: 
 Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent
 is not offered (a timeline, one its role does not declare) is as unknown as a made-up one.
 
-**`ACTIONS`** · `src/actions/namespaces.ts:71-79` · constant · ×2 files · ×6 uses
+**`ACTIONS`** · `src/actions/namespaces.ts:73-81` · constant · ×2 files · ×6 uses
 
 ```ts
 export const ACTIONS
@@ -101,7 +102,7 @@ export const ACTIONS
 
 Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load.
 
-**`ActionName`** · `src/actions/namespaces.ts:63` · type · ×2 files · ×1 uses
+**`ActionName`** · `src/actions/namespaces.ts:65` · type · ×2 files · ×1 uses
 
 ```ts
 export type ActionName
@@ -125,7 +126,7 @@ export interface ActionSpec
 
 What an action's JSON holds.
 
-**`CallOptions`** · `src/actions/namespaces.ts:87-93` · interface · ×1 files · ×0 uses
+**`CallOptions`** · `src/actions/namespaces.ts:89-95` · interface · ×1 files · ×0 uses
 
 ```ts
 export interface CallOptions

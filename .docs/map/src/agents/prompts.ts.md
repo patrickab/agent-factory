@@ -34,11 +34,13 @@ Invariants:
 - [`src/agents/context-launcher.ts`](context-launcher.ts.md)
 - [`src/agents/role-child.ts`](role-child.ts.md)
 - [`src/agents/scout-runner.ts`](scout-runner.ts.md)
+- [`src/task/thread-task.ts`](../task/thread-task.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`ROLES_DIR`](#interface-ROLES_DIR) | constant | ×2 | ×2 | The read-only roles' role files (harness-bridge's role file format) and the files they load as context. | `src/agents/prompts.ts:16` |
 | [`SCOUT_MEMORY_SECTION`](#interface-SCOUT_MEMORY_SECTION) | constant | ×2 | ×2 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:132` |
 | [`CODER_REQUEST_LINE`](#interface-CODER_REQUEST_LINE) | constant | ×1 | ×1 | The line every coder's first message ends with. | `src/agents/prompts.ts:121` |
 | [`MAP_READ_LINE`](#interface-MAP_READ_LINE) | constant | ×1 | ×6 | The line every role's map parts carry. | `src/agents/prompts.ts:118` |
@@ -50,12 +52,21 @@ Invariants:
 | [`PROMPT_READ_ONLY_SHELL`](#interface-PROMPT_READ_ONLY_SHELL) | constant | ×1 | ×4 | The roles that never write: their `bash` refuses a writing command (`pi/read-only-bash.ts`), this says why. Every… | `src/agents/prompts.ts:107` |
 | [`PROMPT_REVIEWER`](#interface-PROMPT_REVIEWER) | constant | ×1 | ×1 |  | `src/agents/prompts.ts:94` |
 | [`PROMPT_SCOUT`](#interface-PROMPT_SCOUT) | constant | ×1 | ×1 | The scout's role, how it works and its report's shape. | `src/agents/prompts.ts:103` |
-| [`ROLES_DIR`](#interface-ROLES_DIR) | constant | ×1 | ×1 | The read-only roles' role files (harness-bridge's role file format) and the files they load as context. | `src/agents/prompts.ts:16` |
 | [`SCOUT_BRIEF_INSTRUCTION`](#interface-SCOUT_BRIEF_INSTRUCTION) | constant | ×1 | ×1 | The scout's closing line, the last part of its first message. | `src/agents/prompts.ts:142` |
 | [`SCOUT_REPORT_BUDGETS`](#interface-SCOUT_REPORT_BUDGETS) | constant | ×1 | ×1 | The report budget of each scout length: it follows the questions, so `PROMPT_SCOUT` stays a shared cache prefix. | `src/agents/prompts.ts:135-139` |
 | [`SCOUT_REPORT_HEAD_COUNT`](#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:130` |
 | [`SCOUT_REPORT_SECTIONS`](#interface-SCOUT_REPORT_SECTIONS) | constant | ×1 | ×2 | The scout report's sections in order, as `PROMPT_SCOUT` asks for them. The first `SCOUT_REPORT_HEAD_COUNT` form its… | `src/agents/prompts.ts:127` |
 | [`PROMPT_ESCALATE_DISPROPORTIONATE`](#interface-PROMPT_ESCALATE_DISPROPORTIONATE) | constant | ×0 | ×0 | One wording for the roles that turn requirements into work: the orchestrator, the architect and the coder. | `src/agents/prompts.ts:26-27` |
+
+<a id="interface-ROLES_DIR"></a>
+
+**`ROLES_DIR`** · `src/agents/prompts.ts:16` · constant · ×2 files · ×2 uses
+
+```ts
+export const ROLES_DIR
+```
+
+The read-only roles' role files (harness-bridge's role file format) and the files they load as context.
 
 <a id="interface-SCOUT_MEMORY_SECTION"></a>
 
@@ -159,16 +170,6 @@ export const PROMPT_SCOUT
 ```
 
 The scout's role, how it works and its report's shape.
-
-<a id="interface-ROLES_DIR"></a>
-
-**`ROLES_DIR`** · `src/agents/prompts.ts:16` · constant · ×1 files · ×1 uses
-
-```ts
-export const ROLES_DIR
-```
-
-The read-only roles' role files (harness-bridge's role file format) and the files they load as context.
 
 <a id="interface-SCOUT_BRIEF_INSTRUCTION"></a>
 

@@ -106,6 +106,8 @@ Facts:
 - [`src/task/state.ts`](task/state.ts.md)
 - [`src/task/task-views.ts`](task/task-views.ts.md)
 - [`src/task/tasks.ts`](task/tasks.ts.md)
+- [`src/task/thread-task.ts`](task/thread-task.ts.md)
+- [`src/task/tool-outbox.ts`](task/tool-outbox.ts.md)
 - [`src/views/brainstorm-answer.ts`](views/brainstorm-answer.ts.md)
 - [`src/views/cards.ts`](views/cards.ts.md)
 - [`src/views/plan-answer.ts`](views/plan-answer.ts.md)
@@ -148,29 +150,29 @@ Facts:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`WaveView`](#interface-WaveView) | interface | ×18 | ×57 | A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. | `src/answers.ts:204-257` |
-| [`State`](#interface-State) | type | ×15 | ×37 | `waiting_answer`: the coder asked the supervisor (`factory-question`); the next message answers it. `reviewing`: a task… | `src/answers.ts:22` |
+| [`State`](#interface-State) | type | ×16 | ×39 | `waiting_answer`: the coder asked the supervisor (`factory-question`); the next message answers it. `reviewing`: a task… | `src/answers.ts:22` |
 | [`WaveStage`](#interface-WaveStage) | type | ×15 | ×35 |  | `src/answers.ts:130` |
+| [`AgentLaunch`](#interface-AgentLaunch) | interface | ×13 | ×23 | One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. | `src/answers.ts:36-42` |
 | [`Usage`](#interface-Usage) | type | ×13 | ×44 | Tokens and cost (dollars) of model calls; `input` is uncached input tokens. | `src/answers.ts:102` |
-| [`AgentLaunch`](#interface-AgentLaunch) | interface | ×12 | ×22 | One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. | `src/answers.ts:36-42` |
+| [`TaskRole`](#interface-TaskRole) | type | ×12 | ×18 |  | `src/answers.ts:91` |
 | [`PlanState`](#interface-PlanState) | interface | ×11 | ×46 |  | `src/answers.ts:274-290` |
-| [`TaskRole`](#interface-TaskRole) | type | ×11 | ×17 |  | `src/answers.ts:91` |
 | [`WaveDeclaration`](#interface-WaveDeclaration) | interface | ×11 | ×24 | Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:… | `src/answers.ts:148-176` |
 | [`AgentType`](#interface-AgentType) | type | ×10 | ×19 |  | `src/answers.ts:374` |
-| [`Tier`](#interface-Tier) | type | ×9 | ×24 |  | `src/answers.ts:94` |
+| [`Tier`](#interface-Tier) | type | ×9 | ×29 |  | `src/answers.ts:94` |
 | [`AgentRow`](#interface-AgentRow) | interface | ×7 | ×31 | One agent of a wave or a plan as one row (contract views-data/agent-row): its run and what the views show of it. | `src/answers.ts:662-678` |
 | [`Finding`](#interface-Finding) | interface | ×7 | ×20 |  | `src/answers.ts:43-50` |
 | [`StoredSettings`](#interface-StoredSettings) | type | ×7 | ×16 | Settings as stored or given: every key optional. | `src/answers.ts:100` |
 | [`TASK_ROLES`](#interface-TASK_ROLES) | constant | ×7 | ×12 | Which system prompt a task's agent starts with; absent: coder. | `src/answers.ts:90` |
 | [`AgentRun`](#interface-AgentRun) | interface | ×6 | ×20 | One agent, wherever it ran (contract `metrics`). | `src/answers.ts:494-515` |
+| [`DecisionAsk`](#interface-DecisionAsk) | type | ×6 | ×8 | The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers. | `src/answers.ts:126` |
 | [`MODEL_ROLES`](#interface-MODEL_ROLES) | constant | ×6 | ×6 |  | `src/answers.ts:95` |
 | [`WaveTable`](#interface-WaveTable) | interface | ×6 | ×10 |  | `src/answers.ts:480-492` |
 | [`ANSWER_VERSIONS`](#interface-ANSWER_VERSIONS) | constant | ×5 | ×7 | The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. | `src/answers.ts:11` |
 | [`BrainstormLook`](#interface-BrainstormLook) | type | ×5 | ×11 |  | `src/answers.ts:348` |
 | [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×16 |  | `src/answers.ts:346` |
-| [`DecisionAsk`](#interface-DecisionAsk) | type | ×5 | ×7 | The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers. | `src/answers.ts:126` |
 | [`PlanSpecification`](#interface-PlanSpecification) | interface | ×5 | ×13 | One brainstorm specification of the plan, as stored on its record; ids `specification-&lt;n>`. | `src/answers.ts:322-333` |
 | [`PlanView`](#interface-PlanView) | interface | ×5 | ×17 | A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.… | `src/answers.ts:296-303` |
-| [`Settings`](#interface-Settings) | interface | ×5 | ×7 |  | `src/answers.ts:24-34` |
+| [`Settings`](#interface-Settings) | interface | ×5 | ×8 |  | `src/answers.ts:24-34` |
 | [`Timeout`](#interface-Timeout) | type | ×5 | ×9 | A limit a step ran into: what timed out, after how long. | `src/answers.ts:104` |
 | [`Unknown`](#interface-Unknown) | interface | ×5 | ×6 | Data a derivation could not know; `why`: one line. | `src/answers.ts:656-660` |
 | [`WaveDependency`](#interface-WaveDependency) | interface | ×5 | ×8 | A cross-repository dependency of a plan wave: the primary checkout of the other repository and the full sha it is… | `src/answers.ts:141` |
@@ -184,7 +186,7 @@ Facts:
 | [`OrchestratorView`](#interface-OrchestratorView) | interface | ×4 | ×4 | A wave's orchestrator as clients see it: a row under its wave's row, and as its detail what it wrote, in order of… | `src/answers.ts:683-700` |
 | [`PlanAnswer`](#interface-PlanAnswer) | type | ×4 | ×5 | The answer of `plans.get`. | `src/answers.ts:341` |
 | [`THINKING_LEVELS`](#interface-THINKING_LEVELS) | constant | ×4 | ×5 | The thinking levels of a wave's orchestrator, lowest first. | `src/answers.ts:138` |
-| [`TIERS`](#interface-TIERS) | constant | ×4 | ×5 | The model tiers a project names; `roles` say which role runs on which. | `src/answers.ts:93` |
+| [`TIERS`](#interface-TIERS) | constant | ×4 | ×7 | The model tiers a project names; `roles` say which role runs on which. | `src/answers.ts:93` |
 | [`ThinkingLevel`](#interface-ThinkingLevel) | type | ×4 | ×15 |  | `src/answers.ts:139` |
 | [`UiCheck`](#interface-UiCheck) | interface | ×4 | ×10 | One check a reviewer ran (or could not run) in the task's running preview; it never rejects on its own. | `src/answers.ts:54-62` |
 | [`AgentTable`](#interface-AgentTable) | interface | ×3 | ×5 |  | `src/answers.ts:764-772` |
@@ -303,7 +305,7 @@ A wave as every client sees it (the contract's shape); the core builds it from t
 
 <a id="interface-State"></a>
 
-**`State`** · `src/answers.ts:22` · type · ×15 files · ×37 uses
+**`State`** · `src/answers.ts:22` · type · ×16 files · ×39 uses
 
 ```ts
 export type State
@@ -321,6 +323,16 @@ verdict comes as `/factory reviewed`.
 export type WaveStage
 ```
 
+<a id="interface-AgentLaunch"></a>
+
+**`AgentLaunch`** · `src/answers.ts:36-42` · interface · ×13 files · ×23 uses
+
+```ts
+export interface AgentLaunch
+```
+
+One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed.
+
 <a id="interface-Usage"></a>
 
 **`Usage`** · `src/answers.ts:102` · type · ×13 files · ×44 uses
@@ -331,15 +343,13 @@ export type Usage
 
 Tokens and cost (dollars) of model calls; `input` is uncached input tokens.
 
-<a id="interface-AgentLaunch"></a>
+<a id="interface-TaskRole"></a>
 
-**`AgentLaunch`** · `src/answers.ts:36-42` · interface · ×12 files · ×22 uses
+**`TaskRole`** · `src/answers.ts:91` · type · ×12 files · ×18 uses
 
 ```ts
-export interface AgentLaunch
+export type TaskRole
 ```
-
-One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed.
 
 <a id="interface-PlanState"></a>
 
@@ -347,14 +357,6 @@ One agent launch as recorded: the tier picked, the model id that tier resolved t
 
 ```ts
 export interface PlanState
-```
-
-<a id="interface-TaskRole"></a>
-
-**`TaskRole`** · `src/answers.ts:91` · type · ×11 files · ×17 uses
-
-```ts
-export type TaskRole
 ```
 
 <a id="interface-WaveDeclaration"></a>
@@ -380,7 +382,7 @@ export type AgentType
 
 <a id="interface-Tier"></a>
 
-**`Tier`** · `src/answers.ts:94` · type · ×9 files · ×24 uses
+**`Tier`** · `src/answers.ts:94` · type · ×9 files · ×29 uses
 
 ```ts
 export type Tier
@@ -434,6 +436,16 @@ export interface AgentRun
 
 One agent, wherever it ran (contract `metrics`).
 
+<a id="interface-DecisionAsk"></a>
+
+**`DecisionAsk`** · `src/answers.ts:126` · type · ×6 files · ×8 uses
+
+```ts
+export type DecisionAsk
+```
+
+The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers.
+
 <a id="interface-MODEL_ROLES"></a>
 
 **`MODEL_ROLES`** · `src/answers.ts:95` · constant · ×6 files · ×6 uses
@@ -476,16 +488,6 @@ export type BrainstormLook
 export type BrainstormRecordName
 ```
 
-<a id="interface-DecisionAsk"></a>
-
-**`DecisionAsk`** · `src/answers.ts:126` · type · ×5 files · ×7 uses
-
-```ts
-export type DecisionAsk
-```
-
-The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers.
-
 <a id="interface-PlanSpecification"></a>
 
 **`PlanSpecification`** · `src/answers.ts:322-333` · interface · ×5 files · ×13 uses
@@ -509,7 +511,7 @@ A plan's own agents as clients see them: its architect and its scouts (caller ki
 
 <a id="interface-Settings"></a>
 
-**`Settings`** · `src/answers.ts:24-34` · interface · ×5 files · ×7 uses
+**`Settings`** · `src/answers.ts:24-34` · interface · ×5 files · ×8 uses
 
 ```ts
 export interface Settings
@@ -640,7 +642,7 @@ The thinking levels of a wave's orchestrator, lowest first.
 
 <a id="interface-TIERS"></a>
 
-**`TIERS`** · `src/answers.ts:93` · constant · ×4 files · ×5 uses
+**`TIERS`** · `src/answers.ts:93` · constant · ×4 files · ×7 uses
 
 ```ts
 export const TIERS

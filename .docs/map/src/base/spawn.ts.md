@@ -36,6 +36,7 @@ Invariants:
 - [`src/task/core-test-kit.ts`](../task/core-test-kit.ts.md)
 - [`src/task/land-hook.ts`](../task/land-hook.ts.md)
 - [`src/task/launch.ts`](../task/launch.ts.md)
+- [`src/task/worktree-sync.ts`](../task/worktree-sync.ts.md)
 - [`src/wave/gates-prove.ts`](../wave/gates-prove.ts.md)
 - [`src/wave/release-promotion.ts`](../wave/release-promotion.ts.md)
 - [`src/wave/wave-build.ts`](../wave/wave-build.ts.md)
@@ -45,7 +46,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`RunnerEnv`](#interface-RunnerEnv) | type | ×25 | ×51 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
+| [`RunnerEnv`](#interface-RunnerEnv) | type | ×26 | ×52 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`onPath`](#interface-onPath) | function | ×7 | ×9 | `Bun.which` reads the PATH the process started with unless it is given the current one. | `src/base/spawn.ts:15-17` |
 | [`stopProcesses`](#interface-stopProcesses) | function | ×6 | ×6 | Ends the runners `find` lists: SIGTERM, SIGKILL after 10 s, an error after 10 s more. Each pass signals the ones it has… | `src/base/spawn.ts:126-142` |
 | [`spawnDetached`](#interface-spawnDetached) | function | ×1 | ×1 | Starts `command` (through `runnerSpawn`) detached in `cwd` with `env`, output appended to `logPath`. Resolves with its… | `src/base/spawn.ts:99-106` |
@@ -53,7 +54,7 @@ Invariants:
 
 <a id="interface-RunnerEnv"></a>
 
-**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×25 files · ×51 uses
+**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×26 files · ×52 uses
 
 ```ts
 export type RunnerEnv
