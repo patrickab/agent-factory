@@ -8,8 +8,9 @@ hooks:
   # A worktree the factory adds itself (a merge request) has no node_modules.
   after_create:
     - [bun, install, --frozen-lockfile]
-  # No after_land: a landing is pushed and changes nothing that runs.
-  # The running factory moves only by `bun run promote` (src/release.ts).
+  # Makes the landing live in production (gigachad-bot redeploy.sh deploy_upstream).
+  after_land:
+    - [bash, -c, 'exec "$HOME/git/gigachad-bot/redeploy.sh" landed agent-factory "$FACTORY_REPO" "$FACTORY_BRANCH" "$FACTORY_COMMIT"']
   after_merge:
     - [bun, install, --frozen-lockfile]
 # After every coder turn: types, and README.md's size, in the gates queue. Not at a wave task's merge
