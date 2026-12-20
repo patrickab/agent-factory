@@ -2,7 +2,7 @@
 
 Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state.
 
-Git helpers a factory task needs, all over an injected `Exec`. Includes `git()` (stdout trimmed, throws with output tail), snapshotting a working tree into a tree/commit via a scratch index copy, `mergeTrees`, `taskGit` identity checks (task must run in a linked worktree on its own branch), `taskBase`/`stackBase`, ancestor and rebase-in-progress checks, `treeDiff` (lockfiles last), the changed paths of a working tree against a commit (a task gate's `FACTORY_CHANGED`), `changeId` (patch-id), numstat counts (with a variant that answers null when an object is gone), the short hashes and subjects of many commits in one spawn, worktree path and btrfs package-snapshot dropping.
+Git helpers a factory task needs, all over an injected `Exec`. Includes `git()` (stdout trimmed, throws with output tail), snapshotting a working tree into a tree/commit via a scratch index copy, `mergeTrees`, `taskGit` identity checks (task must run in a linked worktree on its own branch), `taskBase`/`stackBase`, ancestor and rebase-in-progress checks, `treeDiff` (lockfiles last), the changed paths of a working tree against a commit (a task gate's `FACTORY_CHANGED`), `changeId` (patch-id), numstat counts (with a variant that answers null when an object is gone), the files a change adds conflict markers to, the short hashes and subjects of many commits in one spawn, worktree path and btrfs package-snapshot dropping.
 
 Consumes:
 - run.ts Exec type
@@ -15,6 +15,7 @@ Provides:
 - taskGit, taskBase, stackBase, targetMoved, isAncestor
 - assertCheckoutReady, rebaseInProgress, worktreeChanges, removeUntracked, abortLeftoverRebase
 - treeDiff, worktreeChangedPaths, changeId, diffFileCounts, diffFileCountsIfPresent, LOCKFILES, worktreePath, dropPackageSnapshots
+- conflictMarkerFiles: the files of base..head whose added lines hold a merge's conflict markers (the merge's guard against landing them)
 - commitTitlesIfPresent: short hash (%h) and subject of each given full commit hash, keyed by full hash, one git spawn; commits gone from the repo are left out
 
 Invariants:
@@ -25,6 +26,7 @@ Invariants:
 - Changed-path lists (treeDiff, worktreeChangedPaths) use --no-renames: a rename lists both paths, in git's byte-sorted order; worktreeChangedPaths includes untracked-not-ignored files
 - diffFileCountsIfPresent swallows only missing-object errors (matched on git's message); every other error is rethrown
 - commitTitlesIfPresent needs full hashes (the result is keyed by %H) and skips missing ones via --ignore-missing
+- conflictMarkerFiles counts a file only when `git diff --check` reports a marker line in it and the file at head has a line opening a conflict (`<<<<<<<`): a lone `=======` setext underline is no conflict
 
 ## Directory
 
@@ -96,25 +98,26 @@ Invariants:
 | [`treeDiff`](#interface-treeDiff) | function | ×4 | ×4 | The tree `tree` (`snapshotTree`: untracked files included) against `base`. `LOCKFILES` go last in the patch. | `src/base/git.ts:217-229` |
 | [`TaskDiff`](#interface-TaskDiff) | interface | ×3 | ×5 |  | `src/base/git.ts:207-214` |
 | [`abortLeftoverRebase`](#interface-abortLeftoverRebase) | function | ×3 | ×4 | Aborts a rebase that a killed merge left behind in `root`. `exec` must be one a cancel does not stop. | `src/base/git.ts:202-205` |
-| [`dropPackageSnapshots`](#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:300-302` |
+| [`dropPackageSnapshots`](#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:320-322` |
 | [`snapshotTree`](#interface-snapshotTree) | function | ×3 | ×5 | Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a… | `src/base/git.ts:84-101` |
 | [`stackBase`](#interface-stackBase) | function | ×3 | ×5 | The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,… | `src/base/git.ts:141-149` |
-| [`worktreePath`](#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:305-307` |
+| [`worktreePath`](#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:325-327` |
 | [`LOCKFILES`](#interface-LOCKFILES) | constant | ×2 | ×2 | Lockfiles: their bodies are noise in a review and go last in a patch. A change to one makes a merge run… | `src/base/git.ts:22` |
 | [`assertCheckoutReady`](#interface-assertCheckoutReady) | function | ×2 | ×4 | Throws unless `root` is on `branch` with no merge, cherry-pick, revert or rebase in progress. | `src/base/git.ts:173-179` |
 | [`rebaseInProgress`](#interface-rebaseInProgress) | function | ×2 | ×4 | The conflicting (unmerged) files of a rebase in progress in `root`, or null when no rebase is in progress. | `src/base/git.ts:182-186` |
 | [`worktreeChangedPaths`](#interface-worktreeChangedPaths) | function | ×2 | ×2 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`worktreeChanges`](#interface-worktreeChanges) | function | ×2 | ×6 | True when tracked files in `root` differ from HEAD, staged or not; with `untracked`, also untracked files that are not… | `src/base/git.ts:192-194` |
 | [`addAllArgs`](#interface-addAllArgs) | function | ×1 | ×1 | `git add -A` arguments that leave out untracked nested repositories: one without a commit makes `add` fail, one with a… | `src/base/git.ts:75-78` |
-| [`changeId`](#interface-changeId) | function | ×1 | ×1 | The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is, so a… | `src/base/git.ts:245-250` |
-| [`commitTitlesIfPresent`](#interface-commitTitlesIfPresent) | function | ×1 | ×1 | The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn. | `src/base/git.ts:286-294` |
-| [`diffFileCounts`](#interface-diffFileCounts) | function | ×1 | ×2 | Added and removed lines per changed path of `tree` against `base`, no renames. | `src/base/git.ts:260-266` |
-| [`diffFileCountsIfPresent`](#interface-diffFileCountsIfPresent) | function | ×1 | ×2 | `diffFileCounts`, or null when `base` or `tree` is no longer in the repository. | `src/base/git.ts:281-283` |
+| [`changeId`](#interface-changeId) | function | ×1 | ×1 | The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is, so a… | `src/base/git.ts:265-270` |
+| [`commitTitlesIfPresent`](#interface-commitTitlesIfPresent) | function | ×1 | ×1 | The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn. | `src/base/git.ts:306-314` |
+| [`conflictMarkerFiles`](#interface-conflictMarkerFiles) | function | ×1 | ×1 | The files of `base..head` whose added lines hold a merge's conflict markers, sorted: `git diff --check` reports a… | `src/base/git.ts:248-259` |
+| [`diffFileCounts`](#interface-diffFileCounts) | function | ×1 | ×2 | Added and removed lines per changed path of `tree` against `base`, no renames. | `src/base/git.ts:280-286` |
+| [`diffFileCountsIfPresent`](#interface-diffFileCountsIfPresent) | function | ×1 | ×2 | `diffFileCounts`, or null when `base` or `tree` is no longer in the repository. | `src/base/git.ts:301-303` |
 | [`localBranches`](#interface-localBranches) | function | ×1 | ×1 | The names of the repository's local branches. | `src/base/git.ts:35-38` |
 | [`removeUntracked`](#interface-removeUntracked) | function | ×1 | ×1 | Deletes the untracked files of `root` that are not ignored. Never `-x`: ignored files (caches, deps) stay. | `src/base/git.ts:197-199` |
 | [`targetMoved`](#interface-targetMoved) | function | ×1 | ×3 | Whether the target branch holds commits the task branch does not build on yet. | `src/base/git.ts:160-162` |
 | [`taskGit`](#interface-taskGit) | function | ×1 | ×1 | The task's git identity. Throws when `cwd` is not the root of a linked git worktree on a branch with at least one… | `src/base/git.ts:115-126` |
-| [`FileCounts`](#interface-FileCounts) | interface | ×0 | ×0 |  | `src/base/git.ts:252-257` |
+| [`FileCounts`](#interface-FileCounts) | interface | ×0 | ×0 |  | `src/base/git.ts:272-277` |
 | [`TaskGit`](#interface-TaskGit) | type | ×0 | ×0 |  | `src/base/git.ts:63` |
 
 <a id="interface-git"></a>
@@ -226,7 +229,7 @@ Aborts a rebase that a killed merge left behind in `root`. `exec` must be one a 
 
 <a id="interface-dropPackageSnapshots"></a>
 
-**`dropPackageSnapshots`** · `src/base/git.ts:300-302` · function · ×3 files · ×3 uses
+**`dropPackageSnapshots`** · `src/base/git.ts:320-322` · function · ×3 files · ×3 uses
 
 ```ts
 export async function dropPackageSnapshots(exec: Exec, path: string): Promise<void>
@@ -259,7 +262,7 @@ i.e. it holds predecessors' changes that are not the task's. Null otherwise, als
 
 <a id="interface-worktreePath"></a>
 
-**`worktreePath`** · `src/base/git.ts:305-307` · function · ×3 files · ×3 uses
+**`worktreePath`** · `src/base/git.ts:325-327` · function · ×3 files · ×3 uses
 
 ```ts
 export function worktreePath(repo: string, name: string): string
@@ -331,7 +334,7 @@ with a commit would be staged as a gitlink. Git lists both with a trailing slash
 
 <a id="interface-changeId"></a>
 
-**`changeId`** · `src/base/git.ts:245-250` · function · ×1 files · ×1 uses
+**`changeId`** · `src/base/git.ts:265-270` · function · ×1 files · ×1 uses
 
 ```ts
 export async function changeId(exec: Exec, root: string, base: string, tree: string): Promise<string>
@@ -342,7 +345,7 @@ so a rebase without conflict keeps it.
 
 <a id="interface-commitTitlesIfPresent"></a>
 
-**`commitTitlesIfPresent`** · `src/base/git.ts:286-294` · function · ×1 files · ×1 uses
+**`commitTitlesIfPresent`** · `src/base/git.ts:306-314` · function · ×1 files · ×1 uses
 
 ```ts
 export async function commitTitlesIfPresent(exec: Exec, root: string, commits: readonly string[]): Promise<Map<string, { hash: string; title: string }>>
@@ -350,9 +353,20 @@ export async function commitTitlesIfPresent(exec: Exec, root: string, commits: r
 
 The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn.
 
+<a id="interface-conflictMarkerFiles"></a>
+
+**`conflictMarkerFiles`** · `src/base/git.ts:248-259` · function · ×1 files · ×1 uses
+
+```ts
+export async function conflictMarkerFiles(exec: Exec, root: string, base: string, head: string): Promise<string[]>
+```
+
+The files of `base..head` whose added lines hold a merge's conflict markers, sorted: `git diff --check` reports a
+marker line and the file at `head` opens a conflict (`<<<<<<<`). A lone `=======` (a setext heading) is no conflict.
+
 <a id="interface-diffFileCounts"></a>
 
-**`diffFileCounts`** · `src/base/git.ts:260-266` · function · ×1 files · ×2 uses
+**`diffFileCounts`** · `src/base/git.ts:280-286` · function · ×1 files · ×2 uses
 
 ```ts
 export async function diffFileCounts(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[]>
@@ -362,7 +376,7 @@ Added and removed lines per changed path of `tree` against `base`, no renames.
 
 <a id="interface-diffFileCountsIfPresent"></a>
 
-**`diffFileCountsIfPresent`** · `src/base/git.ts:281-283` · function · ×1 files · ×2 uses
+**`diffFileCountsIfPresent`** · `src/base/git.ts:301-303` · function · ×1 files · ×2 uses
 
 ```ts
 export async function diffFileCountsIfPresent(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[] | null>
@@ -414,7 +428,7 @@ repository's main checkout: that tree is the user's.
 
 <a id="interface-FileCounts"></a>
 
-**`FileCounts`** · `src/base/git.ts:252-257` · interface · ×0 files · ×0 uses
+**`FileCounts`** · `src/base/git.ts:272-277` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface FileCounts

@@ -16,6 +16,7 @@ Invariants:
 - A passed round does not merge: the caller merges once it knows the run was not aborted
 - Exit INFRA_EXIT (75) from a hook/gate blocks the task `infra:` without feedback to the coder
 - A conflict round is not charged against maxRounds; after CONFLICT_TASKS (2) in a row the task blocks
+- A merge refused for conflict markers is a conflict round whose feedback lists the marked files
 - Map headers/overviews are asked once per task (`mapReturned`); stale notes every round
 - A queued user message goes first: it starts a coder turn right after the round
 - A fast-lane task's rounds run no gates; its merge runs gates and task_gates
@@ -54,9 +55,9 @@ Facts:
 | [`RoundResult`](#interface-RoundResult) | interface | ×1 | ×2 |  | `src/task/pipeline.ts:53-59` |
 | [`commitAnswerDrafts`](#interface-commitAnswerDrafts) | function | ×1 | ×1 | The entries after the coder answered the commit message ask of a round that passed into `passedInto`: the message (the… | `src/task/pipeline.ts:69-73` |
 | [`messageRoundDrafts`](#interface-messageRoundDrafts) | function | ×1 | ×1 | The round a queued message gets after round `round` ended. That message starts a coder turn right after the boundary,… | `src/task/pipeline.ts:84-86` |
-| [`reviewedDrafts`](#interface-reviewedDrafts) | function | ×1 | ×1 | The entries of the wave reviewer's verdict on a task resting `reviewing` in the snapshot's round (`/factory reviewed`):… | `src/task/pipeline.ts:220-227` |
-| [`runMerge`](#interface-runMerge) | function | ×1 | ×1 | The entries after `merging`: the merge gates, the merge and the state it ends in. | `src/task/pipeline.ts:106-139` |
-| [`runRound`](#interface-runRound) | function | ×1 | ×1 | Everything after a coder turn: hooks, gates, protected paths, named test files, map gaps, then `reviewing` in a wave,… | `src/task/pipeline.ts:142-212` |
+| [`reviewedDrafts`](#interface-reviewedDrafts) | function | ×1 | ×1 | The entries of the wave reviewer's verdict on a task resting `reviewing` in the snapshot's round (`/factory reviewed`):… | `src/task/pipeline.ts:223-230` |
+| [`runMerge`](#interface-runMerge) | function | ×1 | ×1 | The entries after `merging`: the merge gates, the merge and the state it ends in. | `src/task/pipeline.ts:106-142` |
+| [`runRound`](#interface-runRound) | function | ×1 | ×1 | Everything after a coder turn: hooks, gates, protected paths, named test files, map gaps, then `reviewing` in a wave,… | `src/task/pipeline.ts:145-215` |
 | [`commitAskDraft`](#interface-commitAskDraft) | function | ×0 | ×0 |  | `src/task/pipeline.ts:61-63` |
 
 <a id="interface-PipelineSteps"></a>
@@ -99,7 +100,7 @@ boundary, with no `before_agent_start`.
 
 <a id="interface-reviewedDrafts"></a>
 
-**`reviewedDrafts`** · `src/task/pipeline.ts:220-227` · function · ×1 files · ×1 uses
+**`reviewedDrafts`** · `src/task/pipeline.ts:223-230` · function · ×1 files · ×1 uses
 
 ```ts
 export function reviewedDrafts(snapshot: Snapshot, review: ReviewData): RoundResult
@@ -112,7 +113,7 @@ round and its feedback (only those findings), or `blocked`, `max_rounds: review`
 
 <a id="interface-runMerge"></a>
 
-**`runMerge`** · `src/task/pipeline.ts:106-139` · function · ×1 files · ×1 uses
+**`runMerge`** · `src/task/pipeline.ts:106-142` · function · ×1 files · ×1 uses
 
 ```ts
 export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps: PipelineSteps): Promise<Draft[]>
@@ -122,7 +123,7 @@ The entries after `merging`: the merge gates, the merge and the state it ends in
 
 <a id="interface-runRound"></a>
 
-**`runRound`** · `src/task/pipeline.ts:142-212` · function · ×1 files · ×1 uses
+**`runRound`** · `src/task/pipeline.ts:145-215` · function · ×1 files · ×1 uses
 
 ```ts
 export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promise<RoundResult>

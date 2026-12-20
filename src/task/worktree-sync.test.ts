@@ -89,3 +89,16 @@ test("the task's base becomes the synced commit", async () => {
   expect(gitIn(worktree, "merge-base", "HEAD", "main")).toBe(tip);
   expect(gitIn(worktree, "symbolic-ref", "--short", "HEAD")).toBe("task");
 });
+
+test("a HEAD that conflicts with the synced commit is left as it is: no commit holds markers", async () => {
+  writeFileSync(join(worktree, "README.md"), "task readme\n");
+  gitIn(worktree, "commit", "--quiet", "-am", "task's round");
+  const head = gitIn(worktree, "rev-parse", "HEAD");
+  const tip = commitOnMain("README.md", "main readme\n");
+
+  const sync = await syncWorktree(runCommand, worktree, TASK, tip);
+
+  expect(sync).toBeNull();
+  expect(gitIn(worktree, "rev-parse", "HEAD")).toBe(head);
+  expect(readFileSync(join(worktree, "README.md"), "utf8")).toBe("task readme\n");
+});

@@ -327,6 +327,8 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
     // A wave lands `asIs`, which the stale-note check skips: its tasks were checked at their own merges.
     case "stale_notes":
       return choice("blocked", "infra", `the merge found stale notes: ${result.files.join(", ")}`, gate);
+    case "conflict_markers":
+      return choice("blocked", "conflict", `the wave's change holds conflict markers in ${result.files.join(", ")}: resolve them on ${fold.branch} and waves.retry`, gate);
     case "failed":
       return choice("blocked", "infra", `the merge failed: ${oneLine(result.merge.error ?? "unknown")}`, gate);
   }

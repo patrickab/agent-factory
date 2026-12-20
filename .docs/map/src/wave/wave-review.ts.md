@@ -20,6 +20,7 @@ Invariants:
 - The merge gates run again only when the target moved from `gatedCommit`
 - A failed suite keeps its whole output in `suite-output.log` for the ruling
 - A dirty worktree blocks `dirty` before and after gates (gates rewriting tracked files)
+- A landing whose change holds conflict markers blocks the wave `conflict`, naming the files
 - A landing recorded is never made twice: `landedSquash` checks the ref and the target's tip tree and message
 - Points recording failure is noted to the supervisor and never stops the landing
 - Suite and landing merge gates are gate facts of kind `landing` (task null, no merge fact)
@@ -60,7 +61,7 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`merge`](#interface-merge) | function | ×1 | ×1 | `merging`: the merge queue, merge gates and the fast-forward of the target to the wave's one commit. The merge gates… | `src/wave/wave-review.ts:257-333` |
+| [`merge`](#interface-merge) | function | ×1 | ×1 | `merging`: the merge queue, merge gates and the fast-forward of the target to the wave's one commit. The merge gates… | `src/wave/wave-review.ts:257-335` |
 | [`review`](#interface-review) | function | ×1 | ×1 | `reviewing`: rebase, `merge_gates` (the full suite, once per wave: its tasks ran only what they reach; a failure… | `src/wave/wave-review.ts:98-166` |
 | [`suiteRulingDetail`](#interface-suiteRulingDetail) | function | ×1 | ×1 | The ruling detail on failed suites: how it failed, the failing tests' names, the file with the whole output. | `src/wave/wave-review.ts:76-82` |
 | [`waveCommitsRef`](#interface-waveCommitsRef) | function | ×1 | ×1 | `refs/factory/waves/&lt;tag with "/" as "-">-&lt;first 8 of the id>`: where a wave keeps its task commits. | `src/wave/wave-review.ts:207-209` |
@@ -69,7 +70,7 @@ Facts:
 
 <a id="interface-merge"></a>
 
-**`merge`** · `src/wave/wave-review.ts:257-333` · function · ×1 files · ×1 uses
+**`merge`** · `src/wave/wave-review.ts:257-335` · function · ×1 files · ×1 uses
 
 ```ts
 export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise<Chooser | null>

@@ -118,7 +118,7 @@
 | [`CardRow`](base/card.ts.md#interface-CardRow) | type | ×3 | ×12 |  | `src/base/card.ts:9` |
 | [`TaskDiff`](base/git.ts.md#interface-TaskDiff) | interface | ×3 | ×5 |  | `src/base/git.ts:207-214` |
 | [`abortLeftoverRebase`](base/git.ts.md#interface-abortLeftoverRebase) | function | ×3 | ×4 | Aborts a rebase that a killed merge left behind in `root`. `exec` must be one a cancel does not stop. | `src/base/git.ts:202-205` |
-| [`dropPackageSnapshots`](base/git.ts.md#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:300-302` |
+| [`dropPackageSnapshots`](base/git.ts.md#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:320-322` |
 | [`facts`](base/store.ts.md#interface-facts) | function | ×3 | ×4 | The facts of the memory `path`, newest first; none when it does not exist. | `src/base/store.ts:67-75` |
 | [`linkDependencies`](base/dependency-checkouts.ts.md#interface-linkDependencies) | function | ×3 | ×3 | Makes `&lt;dir>/.deps/` hold exactly a link per dependency to its shared read-only checkout of `plan` (the plan name),… | `src/base/dependency-checkouts.ts:28-37` |
 | [`lockRunner`](base/lock.ts.md#interface-lockRunner) | function | ×3 | ×3 | The runner holding the lock file `path`: its pid when that process runs with `id` among its arguments, else null. | `src/base/lock.ts:30-34` |
@@ -126,7 +126,7 @@
 | [`settingsSchema`](base/settings.ts.md#interface-settingsSchema) | function | ×3 | ×3 | The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file. | `src/base/settings.ts:72-74` |
 | [`snapshotTree`](base/git.ts.md#interface-snapshotTree) | function | ×3 | ×5 | Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a… | `src/base/git.ts:84-101` |
 | [`stackBase`](base/git.ts.md#interface-stackBase) | function | ×3 | ×5 | The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,… | `src/base/git.ts:141-149` |
-| [`worktreePath`](base/git.ts.md#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:305-307` |
+| [`worktreePath`](base/git.ts.md#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:325-327` |
 | [`CardFinding`](base/card.ts.md#interface-CardFinding) | type | ×2 | ×5 |  | `src/base/card.ts:10` |
 | [`CardTask`](base/card.ts.md#interface-CardTask) | type | ×2 | ×3 | A wave's task; `commit` the one it landed, absent when it landed none. | `src/base/card.ts:14` |
 | [`DECISION_ASK_PARAMS`](base/decision-ask.ts.md#interface-DECISION_ASK_PARAMS) | constant | ×2 | ×2 | The structured fields an ask tool's params spread beside its own `question`. | `src/base/decision-ask.ts:12-26` |
@@ -180,13 +180,14 @@
 | [`addAllArgs`](base/git.ts.md#interface-addAllArgs) | function | ×1 | ×1 | `git add -A` arguments that leave out untracked nested repositories: one without a commit makes `add` fail, one with a… | `src/base/git.ts:75-78` |
 | [`agentConfigPath`](base/settings.ts.md#interface-agentConfigPath) | function | ×1 | ×2 |  | `src/base/settings.ts:139-141` |
 | [`apply`](base/store.ts.md#interface-apply) | function | ×1 | ×1 | Applies `ops` to `store`; ops that succeed stay applied when others fail. | `src/base/store.ts:33-38` |
-| [`changeId`](base/git.ts.md#interface-changeId) | function | ×1 | ×1 | The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is, so a… | `src/base/git.ts:245-250` |
+| [`changeId`](base/git.ts.md#interface-changeId) | function | ×1 | ×1 | The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is, so a… | `src/base/git.ts:265-270` |
 | [`checked`](base/util.ts.md#interface-checked) | function | ×1 | ×1 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
 | [`coderModels`](base/settings.ts.md#interface-coderModels) | function | ×1 | ×2 | The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. | `src/base/settings.ts:308-310` |
-| [`commitTitlesIfPresent`](base/git.ts.md#interface-commitTitlesIfPresent) | function | ×1 | ×1 | The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn. | `src/base/git.ts:286-294` |
+| [`commitTitlesIfPresent`](base/git.ts.md#interface-commitTitlesIfPresent) | function | ×1 | ×1 | The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn. | `src/base/git.ts:306-314` |
+| [`conflictMarkerFiles`](base/git.ts.md#interface-conflictMarkerFiles) | function | ×1 | ×1 | The files of `base..head` whose added lines hold a merge's conflict markers, sorted: `git diff --check` reports a… | `src/base/git.ts:248-259` |
 | [`create`](base/store.ts.md#interface-create) | function | ×1 | ×1 | Creates `store` when missing and declares `dirs` in it; idempotent. | `src/base/store.ts:41-43` |
-| [`diffFileCounts`](base/git.ts.md#interface-diffFileCounts) | function | ×1 | ×2 | Added and removed lines per changed path of `tree` against `base`, no renames. | `src/base/git.ts:260-266` |
-| [`diffFileCountsIfPresent`](base/git.ts.md#interface-diffFileCountsIfPresent) | function | ×1 | ×2 | `diffFileCounts`, or null when `base` or `tree` is no longer in the repository. | `src/base/git.ts:281-283` |
+| [`diffFileCounts`](base/git.ts.md#interface-diffFileCounts) | function | ×1 | ×2 | Added and removed lines per changed path of `tree` against `base`, no renames. | `src/base/git.ts:280-286` |
+| [`diffFileCountsIfPresent`](base/git.ts.md#interface-diffFileCountsIfPresent) | function | ×1 | ×2 | `diffFileCounts`, or null when `base` or `tree` is no longer in the repository. | `src/base/git.ts:301-303` |
 | [`handLockFile`](base/lock.ts.md#interface-handLockFile) | function | ×1 | ×1 | Passes the lock file `path` to the process `pid` (a runner this process spawned); only while this process holds it. | `src/base/lock.ts:37-40` |
 | [`loadDefaults`](base/settings.ts.md#interface-loadDefaults) | function | ×1 | ×1 | The factory's default tiers and roles: every tier and role named. | `src/base/settings.ts:94-103` |
 | [`loadModels`](base/models.ts.md#interface-loadModels) | function | ×1 | ×2 | A missing or empty file is `[]`. An invalid file throws an `Error` naming the file. | `src/base/models.ts:31-40` |
@@ -662,7 +663,7 @@ export async function abortLeftoverRebase(exec: Exec, root: string): Promise<voi
 
 Aborts a rebase that a killed merge left behind in `root`. `exec` must be one a cancel does not stop.
 
-**`dropPackageSnapshots`** · `src/base/git.ts:300-302` · function · ×3 files · ×3 uses
+**`dropPackageSnapshots`** · `src/base/git.ts:320-322` · function · ×3 files · ×3 uses
 
 ```ts
 export async function dropPackageSnapshots(exec: Exec, path: string): Promise<void>
@@ -729,7 +730,7 @@ export async function stackBase(exec: Exec, root: string, task: TaskBaseInput, h
 The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,
 i.e. it holds predecessors' changes that are not the task's. Null otherwise, also once rebased off it or pruned.
 
-**`worktreePath`** · `src/base/git.ts:305-307` · function · ×3 files · ×3 uses
+**`worktreePath`** · `src/base/git.ts:325-327` · function · ×3 files · ×3 uses
 
 ```ts
 export function worktreePath(repo: string, name: string): string
@@ -1140,7 +1141,7 @@ export async function apply(store: string, ops: unknown[]): Promise<MemoryOpResu
 
 Applies `ops` to `store`; ops that succeed stay applied when others fail.
 
-**`changeId`** · `src/base/git.ts:245-250` · function · ×1 files · ×1 uses
+**`changeId`** · `src/base/git.ts:265-270` · function · ×1 files · ×1 uses
 
 ```ts
 export async function changeId(exec: Exec, root: string, base: string, tree: string): Promise<string>
@@ -1166,13 +1167,22 @@ export function coderModels(settings: ModelSettings, specs: readonly { key: stri
 
 The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused.
 
-**`commitTitlesIfPresent`** · `src/base/git.ts:286-294` · function · ×1 files · ×1 uses
+**`commitTitlesIfPresent`** · `src/base/git.ts:306-314` · function · ×1 files · ×1 uses
 
 ```ts
 export async function commitTitlesIfPresent(exec: Exec, root: string, commits: readonly string[]): Promise<Map<string, { hash: string; title: string }>>
 ```
 
 The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn.
+
+**`conflictMarkerFiles`** · `src/base/git.ts:248-259` · function · ×1 files · ×1 uses
+
+```ts
+export async function conflictMarkerFiles(exec: Exec, root: string, base: string, head: string): Promise<string[]>
+```
+
+The files of `base..head` whose added lines hold a merge's conflict markers, sorted: `git diff --check` reports a
+marker line and the file at `head` opens a conflict (`<<<<<<<`). A lone `=======` (a setext heading) is no conflict.
 
 **`create`** · `src/base/store.ts:41-43` · function · ×1 files · ×1 uses
 
@@ -1182,7 +1192,7 @@ export async function create(store: string, dirs: readonly string[]): Promise<vo
 
 Creates `store` when missing and declares `dirs` in it; idempotent.
 
-**`diffFileCounts`** · `src/base/git.ts:260-266` · function · ×1 files · ×2 uses
+**`diffFileCounts`** · `src/base/git.ts:280-286` · function · ×1 files · ×2 uses
 
 ```ts
 export async function diffFileCounts(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[]>
@@ -1190,7 +1200,7 @@ export async function diffFileCounts(exec: Exec, root: string, base: string, tre
 
 Added and removed lines per changed path of `tree` against `base`, no renames.
 
-**`diffFileCountsIfPresent`** · `src/base/git.ts:281-283` · function · ×1 files · ×2 uses
+**`diffFileCountsIfPresent`** · `src/base/git.ts:301-303` · function · ×1 files · ×2 uses
 
 ```ts
 export async function diffFileCountsIfPresent(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[] | null>

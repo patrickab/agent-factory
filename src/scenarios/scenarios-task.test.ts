@@ -133,25 +133,28 @@ scenario(
   { factory: GATE_NEEDS_C },
 );
 
-/** Opened once the target changed `a.txt` after the fast-lane task branched. */
-const targetChangedA = Promise.withResolvers<void>();
+/** Changes `a.txt` on the target; the coder's first model call runs it, after the sync its run started with. */
+const changeTargetA = Promise.withResolvers<() => void>();
 
 scenario(
-  "S18 a fast-lane task conflicting with the target goes back to its coder, whose resolution merges",
-  async ({ prompt }) => {
-    const target = prompt.match(/git rebase (refs\/heads\/\S+)`/)?.[1];
-    if (target !== undefined) return [bash(`git rebase ${target}; printf 'resolved\\n' > a.txt; git add a.txt; GIT_EDITOR=true git rebase --continue`)];
-    await targetChangedA.promise;
-    return [write("a.txt", "x\n")];
-  },
+  "S18 a fast-lane task conflicting with the target is told at its turn's end, and its resolution merges",
+  (() => {
+    let calls = 0;
+    return async () => {
+      if (++calls > 1) return [bash("grep -q '^<<<<<<<' a.txt && printf 'resolved\\n' > a.txt")];
+      (await changeTargetA.promise)();
+      return [write("a.txt", "x\n")];
+    };
+  })(),
   async (c) => {
+    changeTargetA.resolve(() => {
+      writeFileSync(join(c.repo, "a.txt"), "main\n");
+      c.git("commit", "--quiet", "-am", "main's a");
+    });
     const task = await c.act("tasks.start", { title: "feat: a is x", request: "change a.txt" });
-    writeFileSync(join(c.repo, "a.txt"), "main\n");
-    c.git("commit", "--quiet", "-am", "main's a");
-    targetChangedA.resolve();
     await c.wait({ ids: [task.id] });
     const done = await c.act("tasks.get", { id: task.id });
-    expect([done.state, done.round]).toEqual(["done", 2]);
+    expect([done.state, done.round]).toEqual(["done", 1]);
     expect(c.git("show", "main:a.txt")).toBe("resolved");
     expect(c.git("show", "main~1:a.txt")).toBe("main");
   },

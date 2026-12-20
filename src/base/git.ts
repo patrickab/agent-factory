@@ -238,6 +238,26 @@ export async function worktreeChangedPaths(exec: Exec, root: string, base: strin
   return diffPaths(exec, root, base, await snapshotTree(exec, root));
 }
 
+/** A line `git diff --check` reports for a conflict marker it finds in an added line. */
+const CONFLICT_MARKER_REPORT = /^(.+):\d+: leftover conflict marker$/;
+
+/**
+ * The files of `base..head` whose added lines hold a merge's conflict markers, sorted: `git diff --check` reports a
+ * marker line and the file at `head` opens a conflict (`<<<<<<<`). A lone `=======` (a setext heading) is no conflict.
+ */
+export async function conflictMarkerFiles(exec: Exec, root: string, base: string, head: string): Promise<string[]> {
+  const check = await exec(["git", "-c", "core.quotePath=false", "diff", "--check", "--no-color", base, head], { cwd: root, maxStdoutChars: GIT_STDOUT_MAX_CHARS });
+  // Exit 2: the check found problems, whitespace ones included.
+  const isCheckRun = check.exitCode === 0 || check.exitCode === 2;
+  if (check.killed || !isCheckRun || check.stdoutTruncated) throw new Error(`git diff --check ${base} ${head}: ${outputTail(check.output)}`);
+  const reported = check.stdout.split("\n").flatMap((line) => CONFLICT_MARKER_REPORT.exec(line)?.[1] ?? []);
+  if (reported.length === 0) return [];
+  const grep = await exec(["git", "--literal-pathspecs", "grep", "-l", "-z", "-E", "^<<<<<<<( |$)", head, "--", ...new Set(reported)], { cwd: root, maxStdoutChars: GIT_STDOUT_MAX_CHARS });
+  // Exit 1: no file matched.
+  if (grep.killed || (grep.exitCode !== 0 && grep.exitCode !== 1)) throw new Error(`git grep in ${head}: ${outputTail(grep.output)}`);
+  return nulList(grep.stdout).map((match) => match.slice(`${head}:`.length)).sort();
+}
+
 /**
  * The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is,
  * so a rebase without conflict keeps it.

@@ -88,7 +88,7 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`runCommand`](#interface-runCommand) | constant | ×37 | ×158 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
-| [`Exec`](#interface-Exec) | type | ×11 | ×66 |  | `src/base/run.ts:53` |
+| [`Exec`](#interface-Exec) | type | ×11 | ×67 |  | `src/base/run.ts:53` |
 | [`CommandResult`](#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`CommandRunner`](#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
 | [`recordTimeoutsIn`](#interface-recordTimeoutsIn) | function | ×2 | ×3 | Where this process records the timeouts that end a step: a task's session (its Pi), a wave's log (its runner). | `src/base/run.ts:58-60` |
@@ -110,7 +110,7 @@ Runs one command in its own process group, nothing can cancel it. For callers th
 
 <a id="interface-Exec"></a>
 
-**`Exec`** · `src/base/run.ts:53` · type · ×11 files · ×66 uses
+**`Exec`** · `src/base/run.ts:53` · type · ×11 files · ×67 uses
 
 ```ts
 export type Exec

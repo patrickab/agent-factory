@@ -56,7 +56,7 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`choice`](#interface-choice) | function | ×3 | ×26 |  | `src/wave/wave-process.ts:54-56` |
+| [`choice`](#interface-choice) | function | ×3 | ×27 |  | `src/wave/wave-process.ts:54-56` |
 | [`log`](#interface-log) | function | ×3 | ×26 |  | `src/wave/wave-process.ts:38-40` |
 | [`runner`](#interface-runner) | constant | ×3 | ×21 |  | `src/wave/wave-process.ts:28` |
 | [`stopping`](#interface-stopping) | constant | ×3 | ×8 |  | `src/wave/wave-process.ts:30` |
@@ -79,7 +79,7 @@ State:
 
 <a id="interface-choice"></a>
 
-**`choice`** · `src/wave/wave-process.ts:54-56` · function · ×3 files · ×26 uses
+**`choice`** · `src/wave/wave-process.ts:54-56` · function · ×3 files · ×27 uses
 
 ```ts
 export function choice(to: WaveStage, reason: WaveReason | null, detail: string | null = null, events: NewWaveEvent[] = []): Chooser

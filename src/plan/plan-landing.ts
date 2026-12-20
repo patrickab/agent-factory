@@ -387,6 +387,8 @@ function landingFailure(plan: PlanState, result: Exclude<MergeResult, { kind: "m
       return "the central worktree holds uncommitted changes; commit or remove them";
     case "stale_notes":
       return `files with a stale note: ${result.files.join(", ")}`;
+    case "conflict_markers":
+      return `files holding conflict markers: ${result.files.join(", ")}`;
     case "failed":
       return `${result.merge.error}`;
   }

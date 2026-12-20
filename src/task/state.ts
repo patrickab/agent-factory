@@ -427,6 +427,11 @@ export function conflictFeedback(round: number, branch: string, files: string[],
   return `Round ${round}: the task branch conflicts with ${branch}. Conflicting files:\n${list || "- (none listed)"}\n${steps}`;
 }
 
+export function conflictMarkersFeedback(round: number, files: string[]): string {
+  const list = files.map((path) => `- ${path}`).join("\n");
+  return `Round ${round}: these files hold the conflict markers of a merge (\`<<<<<<<\`, \`=======\`, \`>>>>>>>\`), which never land:\n${list}\nResolve each conflict so both sides' changes are kept as intended, remove the markers, then stop.`;
+}
+
 /** The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. */
 export function reviewFeedback(round: number, findings: Finding[]): string {
   return `Round ${round}: the review found problems. Fix every blocker and major finding, then stop.\n\n${rejectingLines(findings)}`;

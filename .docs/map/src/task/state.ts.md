@@ -2,7 +2,7 @@
 
 Pure task state: session entry shapes, the reducer that rebuilds a task Snapshot, round budget and coder feedback texts.
 
-Defines the `factory-*` custom entry data (task, round, gate, review, merge-intent, merge, state, commit-message, question, timeout, note, push), the `REDUCERS` table behind `applyEntry` (live) and `rebuild` (from a session), the state table (rests/factoryTurn/final), spent-time accounting, `roundsUsed`, `parseStartPayload`, and the feedback texts the coder reads (command, protected, missing tests, map gaps, conflict, review). No Pi, git or I/O.
+Defines the `factory-*` custom entry data (task, round, gate, review, merge-intent, merge, state, commit-message, question, timeout, note, push), the `REDUCERS` table behind `applyEntry` (live) and `rebuild` (from a session), the state table (rests/factoryTurn/final), spent-time accounting, `roundsUsed`, `parseStartPayload`, and the feedback texts the coder reads (command, protected, missing tests, map gaps, conflict, conflict markers, review). No Pi, git or I/O.
 
 Consumes:
 - answers.ts types (State, Finding, UiCheck, MergeData, DecisionAsk, ...)
@@ -13,7 +13,7 @@ Provides:
 - rebuild, applyEntry, isEntryType, Snapshot, Task, StartPayload, TaskAgents, Draft/stateDraft/customDraft/feedbackDraft
 - ReviewData (factory-review entry), with optional uiChecks: the review's UI checks, absent when it ran no UI review
 - isResting, isFinal, isFactoryTurn, roundsUsed, spentUntil, closeSpan, approvedFrom, passed
-- feedback builders, followUpMessages, messageText, isFactoryPrompt, parseStartPayload
+- feedback builders (conflictMarkersFeedback: the files a merge refused for conflict markers), followUpMessages, messageText, isFactoryPrompt, parseStartPayload
 - INFRA_EXIT, CONFLICT_TASKS, OUTPUT_TAIL_CHARS, SNAPSHOT_VERSION
 - Snapshot.testSelection: the selection of the latest factory-gate entry that carried one
 - Snapshot.question and Snapshot.ask: the coder's open question and its structured fields (contract decision-ask), from the latest factory-question entry
@@ -96,7 +96,7 @@ Facts:
 | [`Snapshot`](#interface-Snapshot) | interface | ×3 | ×19 | What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. | `src/task/state.ts:134-182` |
 | [`StateData`](#interface-StateData) | interface | ×3 | ×5 |  | `src/task/state.ts:108-112` |
 | [`Trigger`](#interface-Trigger) | type | ×3 | ×5 |  | `src/task/state.ts:30` |
-| [`stateDraft`](#interface-stateDraft) | function | ×3 | ×20 |  | `src/task/state.ts:358-360` |
+| [`stateDraft`](#interface-stateDraft) | function | ×3 | ×21 |  | `src/task/state.ts:358-360` |
 | [`COMMIT_ASK_TYPE`](#interface-COMMIT_ASK_TYPE) | constant | ×2 | ×2 | The `custom_message` that asks the coder for the commit message once the last round passed. | `src/task/state.ts:186` |
 | [`MergeIntentData`](#interface-MergeIntentData) | interface | ×2 | ×2 | Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume… | `src/task/state.ts:95-98` |
 | [`ReviewStatus`](#interface-ReviewStatus) | type | ×2 | ×3 |  | `src/task/state.ts:31` |
@@ -119,6 +119,7 @@ Facts:
 | [`approvedFrom`](#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:377-379` |
 | [`closeSpan`](#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:121-123` |
 | [`commandFeedback`](#interface-commandFeedback) | function | ×1 | ×2 |  | `src/task/state.ts:381-384` |
+| [`conflictMarkersFeedback`](#interface-conflictMarkersFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:430-433` |
 | [`feedbackDraft`](#interface-feedbackDraft) | function | ×1 | ×1 |  | `src/task/state.ts:362-364` |
 | [`followUpMessages`](#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:329-348` |
 | [`isFactoryPrompt`](#interface-isFactoryPrompt) | function | ×1 | ×2 | A user message the plugin sent itself: a `/factory` command or the prompt of `/factory retry`. | `src/task/state.ts:320-322` |
@@ -126,10 +127,10 @@ Facts:
 | [`mergeFailedPrompt`](#interface-mergeFailedPrompt) | function | ×1 | ×1 | The prompt of `/factory retry` after a failed merge: no message the coder saw holds the merge's error. | `src/task/state.ts:308-310` |
 | [`minorFindings`](#interface-minorFindings) | function | ×1 | ×1 |  | `src/task/state.ts:74-76` |
 | [`missingTestsFeedback`](#interface-missingTestsFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:391-394` |
-| [`parseStartPayload`](#interface-parseStartPayload) | function | ×1 | ×1 | The payload of `/factory start &lt;json>`, which `launchTask` wrote from resolved settings. Throws on a wrong one. | `src/task/state.ts:444-449` |
+| [`parseStartPayload`](#interface-parseStartPayload) | function | ×1 | ×1 | The payload of `/factory start &lt;json>`, which `launchTask` wrote from resolved settings. Throws on a wrong one. | `src/task/state.ts:449-454` |
 | [`protectedFeedback`](#interface-protectedFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:386-389` |
-| [`rejectingLines`](#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:436-441` |
-| [`reviewFeedback`](#interface-reviewFeedback) | function | ×1 | ×1 | The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. | `src/task/state.ts:431-433` |
+| [`rejectingLines`](#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:441-446` |
+| [`reviewFeedback`](#interface-reviewFeedback) | function | ×1 | ×1 | The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. | `src/task/state.ts:436-438` |
 | [`roundsUsed`](#interface-roundsUsed) | function | ×1 | ×1 |  | `src/task/state.ts:350-352` |
 | [`spentUntil`](#interface-spentUntil) | function | ×1 | ×1 | A task's wall time by state until `now`: the open span counts for its state, for `blocked` when its runner died, for… | `src/task/state.ts:126-128` |
 | [`EntryDraft`](#interface-EntryDraft) | type | ×0 | ×0 |  | `src/task/state.ts:217` |
@@ -274,7 +275,7 @@ export type Trigger
 
 <a id="interface-stateDraft"></a>
 
-**`stateDraft`** · `src/task/state.ts:358-360` · function · ×3 files · ×20 uses
+**`stateDraft`** · `src/task/state.ts:358-360` · function · ×3 files · ×21 uses
 
 ```ts
 export function stateDraft(state: State, round: number, reason: string): CustomEntry<"factory-state">
@@ -476,6 +477,14 @@ Closes the open span at `at` and counts it for `key`.
 export function commandFeedback(round: number, argv: string[], result: Pick<CommandResult, "exitCode" | "output">): string
 ```
 
+<a id="interface-conflictMarkersFeedback"></a>
+
+**`conflictMarkersFeedback`** · `src/task/state.ts:430-433` · function · ×1 files · ×1 uses
+
+```ts
+export function conflictMarkersFeedback(round: number, files: string[]): string
+```
+
 <a id="interface-feedbackDraft"></a>
 
 **`feedbackDraft`** · `src/task/state.ts:362-364` · function · ×1 files · ×1 uses
@@ -544,7 +553,7 @@ export function missingTestsFeedback(round: number, files: string[]): string
 
 <a id="interface-parseStartPayload"></a>
 
-**`parseStartPayload`** · `src/task/state.ts:444-449` · function · ×1 files · ×1 uses
+**`parseStartPayload`** · `src/task/state.ts:449-454` · function · ×1 files · ×1 uses
 
 ```ts
 export function parseStartPayload(text: string): StartPayload
@@ -562,7 +571,7 @@ export function protectedFeedback(round: number, paths: string[]): string
 
 <a id="interface-rejectingLines"></a>
 
-**`rejectingLines`** · `src/task/state.ts:436-441` · function · ×1 files · ×1 uses
+**`rejectingLines`** · `src/task/state.ts:441-446` · function · ×1 files · ×1 uses
 
 ```ts
 export function rejectingLines(findings: readonly Finding[]): string
@@ -572,7 +581,7 @@ The blocker and major findings, one line each.
 
 <a id="interface-reviewFeedback"></a>
 
-**`reviewFeedback`** · `src/task/state.ts:431-433` · function · ×1 files · ×1 uses
+**`reviewFeedback`** · `src/task/state.ts:436-438` · function · ×1 files · ×1 uses
 
 ```ts
 export function reviewFeedback(round: number, findings: Finding[]): string

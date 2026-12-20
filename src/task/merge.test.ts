@@ -197,6 +197,19 @@ describe("mergeTask", () => {
     expect(existsSync(join(repo(), "synced"))).toBe(false);
   });
 
+  test("a change holding a merge's conflict markers never lands; a lone setext underline is no conflict", async () => {
+    const worktree = addWorktree("task-markers");
+    const task = await taskIn(worktree);
+    const before = gitIn(repo(), "rev-parse", "main");
+    writeFileSync(join(worktree, "README.md"), ["<<<<<<< ours", "task", "=======", "main", ">>>>>>> theirs", ""].join("\n"));
+    writeFileSync(join(worktree, "title.md"), "Title\n=======\n");
+
+    const { result } = await mergeTask(input(worktree, task, noGates));
+
+    expect(result).toEqual({ kind: "conflict_markers", files: ["README.md"] });
+    expect(gitIn(repo(), "rev-parse", "main")).toBe(before);
+  });
+
   test("a merged task leaves one merge fact: the landed commit and the lines added and removed per file, null for a binary file", async () => {
     const worktree = addWorktree("task-facts");
     const task = await taskIn(worktree, "Change files");

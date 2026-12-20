@@ -18,7 +18,7 @@ import type { TaskDiff } from "../base/git.ts";
 import { NO_MAP_GAPS, type MapGaps } from "./map-gaps.ts";
 import type { MergeOutcome } from "./merge.ts";
 import type { State } from "../answers.ts";
-import { commandFeedback, conflictFeedback, CONFLICT_TASKS, customDraft, feedbackDraft, type GateData, mapGapsFeedback, missingTestsFeedback, protectedFeedback, reviewFeedback, roundsUsed, stateDraft, COMMIT_ASK_TYPE, type CommitAskDraft, type Draft, type ReviewData, type Snapshot, type Trigger } from "./state.ts";
+import { commandFeedback, conflictFeedback, conflictMarkersFeedback, CONFLICT_TASKS, customDraft, feedbackDraft, type GateData, mapGapsFeedback, missingTestsFeedback, protectedFeedback, reviewFeedback, roundsUsed, stateDraft, COMMIT_ASK_TYPE, type CommitAskDraft, type Draft, type ReviewData, type Snapshot, type Trigger } from "./state.ts";
 import { errorText } from "../base/util.ts";
 
 export interface PipelineSteps {
@@ -123,6 +123,9 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
     case "stale_notes":
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
       return problem("map", mapGapsFeedback(round, { ...NO_MAP_GAPS, staleNotes: result.files }));
+    case "conflict_markers":
+      if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
+      return problem("conflict", conflictMarkersFeedback(round, result.files));
     case "dirty":
       return [...drafts, stateDraft("blocked", round, "dirty")];
     case "merged": {

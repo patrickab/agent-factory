@@ -12,6 +12,7 @@
  * - A move refused by the target checkout's colliding uncommitted changes (`CHECKOUT_RESET_EXIT`) is a `failed` result
  *   naming them (`checkoutCollides`): a plan's landing waits on it, other callers fail as on any refused move
  * - Stale notes are checked after each rebase, before the merge gates (contract map-notes); a throw of that check fails the merge
+ * - No change whose added lines hold a merge's conflict markers lands (`conflict_markers`), whoever made the merge
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
  *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
@@ -36,6 +37,7 @@ import { staleNotes } from "./map-gaps.ts";
 import {
   addAllArgs,
   assertCheckoutReady,
+  conflictMarkerFiles,
   git,
   LOCKFILES,
   mergeTrees,
@@ -144,7 +146,8 @@ export type FailedGateRun = GateRun & { failing: NonNullable<GateRun["failing"]>
  * stale (`staleNotes`), never for an `asIs` branch. `dirty`: an `asIs` worktree held more than HEAD's
  * tree before its merge, or its tracked files differ from HEAD after its merge gates, which then passed on a tree the
  * target would not get. Nothing was merged after any of these. A `failed` move that collided with the target checkout's
- * uncommitted changes names their files (`checkoutCollides`); that checkout is as it was.
+ * uncommitted changes names their files (`checkoutCollides`); that checkout is as it was. `conflict_markers`: the
+ * change's added lines hold a merge's conflict markers in `files`.
  */
 export type MergeResult =
   | { kind: "merged"; merge: MergeData }
@@ -152,7 +155,8 @@ export type MergeResult =
   | { kind: "conflict"; files: string[]; stack: string | null }
   | { kind: "gate_failed"; run: FailedGateRun }
   | { kind: "dirty" }
-  | { kind: "stale_notes"; files: string[] };
+  | { kind: "stale_notes"; files: string[] }
+  | { kind: "conflict_markers"; files: string[] };
 
 export interface MergeOutcome {
   gates: GateData[];
@@ -483,6 +487,8 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         const stale = await staleNotesOfChange(exec, root, onto, unpruned);
         if (stale.length > 0) return { kind: "stale_notes", files: stale };
       }
+      const marked = await conflictMarkerFiles(exec, root, onto, unpruned);
+      if (marked.length > 0) return { kind: "conflict_markers", files: marked };
       // Removed before the gates so the gated tree is the landed one; a retry's rebase keeps the removal commit and finds
       // nothing left to remove.
       head = input.acceptanceTests ? await deleteAcceptanceTests(exec, root, onto, input.acceptanceTests) : unpruned;
