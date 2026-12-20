@@ -5,6 +5,8 @@
  *   stage (`step`: `build` for orchestrating and building, `review`, `merge`)
  * - Resumable from the log: a stopping runner records no stage change, the next one runs that step again from its start
  * - Never rests while a background job (an orchestrator turn, a task review) runs, and awaits them before it ends
+ * - A started wave not yet final syncs its repository's target down every forked branch each step (`syncTarget`); a
+ *   failing sync is only logged, it never stops the wave's own step
  * - The process's composition root: it hands its stages what lies above wave (`callFactoryTool`, the plan's steps,
  *   `orchestration_done`'s effect on an orchestrator thread's closing)
  */
@@ -23,6 +25,8 @@ import { build, findingLine, rule } from "./wave-build.ts";
 import { suiteRulingDetail, review, merge } from "./wave-review.ts";
 import { landFinishedPlan, wavePlanDocument } from "../plan/plan-stage.ts";
 import { recordWavePoints } from "../plan/plan-points.ts";
+import { readPlanState } from "../plan/plan-state.ts";
+import { syncTarget } from "../plan/target-sync.ts";
 import { writePlanReport } from "../stats/plan-report.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
 import { recordOrchestration, type OrchestrationDoneParams } from "../pi/reviewer-tool.ts";
@@ -78,7 +82,8 @@ async function whileAt<T>(id: string, stage: WaveStage, act: () => Promise<T>): 
 /**
  * One look at the wave and the step its stage asks for. `queued`: starts when every wave it waits for has merged
  * its tasks (`startQueuedWave`), else rests until one of them pokes it. Tasks merged or final: pokes the waves that
- * came after it and advances its plan (before the merge, so they start stacked on it); a final one also lands its plan.
+ * came after it and advances its plan (before the merge, so they start stacked on it); a final one also lands its plan,
+ * and waits instead of resting while that landing waits on uncommitted files of the target's checkout (nothing pokes it).
  */
 async function step(id: string): Promise<Next> {
   const { fold, events } = await readWave(id);
@@ -86,13 +91,14 @@ async function step(id: string): Promise<Next> {
   if (waveTasksMerged(fold.stage) || waveFinal(fold.stage)) {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
   }
-  if (waveFinal(fold.stage)) await landFinishedPlan(fold, callFactoryTool);
+  const isLandingWaiting = waveFinal(fold.stage) && (await landFinishedPlan(fold, callFactoryTool));
   if (fold.started && !waveFinal(fold.stage)) {
     const { never } = await afterLook(fold);
     if (never !== null) {
       await cancelStranded(fold, never);
       return "again";
     }
+    await syncRepositoryTarget(fold);
   }
   if (awaitsWaveRuling(fold.stage, fold.goal !== undefined, events)) {
     const findings = (fold.reviews.at(-1)?.findings ?? []).map(findingLine);
@@ -100,7 +106,7 @@ async function step(id: string): Promise<Next> {
     await rule(fold, null, detail, recordClosing);
     return "again";
   }
-  if (waveRests(fold.stage)) return "rest";
+  if (waveRests(fold.stage)) return isLandingWaiting ? "wait" : "rest";
   if (fold.stage === "orchestrating" || fold.stage === "building") return build(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool), recordClosing);
   const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold, recordWavePoints);
   const chosen = await moveStage(fold, fold.stage, choose);
@@ -108,6 +114,16 @@ async function step(id: string): Promise<Next> {
   // The review folder is released unless the wave goes on to merge, also when the runner is stopping.
   if (chosen?.to !== "merging") await releaseReviewSlot();
   return "again";
+}
+
+/** Syncs the repository target the wave's branch descends from (its plan's target, else its own); a failure is only logged. */
+async function syncRepositoryTarget(fold: WaveFold): Promise<void> {
+  try {
+    const plan = fold.plan === null ? null : await readPlanState(fold.plan);
+    await syncTarget(fold.repo, plan?.target ?? fold.target, fold.origin, process.env);
+  } catch (error) {
+    log(fold.id, `syncing the target: ${errorText(error)}`);
+  }
 }
 
 /** Rewrites the report of the wave's plan, if it has one; a failure is only logged: it must not fail the runner's step. */

@@ -7,6 +7,8 @@
  *   builds-on order (`planStoresInLandingOrder`)
  * - The plan's dependency checkouts are removed only once every store has landed (`isPlanLanded`), never from what
  *   `plans.finish` answers: a landing may pause between repositories
+ * - A landing that waits on uncommitted files of the target's checkout is poked by nothing: the runner of the wave that
+ *   ran it keeps looking (`landFinishedPlan` answers true) instead of resting
  */
 import { isPlanLanded, lastEndedWave, planStoresInLandingOrder, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
 import { removePlanCheckouts } from "../base/dependency-checkouts.ts";
@@ -20,6 +22,7 @@ import { errorText, FactoryError } from "../base/util.ts";
 import { waveFinal, type WaveFold } from "../wave/wave-record.ts";
 import { noteToSupervisor, planNameOf } from "../wave/wave-store.ts";
 import type { FactoryToolCall } from "../wave/wave-process.ts";
+import type { PlanLanding } from "./plan-landing.ts";
 
 /**
  * Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the
@@ -31,11 +34,13 @@ import type { FactoryToolCall } from "../wave/wave-process.ts";
  * pokes the plan stage again, which goes on from that store.
  * Before the first store lands, each store's open minor findings get one minors wave; the plan lands once they are final.
  * Once every store has landed, the plan's dependency checkouts are removed.
+ * Answers whether a store's landing waits on uncommitted files of its target's checkout: nothing pokes it, the caller
+ * tries again.
  */
-export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall): Promise<void> {
+export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall): Promise<boolean> {
   // A store without a plan log (a bare contracts store) has nothing to land.
   const plan = fold.plan === null ? null : await readPlanState(fold.plan);
-  if (plan === null) return;
+  if (plan === null) return false;
   const origin = fold.origin ?? undefined;
   try {
     await startApprovedPlan(plan.brainstormRepo, planNameOf(plan.plan), { origin, env: process.env });
@@ -46,39 +51,42 @@ export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall
   const stores = await Promise.all(shares.map((share) => readPlanState(share.store)));
   const storeStates = stores.filter((store) => store !== null);
   // A store the approval has not made yet has no wave for its specifications.
-  if (storeStates.length < shares.length) return;
+  if (storeStates.length < shares.length) return false;
   const waves = (await Promise.all(storeStates.map(wavesOfPlan))).flat();
   const isEveryWaveFinal = waves.every((wave) => waveFinal(wave.fold.stage));
   const mergedWaves = waves.filter((wave) => wave.fold.stage === "merged");
   const merged = new Set(mergedWaves.flatMap((wave) => wave.declaration.specifications ?? []));
   const isEverySpecificationMerged = shares.every((share) => share.specifications.every((id) => merged.has(id)));
-  if (!isEveryWaveFinal || mergedWaves.length === 0 || !isEverySpecificationMerged) return;
+  if (!isEveryWaveFinal || mergedWaves.length === 0 || !isEverySpecificationMerged) return false;
 
   const unlanded: PlanState[] = [];
   for (const store of storeStates) if (!(await isPlanLanded(store.plan))) unlanded.push(store);
   // Once per plan end: a failed landing since the last wave ended means this end ran; an older one belongs to an earlier end.
   const lastEnded = lastEndedWave(waves);
   // No ended wave, no plan end to land.
-  if (lastEnded === undefined) return;
+  if (lastEnded === undefined) return false;
   const endedAt = lastEnded.fold.spent.since;
   const isEndHandled = unlanded.some((store) => store.landingFailure !== null && store.landingFailure.at >= endedAt);
-  if (isEndHandled) return;
+  if (isEndHandled) return false;
   let isMinorsWaveDeclared = false;
   for (const store of unlanded) if (await declaresMinorsWave(fold, store)) isMinorsWaveDeclared = true;
-  if (isMinorsWaveDeclared) return;
+  if (isMinorsWaveDeclared) return false;
 
   for (const store of unlanded) {
+    let landing: PlanLanding;
     try {
-      await callTool({ action: "plans.finish", plan: store.plan }, "supervisor", { origin });
+      landing = (await callTool({ action: "plans.finish", plan: store.plan }, "supervisor", { origin })).result as PlanLanding;
     } catch (error) {
       const text = `plan ${planNameOf(plan.plan)}: plans.finish of ${store.plan} (repository ${store.repo}) did not land, the stores after it wait: ${errorText(error)}`;
       await noteToSupervisor(fold.id, text, null, "plan_failed");
-      return;
+      return false;
     }
+    if (landing.checkoutCollides !== undefined) return true;
     // Waiting for its proof or its fix wave: their end pokes the plan stage again.
-    if (!(await isPlanLanded(store.plan))) return;
+    if (!(await isPlanLanded(store.plan))) return false;
   }
   await removePlanCheckouts(planNameOf(plan.plan));
+  return false;
 }
 
 /**

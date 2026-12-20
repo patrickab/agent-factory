@@ -9,6 +9,8 @@
  * - The merge queue is a one-slot pool (`pool.ts`) under the git common dir: one merge at a time runs
  *   its gates and moves the target; its directory is named apart from older releases' so they never misread it
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict, a failing gate or a stale note is a result of its own
+ * - A move refused by the target checkout's colliding uncommitted changes (`CHECKOUT_RESET_EXIT`) is a `failed` result
+ *   naming them (`checkoutCollides`): a plan's landing waits on it, other callers fail as on any refused move
  * - Stale notes are checked after each rebase, before the merge gates (contract map-notes); a throw of that check fails the merge
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
  *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
@@ -141,11 +143,12 @@ export type FailedGateRun = GateRun & { failing: NonNullable<GateRun["failing"]>
  * `gate_failed`: a merge gate failed on the rebased branch. `stale_notes`: files of the rebased change whose note is
  * stale (`staleNotes`), never for an `asIs` branch. `dirty`: an `asIs` worktree held more than HEAD's
  * tree before its merge, or its tracked files differ from HEAD after its merge gates, which then passed on a tree the
- * target would not get. Nothing was merged after any of these.
+ * target would not get. Nothing was merged after any of these. A `failed` move that collided with the target checkout's
+ * uncommitted changes names their files (`checkoutCollides`); that checkout is as it was.
  */
 export type MergeResult =
   | { kind: "merged"; merge: MergeData }
-  | { kind: "failed"; merge: MergeData }
+  | { kind: "failed"; merge: MergeData; checkoutCollides?: string[] }
   | { kind: "conflict"; files: string[]; stack: string | null }
   | { kind: "gate_failed"; run: FailedGateRun }
   | { kind: "dirty" }
@@ -410,7 +413,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   const status = input.status ?? (() => undefined);
   const message = input.message ?? commitMessageFallback(task.title);
   const text = commitText(message);
-  const fail = (error: string): MergeResult => ({ kind: "failed", merge: { ok: false, commit: null, error, depsSynced: false } });
+  const fail = (error: string, checkoutCollides?: string[]): MergeResult => ({ kind: "failed", merge: { ok: false, commit: null, error, depsSynced: false }, ...(checkoutCollides && { checkoutCollides }) });
   // Unlike `outputTail`, no "killed" for an empty output: these commands ran to their exit code.
   const tail = (output: string) => output.trim().slice(-ERROR_TAIL_CHARS);
 
@@ -519,7 +522,9 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       intent({ commit: landing, before: target });
       moveResult = await moveBranch({ exec, cleanup, cwd: root, branch: task.mainBranch, commit: landing, before: target, name: landing === head ? task.branch : landing, status });
       if (moveResult.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
-      if (!passed(moveResult)) return fail(`update of ${task.mainBranch} refused: ${tail(moveResult.output)}`);
+      const refused = `update of ${task.mainBranch} refused: ${tail(moveResult.output)}`;
+      if (moveResult.exitCode === CHECKOUT_RESET_EXIT) return fail(refused, nulList(moveResult.stdout));
+      if (!passed(moveResult)) return fail(refused);
       break;
     }
     // Landed: the render stays.

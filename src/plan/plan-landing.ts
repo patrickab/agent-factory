@@ -5,6 +5,8 @@
  * - A landing stop (conflict, worktree changes that do not apply, red proof or merge gate) declares the plan's fix wave
  *   `<plan name>/fix-<n>` instead of failing (`declareFixWave`, its fix text and markers commit from `targetConflictFix`,
  *   `worktreeConflictFix`, `gateFailureFix`); past `PLAN_FIX_WAVES` it fails
+ * - A landing whose move collides with uncommitted files of the target's checkout (the owner's) waits: nothing moved,
+ *   nothing recorded, the files told once per central tip (`waitOnCheckout`); the ended wave's runner tries again
  * - The report and the card lie above plan: the caller hands them down (`LandingCaller`)
  * - A target that moved since the sync is merged in, never rebased onto (`keepCommits`): other repositories pin the
  *   central branch's commits
@@ -75,7 +77,10 @@ export async function finishPlan(plan: string, caller: LandingCaller): Promise<P
   });
 }
 
-/** What `plans.finish` answers: landed (`alreadyLanded`, `push`), waiting for its `proof`, or handed to its `fixWave`. */
+/**
+ * What `plans.finish` answers: landed (`alreadyLanded`, `push`), waiting for its `proof` or for the target checkout's
+ * uncommitted files it collides with (`checkoutCollides`), or handed to its `fixWave`.
+ */
 export interface PlanLanding {
   plan: string;
   branch: string;
@@ -84,6 +89,7 @@ export interface PlanLanding {
   alreadyLanded?: boolean;
   push?: string | null;
   proof?: string;
+  checkoutCollides?: string[];
   fixWave?: { id: string; tag: string };
 }
 
@@ -186,6 +192,7 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
     renderError = reason;
   };
   const { result } = await mergeTask({ recordAs, exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, keepCommits: true, gated: tip, renderFailed });
+  if (result.kind === "failed" && result.checkoutCollides !== undefined) return waitOnCheckout(plan, waves, tip, result.checkoutCollides);
   if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), caller);
   if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.run.failing)), caller);
   if (result.kind !== "merged") return failLanding(plan, landingFailure(plan, result));
@@ -200,6 +207,26 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   });
   await reportLanding(plan, waves, { target, commit, renderError }, caller);
   return { plan: plan.plan, branch: plan.branch, target, commit, alreadyLanded: false, push: push?.line ?? null };
+}
+
+/**
+ * A landing of the central tip `tip` that the target checkout's uncommitted `files` refused: the supervisor is told
+ * once per tip, on the plan's last ended wave, whose runner tries the landing again until they are gone.
+ */
+async function waitOnCheckout(plan: PlanState, waves: WaveFile[], tip: string, files: string[]): Promise<PlanLanding> {
+  const { branch, target } = plan;
+  const waiting = `plan ${plan.plan} waits to land ${branch} at ${tip} on ${target}`;
+  const wave = lastEndedWave(waves);
+  const isUnreported = wave !== undefined && !wave.events.some((event) => event.kind === "note" && event.text.startsWith(waiting));
+  if (isUnreported) {
+    const text = [
+      `${waiting}: the uncommitted changes of ${target}'s checkout (in ${await primaryRepo(plan.repo)} or a worktree of it) collide with it on ${files.join(", ")}; nothing moved, the checkout is as it was.`,
+      "If a factory record of yours (a task, wave or plan) names these files, commit or remove the changes yourself; else they are the owner's: ask the owner to commit, stash or drop them.",
+      "The plan lands by itself once they are gone.",
+    ].join(" ");
+    await noteToSupervisor(wave.declaration.id, text, null, "plan_failed");
+  }
+  return { plan: plan.plan, branch, target, commit: tip, checkoutCollides: files };
 }
 
 /**

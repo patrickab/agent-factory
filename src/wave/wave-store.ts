@@ -16,8 +16,10 @@
  * - Every append rewrites the empty marker `wavesDir()/<id>.changed` (`waveChangedPath`): the notifier watches
  *   `wavesDir()`, while the log lies in the wave's home
  * - `pokeWave` writes the poke marker first: a live runner that holds the lock sees it and looks again before it ends
+ * - A wave's syncs (`WaveSync`, contract target-sync) lie in `syncs.jsonl` in its home, never as wave
+ *   events: an older release's fold throws on an unknown kind. One `appendFile` per sync; a line cut short is skipped
  */
-import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Log, record, type Fold } from "memory-store";
@@ -29,7 +31,7 @@ import { lockFile, lockRunner, startRunner, withLock } from "../base/lock.ts";
 import { stopProcesses, type RunnerEnv } from "../base/spawn.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "../task/tasks.ts";
-import { byId, errorText, FactoryError, ifMissing, isBusy, oneLine, short, writeAtomic } from "../base/util.ts";
+import { byId, errorText, FactoryError, ifMissing, isBusy, oneLine, readJsonl, short, writeAtomic } from "../base/util.ts";
 import { applyWaveEvent, initialFold, waveFinal, type NewWaveEvent, type WaveEvent, type WaveFile, type WaveFold } from "./wave-record.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
@@ -241,6 +243,26 @@ export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fo
   await syncIndex(id, log);
   // SAFETY: the actions are the events just built from `chosen`.
   return appended.map((action) => action.data as unknown as WaveEvent);
+}
+
+/** A move of the wave's branch its tasks sync to (contract target-sync). */
+export interface WaveSync {
+  at: string;
+  /** The wave branch's tip the record is about (moved by a merge of its source or of a task): tasks of the wave merge exactly this commit. */
+  commit: string;
+  /** The orchestrator's message (syncMessage plus the affected task keys with their files and predicted conflicts); null: no task affected, silent. */
+  message: string | null;
+}
+
+const syncsPath = (waveId: string): string => join(waveDir(waveId), "syncs.jsonl");
+
+export async function appendWaveSync(waveId: string, sync: WaveSync): Promise<void> {
+  await appendFile(syncsPath(waveId), `${JSON.stringify(sync)}\n`);
+}
+
+/** Oldest first; [] when none. */
+export async function readWaveSyncs(waveId: string): Promise<WaveSync[]> {
+  return readJsonl<WaveSync>(syncsPath(waveId));
 }
 
 /** The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. */

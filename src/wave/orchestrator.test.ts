@@ -6,7 +6,7 @@
 import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
+import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldItems, type OrchestratingSituation } from "./orchestrator.ts";
 import { caseDir, caseTests, git, makeRepo, noted, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { writeTask } from "../task/tasks.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
@@ -16,7 +16,7 @@ import { memoryStoreRoot } from "../base/store.ts";
 import { callAction } from "../core.ts";
 import type { State, ThinkingLevel } from "../answers.ts";
 import type { NewWaveEvent, WaveEvent } from "./wave-record.ts";
-import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
+import { appendWaveEvent, appendWaveSync, createWave, readWave } from "./wave-store.ts";
 import { fakePiPrompt, reply, writeFakePiLauncher } from "../../node_modules/harness-bridge/test/support/fakePi.ts";
 import { startT3Server } from "../../node_modules/harness-bridge/test/support/t3Server.ts";
 import { recordOrchestration, type OrchestrationDoneParams } from "../pi/reviewer-tool.ts";
@@ -193,6 +193,26 @@ test("relayChanges: a failed turn gives the handoff again", async () => {
   expect([relayed, await toldEvents(id)]).toEqual([false, []]);
   await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
   expect(lastPrompt()).toContain("HANDOFF-TEXT");
+}, 30_000);
+
+test("a sync with a message makes a relay due and reaches one turn's prompt exactly once; a null message makes no turn", async () => {
+  const { id } = await orchestrateableWave("GOAL", []);
+  const isRelayDue = async () => {
+    const { fold, events } = await readWave(id);
+    return !(await untoldItems(fold, events)).isEmpty;
+  };
+  const sync = (message: string | null) => appendWaveSync(id, { at: new Date().toISOString(), commit: "c", message });
+  await sync(null);
+  expect(await isRelayDue()).toBe(false);
+  await sync("SYNC-MESSAGE");
+  expect(await isRelayDue()).toBe(true);
+  const { fold } = await readWave(id);
+  const planned = { ...fold, plan: fold.plan as string };
+  expect(await relayChanges(planned, [{ key: "api-task", title: "t", state: "pending" }], deps)).toBe(true);
+  expect(lastPrompt()).toContain("SYNC-MESSAGE");
+  expect(await isRelayDue()).toBe(false);
+  await answerQuestion(planned, { id: "task-1", key: "a", question: "Which?" }, deps);
+  expect(lastPrompt()).not.toContain("SYNC-MESSAGE");
 }, 30_000);
 
 test("a question turn is given the messages too", async () => {

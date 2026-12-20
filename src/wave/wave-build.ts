@@ -5,13 +5,13 @@
  * or a hand-over, and each pokes the wave when it ends.
  * - The turn picked: a coder's open question, a ruling on a blocked task, the orchestrating turn (stage
  *   `orchestrating`, not while it awaits the supervisor's answer), a relay turn for anything untold (messages, contract
- *   changes, coders' handoffs: contract coder-handoffs)
+ *   changes, coders' handoffs: contract coder-handoffs, branch syncs with a message: contract target-sync)
  * - The wave reviews only once no background job runs and nothing is untold: its orchestrator may still add tasks
  * - An answer that reaches a coder records the coder's `answer_wait` span (contract run-facts) from its `waiting_answer` state on
  * The runner entry hands down the `factory` tool, the plan's document and `orchestration_done`'s effect on a thread's
  * closing (actions/, plan/ and pi/ lie above wave).
  */
-import { answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldTaskHandoffs, type OrchestratingSituation, type RecordClosing, type TurnDeps } from "./orchestrator.ts";
+import { answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldItems, type OrchestratingSituation, type RecordClosing, type TurnDeps } from "./orchestrator.ts";
 import { waveTaskViews } from "./wave-views.ts";
 import { afterLook } from "./wave-queue.ts";
 import { proofGate } from "./wave-proof-gate.ts";
@@ -20,7 +20,7 @@ import { undoConflictBranch } from "./wave-fixes.ts";
 import { handOverVerdicts, nextReview } from "./review-each.ts";
 import type { Finding, WaveReason, WaveStage } from "../answers.ts";
 import { errorText, FactoryError, oneLine, short } from "../base/util.ts";
-import { awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveEvent, type WaveFold } from "./wave-record.ts";
+import { awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, waveFinal, type NewWaveEvent, type WaveEvent, type WaveFold } from "./wave-record.ts";
 import { appendWaveEvents, readWave, listWaves, noteToSupervisor } from "./wave-store.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
 import { cancelTask } from "./wave-task-steps.ts";
@@ -247,15 +247,13 @@ async function orchestratingSituation(fold: WaveFold): Promise<OrchestratingSitu
 }
 
 /**
- * A building wave's relay turn on the messages, contract changes and coders' handoffs its orchestrator was not told;
+ * A building wave's relay turn on the messages, contract changes, coders' handoffs and branch syncs its orchestrator was not told;
  * several at once go into one turn. A relay that fails blocks the wave.
  */
 async function relayTurn(fold: WaveFold, states: TaskStates, events: readonly WaveEvent[], deps: TurnDeps): Promise<TurnJob | null> {
   const { plan } = fold;
   if (plan === null || fold.stage !== "building") return null;
-  const isChangeUntold = untoldMessages(events).length > 0 || untoldContractChanges(events, fold.id).length > 0;
-  const isAnythingUntold = isChangeUntold || (await untoldTaskHandoffs(fold, events)).length > 0;
-  if (!isAnythingUntold) return null;
+  if ((await untoldItems(fold, events)).isEmpty) return null;
   const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
   return async () => {
     const relayed = await relayChanges({ ...fold, plan }, tasks, deps);

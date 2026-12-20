@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { approvedPlanStore, expectError, git, registeredRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
 import type { PlanState, WaveStage } from "../answers.ts";
@@ -28,7 +28,7 @@ describe("plans.finish on a landing stop", () => {
     await appendWaveEvent(id, { kind: "stage", stage, reason: null });
     return id;
   };
-  const finish = (plan: PlanState) => callAction("plans.finish", { plan: plan.plan }, { cwd: plan.repo }) as Promise<{ commit: string; proof?: string; fixWave?: { id: string; tag: string } }>;
+  const finish = (plan: PlanState) => callAction("plans.finish", { plan: plan.plan }, { cwd: plan.repo }) as Promise<{ commit: string; proof?: string; checkoutCollides?: string[]; fixWave?: { id: string; tag: string } }>;
   const fixWavesOf = async (plan: PlanState) => (await listWaves({ repo: plan.repo })).filter((wave) => wave.declaration.tag.startsWith(`${planNameOf(plan.plan)}/fix-`) && wave.fold.stage !== "cancelled");
   const headOf = (plan: PlanState, ref: string) => git(plan.repo, "rev-parse", ref);
 
@@ -95,6 +95,22 @@ describe("plans.finish on a landing stop", () => {
     expect(fixWave.fold.tasks.map((task) => task.key)).toEqual(["fix"]);
     expect(headOf(plan, plan.branch)).toBe(tip);
     expect((await readWave(mergedWave)).events.filter((event) => event.kind === "note")).toEqual([]);
+  });
+
+  test("a landing colliding with uncommitted files of the owner's checkout waits, reports them once and lands once they are gone", async () => {
+    const { plan } = await approvedPlanStore(await registeredRepo());
+    commit(plan.worktree, "a.txt", "planned\n");
+    const mergedWave = await endedWave(plan, "w1", "merged");
+    writeFileSync(join(plan.repo, "a.txt"), "the owner's edit\n");
+    const targetBefore = headOf(plan, plan.target);
+    for (let attempt = 1; attempt <= 2; attempt++) expect((await finish(plan)).checkoutCollides).toEqual(["a.txt"]);
+    expect(headOf(plan, plan.target)).toBe(targetBefore);
+    expect(readFileSync(join(plan.repo, "a.txt"), "utf8")).toBe("the owner's edit\n");
+    expect((await readPlanState(plan.plan))!.landingFailure).toBeNull();
+    expect((await readWave(mergedWave)).events.filter((event) => event.kind === "note")).toHaveLength(1);
+    git(plan.repo, "checkout", "a.txt");
+    await finish(plan);
+    expect(git(plan.repo, "show", `${plan.target}:a.txt`)).toBe("planned");
   });
 
   test("past PLAN_FIX_WAVES a stop fails the landing as before", async () => {

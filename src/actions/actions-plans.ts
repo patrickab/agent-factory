@@ -96,6 +96,7 @@ export const PLANS = namespace({
         "- The store and the central worktree stay",
         "- Answers {plan, branch, target, commit, alreadyLanded, push}; alreadyLanded: the target held the tip, nothing ran; push: what the push of the target to its upstream did (pushed, not pushed: no upstream, push refused: git's error line), null with push: false; a refused push also comes as a notice",
         "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
+        "- Answers {plan, branch, target, commit, checkoutCollides} while uncommitted files of the target's checkout (the owner's) collide with the landing: nothing moved, the files are noted once per commit, the plan lands by itself once they are gone",
         "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
         "- Refused while a wave of the plan is not merged or cancelled",
         "- Refused while a specification of the plan's repository has no merged wave serving it; records the landing as failed, naming them: merge a wave for each or remove it from the plan",
@@ -128,12 +129,19 @@ export const PLANS = namespace({
                   { label: "commit", text: `${finished.branch} at ${short(finished.commit)}` },
                 ],
               })
-            : card("action", "quiet", `finished plan ${finished.plan}`, {
-                rows: [
-                  { label: "landed", text: `${finished.branch} on ${finished.target}` },
-                  { label: "commit", text: finished.commit },
-                ],
-              }),
+            : finished.checkoutCollides !== undefined
+              ? card("action", "attention", `plan ${finished.plan} waits for uncommitted files of ${finished.target}'s checkout`, {
+                  rows: [
+                    { label: "files", text: finished.checkoutCollides.join(", ") },
+                    { label: "commit", text: `${finished.branch} at ${short(finished.commit)}` },
+                  ],
+                })
+              : card("action", "quiet", `finished plan ${finished.plan}`, {
+                  rows: [
+                    { label: "landed", text: `${finished.branch} on ${finished.target}` },
+                    { label: "commit", text: finished.commit },
+                  ],
+                }),
     }),
     "plans.get": action({
       summary: "Read a plan by specification: its specifications with their state and its waves",

@@ -140,9 +140,9 @@ export type WaveEvent =
   | { at: string; kind: "message"; text: string }
   /**
    * A turn of the orchestrator on the wave was given `count` messages it had not been told, `contracts` contract events
-   * and the handoffs of the coders who finished `handoffs` (their task keys) (absent: none).
+   * and the handoffs of the coders who finished `handoffs` (their task keys), `syncs` messages of the wave branch's syncs (absent: none).
    */
-  | { at: string; kind: "told"; count: number; contracts?: number; handoffs?: string[] }
+  | { at: string; kind: "told"; count: number; contracts?: number; handoffs?: string[]; syncs?: number }
   /** A turn of the orchestrator launched on `agent`, working on `turn` (absent: launched before turns were recorded); a rate-limit rerun is the same launch. */
   | { at: string; kind: "orchestrator_launch"; agent: AgentLaunch; turn?: OrchestratorTurn }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
@@ -486,6 +486,12 @@ export function untoldContractChanges(events: readonly WaveEvent[], waveId: stri
     (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.orchestrator !== waveId,
   );
   return changes.slice(told);
+}
+
+/** The messages of `syncs` (the wave's, oldest first) no turn of its orchestrator was told yet; a silent sync (null) is never told. */
+export function untoldSyncMessages(events: readonly WaveEvent[], syncs: readonly { message: string | null }[]): string[] {
+  const told = events.reduce((sum, event) => sum + (event.kind === "told" ? (event.syncs ?? 0) : 0), 0);
+  return syncs.flatMap(({ message }) => (message === null ? [] : [message])).slice(told);
 }
 
 /** A wave task's handoff (contract coder-handoffs): null when its report holds none and it is not `done`, or it is cancelled or not started. */

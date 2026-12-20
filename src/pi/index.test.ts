@@ -520,6 +520,66 @@ describe("a task and its target branch (B7)", () => {
 
 });
 
+describe("a wave task's worktree syncs its wave branch at turn boundaries", () => {
+  const turnEnd = { outcome: "completed", entries: [], toolResults: [] };
+
+  /** A running task of a wave on `main` (its wave branch here) whose base holds `notes.txt` with five lines. */
+  const runningWaveTask = async () => {
+    writeFileSync(join(repo, "notes.txt"), "1\n2\n3\n4\n5\n");
+    gitIn(repo, "add", "notes.txt");
+    gitIn(repo, "commit", "--quiet", "-m", "notes");
+    const { writeTask } = await import("../task/tasks.ts");
+    const worktree = addTaskWorktree();
+    await writeTask({ id: `43000000-${String(counter).padStart(4, "0")}-4000-8000-000000000002`, repo, branch: "task", title: "Sync", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/sync", plan: null, wave: "sync-wave", origin: null, start: "" });
+    const pi = session(worktree);
+    await pi.start();
+    return { worktree, pi };
+  };
+  const commitOnMain = (file: string, content: string): string => {
+    writeFileSync(join(repo, file), content);
+    gitIn(repo, "add", file);
+    gitIn(repo, "commit", "--quiet", "-m", `main edit of ${file}`);
+    return gitIn(repo, "rev-parse", "main");
+  };
+  // The wave's record of this session's task lives in a store of its own, so later tests find no wave task.
+  const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
+  beforeEach(() => {
+    process.env.PI_CODING_AGENT_DIR = join(scratch, `agent-${counter}`);
+  });
+  afterEach(() => {
+    if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+  });
+
+  test("no merge during a tool call; a conflicting merge at turn_end leaves markers and adds one message", async () => {
+    const { worktree, pi } = await runningWaveTask();
+    writeFileSync(join(worktree, "notes.txt"), "task\n2\n3\n4\n5\n");
+    const tip = commitOnMain("notes.txt", "main\n2\n3\n4\n5\n");
+
+    await pi.emit("tool_call", { toolName: "bash", input: { command: "true" } });
+    expect(gitIn(worktree, "merge-base", "HEAD", "main")).not.toBe(tip);
+
+    const result = (await pi.emit("turn_end", turnEnd)) as { entries: { customType: string }[]; continue: boolean };
+    expect(gitIn(worktree, "merge-base", "HEAD", "main")).toBe(tip);
+    expect(readFileSync(join(worktree, "notes.txt"), "utf8")).toContain("<<<<<<<");
+    expect(result.continue).toBe(true);
+    expect(result.entries.map((entry) => entry.customType)).toEqual(["factory-sync"]);
+  });
+
+  test.each([
+    ["unaffected", "lib.txt", "lib\n", "lib\n"],
+    ["affected without conflict", "notes.txt", "1\n2\n3\n4\nmain\n", "task\n2\n3\n4\nmain\n"],
+  ])("%s: the merge at turn_end adds no entry and no continue", async (_case, file, content, merged) => {
+    const { worktree, pi } = await runningWaveTask();
+    writeFileSync(join(worktree, "notes.txt"), "task\n2\n3\n4\n5\n");
+    const tip = commitOnMain(file, content);
+
+    expect(await pi.emit("turn_end", turnEnd)).toBeUndefined();
+    expect(gitIn(worktree, "merge-base", "HEAD", "main")).toBe(tip);
+    expect(readFileSync(join(worktree, file), "utf8")).toBe(merged);
+  });
+});
+
 describe("a merge in the background", () => {
   test("the auto merge is not awaited in agent_settled: a cancel during a merge gate ends the task cancelled, main unmoved", async () => {
     writeFileSync(join(repo, "factory.yaml"), "gates:\n  - [sh, -c, 'if [ -f slow ]; then sleep 20; fi']\n");
