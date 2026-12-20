@@ -2,28 +2,27 @@
 
 Wave runner stages orchestrating and building: orchestrator turns, task starts, relays, questions, rulings.
 
-`orchestrate` runs one orchestrator turn (starting the tasks it adds meanwhile via `launchWhileOrchestrating`) and moves the stage by the closing: building when a task exists, blocked on edit/no closing, else waits on its open question. `build` is the building step: undo a cancelled conflict branch, relay untold messages, contract changes and merged tasks' handoffs, move to reviewing when ready (held while stacked on unmerged waves), honour the proof gate, start tasks, cancel stranded ones, answer coders' questions, rule on blocked tasks (rounds used up, or stopped at the output limit, whose ruling detail carries the task's handoff, its last message), run reviews, detect stuck tasks. Takes `callTool` and the plan-document reader from the runner entry (actions/ and plan/ lie above wave).
+`orchestrate` runs one orchestrator turn and moves the stage by the closing: building when a task exists, blocked on edit/no closing, else waits on its open question. `build` is the look for both stages: undo a cancelled conflict branch, hand over verdicts, start tasks, cancel stranded ones, start the due orchestrator turn (question, ruling, orchestrating, relay) and the next review in the background, detect stuck tasks, move to reviewing when ready. Takes `callTool`, the plan-document reader and `recordClosing` (`orchestration_done`'s effect) from the runner entry, since actions/, plan/ and pi/ lie above wave.
 
 Consumes:
-- orchestrator.ts turns and untoldTaskHandoffs
+- orchestrator.ts turns, untoldTaskHandoffs, TurnDeps/RecordClosing
 - wave-task-start startWaveTasks, wave-proof-gate proofGate, review-each nextReview/handOverVerdicts
-- wave-process (moveStage, choice, runner, stopping, stopped, log, reviewEachDeps, FactoryToolCall)
+- wave-process (moveStage, choice, runner, stopping, stopped, log, reviewEachDeps, FactoryToolCall, runInBackground)
 - wave-tasks scheduling predicates, wave-views waveTaskViews, wave-queue afterLook, wave-fixes undoConflictBranch
 - wave-store appendWaveEvents/noteToSupervisor
 - base/run-facts recordRunFact
 
 Provides:
-- orchestrate, build (each answers Next)
-- rule (orchestrator ruling turn, records `ruling`), findingLine
+- build (answers Next), taking recordClosing for the turns it starts
+- rule (orchestrator ruling turn, records `ruling`), taking recordClosing; findingLine
 
 Invariants:
-- No review begins while a message, contract change or merged task's handoff is untold (relay first)
-- A merge with an empty or absent handoff costs no orchestrator turn; several untold items go into one relay turn
+- No review begins while a message, contract change or coder's handoff is untold (relay first)
+- Several untold items go into one relay turn; a failed relay blocks the wave `infra`
 - A stopping runner starts nothing and judges nothing more
-- A launch failure (refused/failed) blocks the wave `infra`; detail-only stage events are written once (compared to the existing detail)
 - An orchestrator question it passes on or leaves unanswered becomes an orchestrator note for the supervisor
-- The orchestrator's answer to a coder's question goes as an orchestrator `tasks.message` call on its own wave, naming the task by key: it reaches the coder as `From your orchestrator:` and is not told back to the orchestrator
-- An answer delivered to a coder records one `answer_wait` span for the coder's handle from the task's `waiting_answer` state time (`TaskView.at`) to the delivery; no span when passed on, unanswered or the delivery throws
+- The orchestrator's answer to a coder's question goes as an orchestrator `tasks.message` call on its own wave, naming the task by key
+- An answer delivered to a coder records one `answer_wait` span for the coder's handle from the task's `waiting_answer` state time to the delivery
 
 Facts:
 - Only imported by the runner, other stage modules and tests (stage-module rule)
@@ -62,16 +61,16 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`build`](#interface-build) | function | ×1 | ×1 | One look at a wave `orchestrating` or `building`. A failed launch blocks a building wave (an orchestrating one leaves… | `src/wave/wave-build.ts:44-81` |
-| [`findingLine`](#interface-findingLine) | constant | ×1 | ×1 |  | `src/wave/wave-build.ts:265` |
-| [`rule`](#interface-rule) | function | ×1 | ×1 | One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites),… | `src/wave/wave-build.ts:303-308` |
+| [`build`](#interface-build) | function | ×1 | ×1 | One look at a wave `orchestrating` or `building`. A failed launch blocks a building wave (an orchestrating one leaves… | `src/wave/wave-build.ts:45-82` |
+| [`findingLine`](#interface-findingLine) | constant | ×1 | ×1 |  | `src/wave/wave-build.ts:267` |
+| [`rule`](#interface-rule) | function | ×1 | ×1 | One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites),… | `src/wave/wave-build.ts:305-310` |
 
 <a id="interface-build"></a>
 
-**`build`** · `src/wave/wave-build.ts:44-81` · function · ×1 files · ×1 uses
+**`build`** · `src/wave/wave-build.ts:45-82` · function · ×1 files · ×1 uses
 
 ```ts
-export async function build(fold: WaveFold, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf): Promise<Next>
+export async function build(fold: WaveFold, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf, recordClosing: RecordClosing): Promise<Next>
 ```
 
 One look at a wave `orchestrating` or `building`. A failed launch blocks a building wave (an orchestrating one leaves
@@ -80,7 +79,7 @@ them, once); an orchestrating wave that awaits the supervisor's answer rests unt
 
 <a id="interface-findingLine"></a>
 
-**`findingLine`** · `src/wave/wave-build.ts:265` · constant · ×1 files · ×1 uses
+**`findingLine`** · `src/wave/wave-build.ts:267` · constant · ×1 files · ×1 uses
 
 ```ts
 export const findingLine
@@ -88,10 +87,10 @@ export const findingLine
 
 <a id="interface-rule"></a>
 
-**`rule`** · `src/wave/wave-build.ts:303-308` · function · ×1 files · ×1 uses
+**`rule`** · `src/wave/wave-build.ts:305-310` · function · ×1 files · ×1 uses
 
 ```ts
-export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string): Promise<void>
+export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string, recordClosing: RecordClosing): Promise<void>
 ```
 
 One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites), recorded as a `ruling`

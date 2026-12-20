@@ -28,7 +28,7 @@
 import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EngineError, loadRole, runRole, type Engine, type Json, type JsonSchema, type ModelId, type Role, type SessionId, type TranscriptItem, type TurnId, type TurnResult, type TurnUsage } from "harness-bridge";
-import type { ToolServer } from "harness-bridge/tools";
+import type { ToolGrant, ToolServer } from "harness-bridge/tools";
 import { connectEngine } from "../base/engine.ts";
 import { ROLES_DIR } from "./prompts.ts";
 import { revokeThread, threadRecordPath, TOOL_SERVER_NAME, toolServerFor, type ThreadRecord } from "./tool-server.ts";
@@ -327,38 +327,60 @@ async function runThread(engine: Engine, role: ReadOnlyRole, input: RoleLaunch, 
     if (!(error instanceof EngineError || error instanceof FactoryError)) throw error;
     return { events, end: { kind: "failed", error: error.message }, handoff: null };
   }
-  const { turn, result } = await endedOrInterrupted(started.ended, input.cancelled, () => engine.interrupt(started.thread));
-  const turnItems = (await transcriptItems(engine, started.thread)).filter((item) => item.turn === turn);
-  const messages = piMessages(turnItems, result, input.agent.model);
-  await appendSessionFile(input, workspace, messages);
-  for (const event of piEvents(messages)) await deliver(event);
-  const handoff = result.status === "completed" && outputSchema !== null ? (result.output ?? null) : null;
-  return { events, end: threadEnd(result), handoff };
+  try {
+    const { turn, result } = await endedOrInterrupted(started.ended, input.cancelled, () => engine.interrupt(started.thread));
+    const turnItems = (await transcriptItems(engine, started.thread)).filter((item) => item.turn === turn);
+    const messages = piMessages(turnItems, result, input.agent.model);
+    await appendSessionFile(input, workspace, messages);
+    for (const event of piEvents(messages)) await deliver(event);
+    const handoff = result.status === "completed" && outputSchema !== null ? (result.output ?? null) : null;
+    return { events, end: threadEnd(result), handoff };
+  } catch (error) {
+    // A mid-turn engine failure ends the run `failed`, so the caller still compares and puts back the worktree.
+    if (!(error instanceof EngineError || error instanceof FactoryError)) throw error;
+    return { events, end: { kind: "failed", error: error.message }, handoff: null };
+  }
 }
 
 /** A new thread of `roleFile` with its first turn; its record is written as its tool grant is bound, before the turn. */
 async function startThread(engine: Engine, roleFile: Role, input: RoleLaunch, briefing: string, record: ThreadRecord): Promise<StartedTurn> {
-  const server = await toolServerFor({ role: roleFile.name, tools: roleFile.serverTools[TOOL_SERVER_NAME] ?? [] });
+  const grantRequest = { role: roleFile.name, tools: roleFile.serverTools[TOOL_SERVER_NAME] ?? [] };
+  const server = await toolServerFor(grantRequest);
+  let issued: ToolGrant | undefined;
+  let isGrantSettled = false;
   const recordingServer: ToolServer = {
     ...server,
     issue(grant) {
-      const issued = server.issue(grant);
+      const own = server.issue(grant);
+      issued = own;
       const bind = async (session: SessionId) => {
+        isGrantSettled = true;
         await writeThreadRecord(session, record);
-        await issued.bind(session);
+        await own.bind(session);
       };
-      return { ...issued, bind };
+      const revoke = async () => {
+        isGrantSettled = true;
+        await own.revoke();
+      };
+      return { ...own, bind, revoke };
     },
   };
-  const run = await runRole(engine, roleFile, {
-    workspace: record.workspace,
-    task: input.prompt,
-    ...(briefing === "" ? {} : { briefing }),
-    model: input.agent.model as ModelId,
-    ...(input.agent.thinking === null ? {} : { thinking: input.agent.thinking }),
-    title: input.handle,
-    toolServers: [recordingServer],
-  });
+  let run: Awaited<ReturnType<typeof runRole>>;
+  try {
+    run = await runRole(engine, roleFile, {
+      workspace: record.workspace,
+      task: input.prompt,
+      ...(briefing === "" ? {} : { briefing }),
+      model: input.agent.model as ModelId,
+      ...(input.agent.thinking === null ? {} : { thinking: input.agent.thinking }),
+      title: input.handle,
+      toolServers: [recordingServer],
+    });
+  } catch (error) {
+    // The tool server keeps an unsettled grant for the life of the machine-wide process; runRole revokes its own failures.
+    if (!isGrantSettled) await (issued ?? server.issue(grantRequest)).revoke();
+    throw error;
+  }
   const thread = run.session.id;
   await writeThreads(input.dir, { ...(await readThreads(input.dir)), [input.sessionId]: thread });
   // The handoff settles with the turn; the result itself (usage included) is read from the engine.

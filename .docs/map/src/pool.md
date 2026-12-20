@@ -37,12 +37,12 @@
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`lookPiSlots`](pool/pi-slots.ts.md#interface-lookPiSlots) | function | ×9 | ×8 | The pool as it is, read without a lock. | `src/pool/pi-slots.ts:240-248` |
-| [`PiEvent`](pool/pi-slot-host.ts.md#interface-PiEvent) | type | ×6 | ×13 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
+| [`PiEvent`](pool/pi-slot-host.ts.md#interface-PiEvent) | type | ×6 | ×19 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
 | [`PiSlot`](pool/pi-slots.ts.md#interface-PiSlot) | interface | ×4 | ×6 |  | `src/pool/pi-slots.ts:27-32` |
 | [`SlotDependencies`](pool/pi-slots-folder.ts.md#interface-SlotDependencies) | type | ×3 | ×7 | The cross-repository dependencies a slot folder links, as shared checkouts of the plan `plan` (its name). | `src/pool/pi-slots-folder.ts:26` |
 | [`acquireSlot`](pool/pi-slots.ts.md#interface-acquireSlot) | function | ×3 | ×3 | A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when… | `src/pool/pi-slots.ts:112-128` |
 | [`AgentRun`](pool/pi-slot-host.ts.md#interface-AgentRun) | interface | ×2 | ×3 |  | `src/pool/pi-slot-host.ts:50-58` |
-| [`Assignment`](pool/pi-slot-host.ts.md#interface-Assignment) | interface | ×2 | ×3 |  | `src/pool/pi-slot-host.ts:26-35` |
+| [`Assignment`](pool/pi-slot-host.ts.md#interface-Assignment) | interface | ×2 | ×4 |  | `src/pool/pi-slot-host.ts:26-35` |
 | [`SlotOwner`](pool/pi-slots.ts.md#interface-SlotOwner) | interface | ×2 | ×2 |  | `src/pool/pi-slots.ts:34-37` |
 | [`SlotWait`](pool/pi-slot-host.ts.md#interface-SlotWait) | interface | ×2 | ×2 | When a launch asked for its pi-slot and when it got it, ISO. | `src/pool/pi-slot-host.ts:296-299` |
 | [`recordLaunch`](pool/pi-slot-host.ts.md#interface-recordLaunch) | function | ×2 | ×2 | Records the `launch` fact of `assignment` (awaited: call it before `startAgent`) and the slot wait before it; the… | `src/pool/pi-slot-host.ts:341-375` |
@@ -50,7 +50,7 @@
 | [`startAgent`](pool/pi-slot-host.ts.md#interface-startAgent) | function | ×2 | ×2 | Runs `assignment` in the slot's warm pi, starting or replacing its host first when needed. | `src/pool/pi-slot-host.ts:134-150` |
 | [`LaunchRecord`](pool/pi-slot-host.ts.md#interface-LaunchRecord) | interface | ×1 | ×2 | A recorded launch: give it every event of the agent, then its exit. | `src/pool/pi-slot-host.ts:302-305` |
 | [`RATE_LIMIT_PATTERN`](pool/pi-slot-host.ts.md#interface-RATE_LIMIT_PATTERN) | constant | ×1 | ×1 |  | `src/pool/pi-slot-host.ts:309` |
-| [`RunEnd`](pool/pi-slot-host.ts.md#interface-RunEnd) | interface | ×1 | ×3 |  | `src/pool/pi-slot-host.ts:40-43` |
+| [`RunEnd`](pool/pi-slot-host.ts.md#interface-RunEnd) | interface | ×1 | ×5 |  | `src/pool/pi-slot-host.ts:40-43` |
 | [`SaveDeadHolderWork`](pool/pi-slots.ts.md#interface-SaveDeadHolderWork) | type | ×1 | ×1 | Saves what `deadHolder`, which died holding `slot` without `release`, left in its folder; throws to keep the folder. | `src/pool/pi-slots.ts:46` |
 | [`SlotCheckout`](pool/pi-slots-folder.ts.md#interface-SlotCheckout) | type | ×1 | ×1 |  | `src/pool/pi-slots-folder.ts:24` |
 | [`SlotLease`](pool/pi-slots.ts.md#interface-SlotLease) | interface | ×1 | ×1 |  | `src/pool/pi-slots.ts:39-43` |
@@ -68,7 +68,7 @@ export async function lookPiSlots(): Promise<PiSlotsLook>
 
 The pool as it is, read without a lock.
 
-**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×6 files · ×13 uses
+**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×6 files · ×19 uses
 
 ```ts
 export type PiEvent
@@ -116,7 +116,7 @@ to take while free. `saveDeadHolderWork` runs on every slot whose holder died, a
 export interface AgentRun
 ```
 
-**`Assignment`** · `src/pool/pi-slot-host.ts:26-35` · interface · ×2 files · ×3 uses
+**`Assignment`** · `src/pool/pi-slot-host.ts:26-35` · interface · ×2 files · ×4 uses
 
 ```ts
 export interface Assignment
@@ -175,7 +175,7 @@ A recorded launch: give it every event of the agent, then its exit.
 export const RATE_LIMIT_PATTERN
 ```
 
-**`RunEnd`** · `src/pool/pi-slot-host.ts:40-43` · interface · ×1 files · ×3 uses
+**`RunEnd`** · `src/pool/pi-slot-host.ts:40-43` · interface · ×1 files · ×5 uses
 
 ```ts
 export interface RunEnd

@@ -23,6 +23,7 @@ Invariants:
 ## Imported by
 
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
+- [`src/agents/tool-server-runner.ts`](../agents/tool-server-runner.ts.md)
 - [`src/base/git.ts`](git.ts.md)
 - [`src/base/job.ts`](job.ts.md)
 - [`src/base/lock.ts`](lock.ts.md)
@@ -43,7 +44,7 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`RunnerEnv`](#interface-RunnerEnv) | type | ×23 | ×46 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
-| [`onPath`](#interface-onPath) | function | ×6 | ×8 | `Bun.which` reads the PATH the process started with unless it is given the current one. | `src/base/spawn.ts:15-17` |
+| [`onPath`](#interface-onPath) | function | ×7 | ×9 | `Bun.which` reads the PATH the process started with unless it is given the current one. | `src/base/spawn.ts:15-17` |
 | [`stopProcesses`](#interface-stopProcesses) | function | ×6 | ×6 | Ends the runners `find` lists: SIGTERM, SIGKILL after 10 s, an error after 10 s more. Each pass signals the ones it has… | `src/base/spawn.ts:126-142` |
 | [`spawnDetached`](#interface-spawnDetached) | function | ×1 | ×1 | Starts `command` (through `runnerSpawn`) detached in `cwd` with `env`, output appended to `logPath`. Resolves with its… | `src/base/spawn.ts:99-106` |
 | [`signalRunner`](#interface-signalRunner) | function | ×0 | ×0 | Signals a runner's process group (it leads one), else the runner alone. | `src/base/spawn.ts:109-120` |
@@ -60,7 +61,7 @@ The environment of the runners a caller starts (`process.env` when it gives none
 
 <a id="interface-onPath"></a>
 
-**`onPath`** · `src/base/spawn.ts:15-17` · function · ×6 files · ×8 uses
+**`onPath`** · `src/base/spawn.ts:15-17` · function · ×7 files · ×9 uses
 
 ```ts
 export function onPath(binary: string): string | null

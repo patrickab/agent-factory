@@ -2,12 +2,13 @@
 
 Detached process driving one wave to rest: lock, poke loop, stage dispatch; the runner's composition root.
 
-`bun wave-runner.ts <id>` takes (or is handed) the wave's lock and loops: clear poke marker, read the log, run `step` for the stage (queued start, plan landing, rulings, orchestrate, build, review, merge), then continue, wait for a poke or rest. Resumable from the log. It is the composition root: it passes `callFactoryTool`, the plan document and `recordWavePoints` down to the wave stage modules.
+`bun wave-runner.ts <id>` takes (or is handed) the wave's lock and loops: clear poke marker, read the log, run `step` for the stage (queued start, plan landing, rulings, orchestrate, build, review, merge), then continue, wait for a poke or rest. Resumable from the log. It is the composition root: it passes `callFactoryTool`, the plan document, `recordWavePoints` and `recordOrchestration` (as the orchestrator's `recordClosing`) down to the wave stage modules.
 
 Consumes:
 - wave-build, wave-review, wave-process stage modules
 - wave-queue (startQueuedWave, afterLook, pokeQueuedAfter), wave-cancel cancelWaveWork
 - plan/plan-stage landFinishedPlan, wavePlanDocument; plan/plan-points; stats/plan-report; actions/factory-tool
+- pi/reviewer-tool recordOrchestration: the closing handoff of an orchestrator thread
 - wave-store lock/poke/log helpers
 
 Provides:
@@ -23,6 +24,7 @@ Invariants:
 Facts:
 - FACTORY_WAVE_POLL_MS (tests only) sets the building-wave poll; default 10s
 - Marked DECISION GATE: which stage runs next
+- Importing pi/reviewer-tool.ts loads Pi's runtime once per runner process (about half a second)
 
 ## Directory
 
@@ -35,9 +37,11 @@ Facts:
 - [`src/base/lock.ts`](../base/lock.ts.md)
 - [`src/base/run.ts`](../base/run.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
+- [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/plan/plan-points.ts`](../plan/plan-points.ts.md)
 - [`src/plan/plan-stage.ts`](../plan/plan-stage.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
+- [`src/wave/orchestrator.ts`](orchestrator.ts.md)
 - [`src/wave/wave-build.ts`](wave-build.ts.md)
 - [`src/wave/wave-cancel.ts`](wave-cancel.ts.md)
 - [`src/wave/wave-process.ts`](wave-process.ts.md)
@@ -50,11 +54,11 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runWave`](#interface-runWave) | function | ×0 | ×0 |  | `src/wave/wave-runner.ts:166-200` |
+| [`runWave`](#interface-runWave) | function | ×0 | ×0 |  | `src/wave/wave-runner.ts:172-206` |
 
 <a id="interface-runWave"></a>
 
-**`runWave`** · `src/wave/wave-runner.ts:166-200` · function · ×0 files · ×0 uses
+**`runWave`** · `src/wave/wave-runner.ts:172-206` · function · ×0 files · ×0 uses
 
 ```ts
 export async function runWave(id: string): Promise<number>

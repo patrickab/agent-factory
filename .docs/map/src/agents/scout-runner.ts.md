@@ -2,27 +2,23 @@
 
 Detached runner of one scout: queue slot, role child in a pi-slot at the snapshot, report.md with MEMORY section.
 
-`bun scout-runner.ts <scout dir>` through runJob. takeSlot waits (under queue.lock) until fewer than SCOUT_LIMIT of the caller's scouts run, then records `running`. It leases a pi-slot at the caller-folder snapshot commit (refs/factory/scouts/<id>), builds the brief (scoutBrief: taskMap over `writes` at the declaration's commit, concern, numbered questions, report budget) in the slot, records delivered overviews in map-use, and runs the role child with env values (scout dir, map store, commit, id). Result: cancelled on SIGTERM/null/cancel; failed on a non-settled end or empty text; else report.md = the last assistant text plus a MEMORY section built from written.jsonl (not from the model), state done. The snapshot ref is always deleted at exit.
+`bun scout-runner.ts <scout dir>` through runJob. takeSlot waits under queue.lock until fewer than SCOUT_LIMIT of the caller's scouts run, then records `running`. The runner leases a pi-slot at the caller-folder snapshot commit (refs/factory/scouts/<id>) and builds the brief there, recording the overviews it delivered in map-use. It then runs the role child with the scout's values. Outcome: cancelled on SIGTERM, null or cancel; failed on a non-settled end or an empty report; otherwise report.md is written and the state is done. The snapshot ref is always deleted at exit.
 
 Consumes:
 - src/agents/scouts.ts (readScout, recordScoutState, runningScouts, writtenLog, SCOUT_LIMIT, env names)
-- compose from src/agents/context-launcher.ts
-- taskMap, deliveredUses from src/agents/context-map.ts
-- runRoleChild, withRoleSlot, composedPrompt from src/agents/role-child.ts
-- runJob from src/base/job.ts
-- saveDeadTaskWork from src/task/merge.ts
-- messageText from src/task/state.ts
-- readTask from src/task/tasks.ts (a task caller's wave)
+- compose from src/agents/context-launcher.ts; taskMap, deliveredUses from src/agents/context-map.ts
+- runRoleChild, withRoleSlot, composedPrompt from src/agents/role-child.ts (RoleRun.handoff on a thread)
+- runJob from src/base/job.ts; saveDeadTaskWork from src/task/merge.ts; messageText from src/task/state.ts; readTask from src/task/tasks.ts
 
 Provides:
 - scoutBrief (exported), the scout runner process entry (spawned by scouts.ts)
 
 Invariants:
 - A final scout state is never overwritten (recordScoutState)
-- The brief is the first message itself (the host has no @file inlining); prompt.md only keeps it
+- The brief is the first message itself; prompt.md only keeps it; the scout's fixed prompt is its system prompt (roles/scout.role.md)
+- The report is the thread's handoff `report` on a thread, the last assistant text on Pi; report.md adds a MEMORY section built from written.jsonl, never from the model
 - A scout whose caller is not a session runs as a child (never queues for the pi-slot cap)
-- Run facts (passed as RoleLaunch.facts): wave = a wave caller's id, a task caller's task record's wave (null when the task is gone), else null; plan = the declaration's plan
-- Recording the facts never fails a scout: a failed task read gives wave null
+- Run facts (RoleLaunch.facts): wave = a wave caller's id, a task caller's task's wave (null when gone), else null; plan = the declaration's plan
 
 ## Directory
 
@@ -52,11 +48,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`scoutBrief`](#interface-scoutBrief) | function | ×0 | ×0 | The scout's brief: the declaration's parts, filled with the map of the directories it may write (the index of… | `src/agents/scout-runner.ts:67-75` |
+| [`scoutBrief`](#interface-scoutBrief) | function | ×0 | ×0 | The scout's brief: the declaration's parts, filled with the map of the directories it may write (the index of… | `src/agents/scout-runner.ts:69-77` |
 
 <a id="interface-scoutBrief"></a>
 
-**`scoutBrief`** · `src/agents/scout-runner.ts:67-75` · function · ×0 files · ×0 uses
+**`scoutBrief`** · `src/agents/scout-runner.ts:69-77` · function · ×0 files · ×0 uses
 
 ```ts
 export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<ComposedPrompt & { delivered: DeliveredOverview[] }>

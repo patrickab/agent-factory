@@ -22,6 +22,7 @@
 | [`task/`](src/task.md)                            | ? |
 | [`views/`](src/views.md)                          | ? |
 | [`wave/`](src/wave.md)                            | ? |
+| [`agent-call.ts`](src/agent-call.ts.md)           | `bun agent-call.ts &lt;tool> --session &lt;engine session id>`: runs one tool of the agent tool table (`pi/agent-tools.ts`)… |
 | [`answer-samples.ts`](src/answer-samples.ts.md)   | Generated sample answers of waves.list, brainstorm.get, plans.get and insights, typed against answers.ts. |
 | [`answer-shapes.json`](src/answer-shapes.json.md) | Generated key-path -> type map of each published answer, with its version; detects breaking changes. |
 | [`answers.ts`](src/answers.ts.md)                 | Closed set of published answer types and shared enumerations (tiers, roles, states, views); imports nothing. |

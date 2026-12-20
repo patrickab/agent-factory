@@ -13,9 +13,9 @@
 | [`contracts.ts`](wave/contracts.ts.md)                       | Wave contracts: memory-store facts tasks work by, their stamps, change diffs, apply and change reporting to waves. |
 | [`gates-prove.ts`](wave/gates-prove.ts.md)                   | Gate proof: merge_gates run on a branch tip in a detached job so a target is known green before a wave declares on it. |
 | [`orchestrator-session.ts`](wave/orchestrator-session.ts.md) | Reads a wave's orchestrator session for looks: turns, calls, usage, running turn subject, answered coder questions. |
-| [`orchestrator.ts`](wave/orchestrator.ts.md)                 | A wave's orchestrator: one resumed Pi session per wave; turns for orchestrating, coder questions, rulings and relays. |
+| [`orchestrator.ts`](wave/orchestrator.ts.md)                 | A wave's orchestrator: one resumed session per wave (Pi or t3 thread) for orchestrating, questions, rulings, relays. |
 | [`release-promotion.ts`](wave/release-promotion.ts.md)       | The factory's release against its repository's master (`release.status`) and a promotion started by an action… |
-| [`review-each.ts`](wave/review-each.ts.md)                   | Per-task review queue of a wave plus the wave's fit pass; one reviewer session per wave, verdicts handed to tasks. |
+| [`review-each.ts`](wave/review-each.ts.md)                   | A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over. |
 | [`role-figures.ts`](wave/role-figures.ts.md)                 | The role figures of a wave's table (contract agent-table) that come from the wave's records and git, one function per… |
 | [`scout-caller.ts`](wave/scout-caller.ts.md)                 | Resolves who started a scout (wave, plan, task or session) from the pi-slot folder it runs in. |
 | [`wave-build.ts`](wave/wave-build.ts.md)                     | Wave runner stages orchestrating and building: orchestrator turns, task starts, relays, questions, rulings. |
@@ -48,6 +48,7 @@
 - [`src/actions/`](actions.md)
 - [`src/agents/`](agents.md)
 - [`src/base/`](base.md)
+- [`src/pi/`](pi.md)
 - [`src/plan/`](plan.md)
 - [`src/pool/`](pool.md)
 - [`src/stats/`](stats.md)
@@ -84,16 +85,16 @@
 | [`readWave`](wave/wave-store.ts.md#interface-readWave) | function | ×4 | ×5 | The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. | `src/wave/wave-store.ts:247-252` |
 | [`CONTRACT_DIR`](wave/contracts.ts.md#interface-CONTRACT_DIR) | constant | ×3 | ×3 |  | `src/wave/contracts.ts:32` |
 | [`EndedFold`](wave/wave-record.ts.md#interface-EndedFold) | type | ×3 | ×8 | An ended wave's fold with its kept record. | `src/wave/wave-record.ts:275` |
-| [`ORCHESTRATOR_WAVE_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_WAVE_ENV) | constant | ×3 | ×4 |  | `src/wave/orchestrator.ts:61` |
+| [`ORCHESTRATOR_WAVE_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_WAVE_ENV) | constant | ×3 | ×4 |  | `src/wave/orchestrator.ts:67` |
 | [`ProofView`](wave/gates-prove.ts.md#interface-ProofView) | interface | ×3 | ×5 |  | `src/wave/gates-prove.ts:53-63` |
 | [`taskView`](wave/wave-views.ts.md#interface-taskView) | function | ×3 | ×8 |  | `src/wave/wave-views.ts:42-44` |
 | [`ContractChange`](wave/contracts.ts.md#interface-ContractChange) | type | ×2 | ×3 | One changed part of a contract: a whole fact or document, or the lines of it that differ. | `src/wave/contracts.ts:178-187` |
 | [`ListingReads`](wave/wave-views.ts.md#interface-ListingReads) | type | ×2 | ×2 | What a listing reads once for all its waves: every task record by id. | `src/wave/wave-views.ts:50` |
 | [`MessageSender`](wave/wave-task-steps.ts.md#interface-MessageSender) | type | ×2 | ×2 | Who sent a task a message: the orchestrator through its `factory` tool, the supervisor through any other call. | `src/wave/wave-task-steps.ts:197` |
-| [`ORCHESTRATOR_PLAN_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_PLAN_ENV) | constant | ×2 | ×3 |  | `src/wave/orchestrator.ts:60` |
-| [`ORCHESTRATOR_QUESTION_TASK_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_QUESTION_TASK_ENV) | constant | ×2 | ×2 | The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. | `src/wave/orchestrator.ts:63` |
-| [`ORCHESTRATOR_WORKTREE_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_WORKTREE_ENV) | constant | ×2 | ×2 |  | `src/wave/orchestrator.ts:64` |
-| [`OrchestrationClosing`](wave/orchestrator.ts.md#interface-OrchestrationClosing) | type | ×2 | ×2 | The orchestrator's closing of a wave, restated in full by every `orchestration_done`. | `src/wave/orchestrator.ts:73-81` |
+| [`ORCHESTRATOR_PLAN_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_PLAN_ENV) | constant | ×2 | ×3 |  | `src/wave/orchestrator.ts:66` |
+| [`ORCHESTRATOR_QUESTION_TASK_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_QUESTION_TASK_ENV) | constant | ×2 | ×2 | The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. | `src/wave/orchestrator.ts:69` |
+| [`ORCHESTRATOR_WORKTREE_ENV`](wave/orchestrator.ts.md#interface-ORCHESTRATOR_WORKTREE_ENV) | constant | ×2 | ×2 |  | `src/wave/orchestrator.ts:70` |
+| [`OrchestrationClosing`](wave/orchestrator.ts.md#interface-OrchestrationClosing) | type | ×2 | ×3 | The orchestrator's closing of a wave, restated in full by every `orchestration_done`. | `src/wave/orchestrator.ts:79-87` |
 | [`OwnerNoteSection`](wave/wave-record.ts.md#interface-OwnerNoteSection) | type | ×2 | ×4 | The owner-notes section an orchestrator's entry marked `owner` goes to: owner_changes, deviations, limits, follow_ups… | `src/wave/wave-record.ts:99` |
 | [`WaveTaskReview`](wave/wave-record.ts.md#interface-WaveTaskReview) | type | ×2 | ×2 | One review of a task of a wave (`review-each.ts`): `key`/`taskId` the task, `round` the task's round judged, `tree` the… | `src/wave/wave-record.ts:90` |
 | [`byStarted`](wave/wave-views.ts.md#interface-byStarted) | function | ×2 | ×2 |  | `src/wave/wave-views.ts:148-150` |
@@ -111,14 +112,15 @@
 | [`wavePath`](wave/wave-store.ts.md#interface-wavePath) | function | ×2 | ×5 |  | `src/wave/wave-store.ts:61-63` |
 | [`waveTaskViews`](wave/wave-views.ts.md#interface-waveTaskViews) | function | ×2 | ×2 | The looks of the wave's started tasks by key (`taskLook`), with their views and wall time by state as maps of their… | `src/wave/wave-views.ts:57-81` |
 | [`wavesDir`](wave/wave-store.ts.md#interface-wavesDir) | function | ×2 | ×2 |  | `src/wave/wave-store.ts:45-47` |
+| [`writeWaveContract`](wave/contracts.ts.md#interface-writeWaveContract) | function | ×2 | ×2 | The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it… | `src/wave/contracts.ts:496-501` |
 | [`FactoryToolCall`](wave/wave-process.ts.md#interface-FactoryToolCall) | type | ×1 | ×2 | The `factory` tool (`callFactoryTool`) called as the supervisor, or as the wave's orchestrator on its own `wave`: the… | `src/wave/wave-process.ts:49` |
-| [`ORCHESTRATION_DONE_TOOL`](wave/orchestrator.ts.md#interface-ORCHESTRATION_DONE_TOOL) | constant | ×1 | ×6 |  | `src/wave/orchestrator.ts:59` |
+| [`ORCHESTRATION_DONE_TOOL`](wave/orchestrator.ts.md#interface-ORCHESTRATION_DONE_TOOL) | constant | ×1 | ×6 |  | `src/wave/orchestrator.ts:65` |
 | [`OwnerNote`](wave/wave-record.ts.md#interface-OwnerNote) | type | ×1 | ×1 | An entry of a wave's closing that the owner sees, uses or must decide. | `src/wave/wave-record.ts:101` |
 | [`Promotion`](wave/release-promotion.ts.md#interface-Promotion) | interface | ×1 | ×2 |  | `src/wave/release-promotion.ts:31-44` |
 | [`RECENT_WAVES_MS`](wave/wave-store.ts.md#interface-RECENT_WAVES_MS) | constant | ×1 | ×1 | How long a final wave, from its last write, stays in the default listing and in its repository's index. | `src/wave/wave-store.ts:142` |
 | [`ReleaseStatus`](wave/release-promotion.ts.md#interface-ReleaseStatus) | interface | ×1 | ×2 |  | `src/wave/release-promotion.ts:46-62` |
 | [`RunPlace`](wave/wave-views.ts.md#interface-RunPlace) | type | ×1 | ×2 | Where a run belongs (contract wave-metrics-specification-39/runs). | `src/wave/wave-views.ts:141` |
-| [`WaveDecision`](wave/contracts.ts.md#interface-WaveDecision) | type | ×1 | ×2 | One decision of a wave's contract fact `decisions`, with the reason a later reader needs not to undo it. | `src/wave/contracts.ts:41` |
+| [`WaveDecision`](wave/contracts.ts.md#interface-WaveDecision) | type | ×1 | ×3 | One decision of a wave's contract fact `decisions`, with the reason a later reader needs not to undo it. | `src/wave/contracts.ts:41` |
 | [`WaveOrchestrator`](wave/orchestrator-session.ts.md#interface-WaveOrchestrator) | type | ×1 | ×1 | A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, the questions… | `src/wave/orchestrator-session.ts:54` |
 | [`WavePlanSteps`](wave/wave-declare.ts.md#interface-WavePlanSteps) | type | ×1 | ×1 | The plan steps of declaring or updating a plan's wave (`WAVE_PLAN_STEPS` in `plan-store.ts`), run where its checks… | `src/wave/wave-declare.ts:108-115` |
 | [`addWaveTasks`](wave/wave-declare.ts.md#interface-addWaveTasks) | function | ×1 | ×1 | Adds `tasks` (`waves.add`'s, unchecked specs) to the wave `waveId` names and pokes its runner; answers its view. | `src/wave/wave-declare.ts:201-243` |
@@ -151,7 +153,7 @@
 | [`namedTaskId`](wave/wave-task-steps.ts.md#interface-namedTaskId) | function | ×1 | ×6 | The id of the task `name` names, exactly one way; a name its wave lacks is `not_found`. | `src/wave/wave-task-steps.ts:104-110` |
 | [`onlyAdds`](wave/contracts.ts.md#interface-onlyAdds) | function | ×1 | ×1 | Whether every change only adds text (a change whose old text is not known is no addition). | `src/wave/contracts.ts:271-273` |
 | [`openOrchestratorQuestionIndex`](wave/wave-record.ts.md#interface-openOrchestratorQuestionIndex) | function | ×1 | ×1 | The index of the orchestrator's last own question that no `message` event follows; -1 when none. | `src/wave/wave-record.ts:469-472` |
-| [`orchestratorHome`](wave/orchestrator.ts.md#interface-orchestratorHome) | function | ×1 | ×1 | The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's… | `src/wave/orchestrator.ts:68-70` |
+| [`orchestratorHome`](wave/orchestrator.ts.md#interface-orchestratorHome) | function | ×1 | ×1 | The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's… | `src/wave/orchestrator.ts:74-76` |
 | [`orchestratorTurnAt`](wave/wave-record.ts.md#interface-orchestratorTurnAt) | function | ×1 | ×1 | The turn recorded by the wave's latest orchestrator launch at or before `at`; null: none, or one launched without a… | `src/wave/wave-record.ts:441-445` |
 | [`pokeWave`](wave/wave-store.ts.md#interface-pokeWave) | function | ×1 | ×1 | Makes the wave's runner look at the wave: the marker, then a new runner with `env` (default `process.env`) unless a… | `src/wave/wave-store.ts:99-112` |
 | [`proofView`](wave/gates-prove.ts.md#interface-proofView) | function | ×1 | ×1 |  | `src/wave/gates-prove.ts:111-113` |
@@ -188,7 +190,6 @@
 | [`waveTasksMerged`](wave/wave-record.ts.md#interface-waveTasksMerged) | constant | ×1 | ×1 | A wave whose tasks are all merged into its branch: a wave after it may start on its change (`afterLook`). | `src/wave/wave-record.ts:68` |
 | [`withContractsLock`](wave/contracts.ts.md#interface-withContractsLock) | function | ×1 | ×1 | Runs `act` holding the contracts lock (waits for another holder up to `LOCK_WAIT_MS`). | `src/wave/contracts.ts:276-278` |
 | [`writePlanContract`](wave/contracts.ts.md#interface-writePlanContract) | function | ×1 | ×1 | The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it. | `src/wave/contracts.ts:504-506` |
-| [`writeWaveContract`](wave/contracts.ts.md#interface-writeWaveContract) | function | ×1 | ×2 | The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it… | `src/wave/contracts.ts:496-501` |
 
 **`WaveFile`** · `src/wave/wave-record.ts:199-203` · interface · ×12 files · ×28 uses
 
@@ -303,7 +304,7 @@ export type EndedFold
 
 An ended wave's fold with its kept record.
 
-**`ORCHESTRATOR_WAVE_ENV`** · `src/wave/orchestrator.ts:61` · constant · ×3 files · ×4 uses
+**`ORCHESTRATOR_WAVE_ENV`** · `src/wave/orchestrator.ts:67` · constant · ×3 files · ×4 uses
 
 ```ts
 export const ORCHESTRATOR_WAVE_ENV
@@ -345,13 +346,13 @@ export type MessageSender
 
 Who sent a task a message: the orchestrator through its `factory` tool, the supervisor through any other call.
 
-**`ORCHESTRATOR_PLAN_ENV`** · `src/wave/orchestrator.ts:60` · constant · ×2 files · ×3 uses
+**`ORCHESTRATOR_PLAN_ENV`** · `src/wave/orchestrator.ts:66` · constant · ×2 files · ×3 uses
 
 ```ts
 export const ORCHESTRATOR_PLAN_ENV
 ```
 
-**`ORCHESTRATOR_QUESTION_TASK_ENV`** · `src/wave/orchestrator.ts:63` · constant · ×2 files · ×2 uses
+**`ORCHESTRATOR_QUESTION_TASK_ENV`** · `src/wave/orchestrator.ts:69` · constant · ×2 files · ×2 uses
 
 ```ts
 export const ORCHESTRATOR_QUESTION_TASK_ENV
@@ -359,13 +360,13 @@ export const ORCHESTRATOR_QUESTION_TASK_ENV
 
 The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on.
 
-**`ORCHESTRATOR_WORKTREE_ENV`** · `src/wave/orchestrator.ts:64` · constant · ×2 files · ×2 uses
+**`ORCHESTRATOR_WORKTREE_ENV`** · `src/wave/orchestrator.ts:70` · constant · ×2 files · ×2 uses
 
 ```ts
 export const ORCHESTRATOR_WORKTREE_ENV
 ```
 
-**`OrchestrationClosing`** · `src/wave/orchestrator.ts:73-81` · type · ×2 files · ×2 uses
+**`OrchestrationClosing`** · `src/wave/orchestrator.ts:79-87` · type · ×2 files · ×3 uses
 
 ```ts
 export type OrchestrationClosing
@@ -508,6 +509,14 @@ own. A started task whose record is gone (removed) counts as `cancelled`, it nev
 export function wavesDir(): string
 ```
 
+**`writeWaveContract`** · `src/wave/contracts.ts:496-501` · function · ×2 files · ×2 uses
+
+```ts
+export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<AppliedContract>
+```
+
+The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on.
+
 **`FactoryToolCall`** · `src/wave/wave-process.ts:49` · type · ×1 files · ×2 uses
 
 ```ts
@@ -517,7 +526,7 @@ export type FactoryToolCall
 The `factory` tool (`callFactoryTool`) called as the supervisor, or as the wave's orchestrator on its own `wave`: the
 runner entry hands it to its stages, actions/ lies above wave.
 
-**`ORCHESTRATION_DONE_TOOL`** · `src/wave/orchestrator.ts:59` · constant · ×1 files · ×6 uses
+**`ORCHESTRATION_DONE_TOOL`** · `src/wave/orchestrator.ts:65` · constant · ×1 files · ×6 uses
 
 ```ts
 export const ORCHESTRATION_DONE_TOOL
@@ -559,7 +568,7 @@ export type RunPlace
 
 Where a run belongs (contract wave-metrics-specification-39/runs).
 
-**`WaveDecision`** · `src/wave/contracts.ts:41` · type · ×1 files · ×2 uses
+**`WaveDecision`** · `src/wave/contracts.ts:41` · type · ×1 files · ×3 uses
 
 ```ts
 export type WaveDecision
@@ -833,7 +842,7 @@ export function openOrchestratorQuestionIndex(events: readonly { kind: string }[
 
 The index of the orchestrator's last own question that no `message` event follows; -1 when none.
 
-**`orchestratorHome`** · `src/wave/orchestrator.ts:68-70` · function · ×1 files · ×1 uses
+**`orchestratorHome`** · `src/wave/orchestrator.ts:74-76` · function · ×1 files · ×1 uses
 
 ```ts
 export function orchestratorHome(waveId: string): { dir: string; sessionId: string }
@@ -1121,11 +1130,3 @@ export async function writePlanContract(plan: string, name: string, op: unknown)
 ```
 
 The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it.
-
-**`writeWaveContract`** · `src/wave/contracts.ts:496-501` · function · ×1 files · ×2 uses
-
-```ts
-export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<AppliedContract>
-```
-
-The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on.

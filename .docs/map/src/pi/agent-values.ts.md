@@ -1,11 +1,11 @@
 # `src/pi/agent-values.ts`
 
-Agent values a factory pi's tools and hooks read, taken only from the slot host's assignment file.
+Agent values a factory agent's tools and hooks read, from the slot host's assignment file or a thread record.
 
-`agentValue(name)` reads the current assignment file (`FACTORY_PI_SLOT_ASSIGNMENT`, written by the pi-slot host) at every call, so a warm pi can serve the next agent. Without that env var (a user's own Pi) there are no values and `isFactoryPi()` is false. `agentChildEnv` builds a child env with every known agent value name removed from process.env and the assignment's values added.
+`agentValue(name)` reads the file `FACTORY_PI_SLOT_ASSIGNMENT` names at every call, so a warm pi can serve the next agent. That is the pi-slot host's assignment file, or for a t3 thread's tool call (`agent-call.ts`) the thread record, which has the same shape plus role and workspace. Without that env var (a user's own Pi) there are no values and `isFactoryPi()` is false. `agentChildEnv` builds a child env with every known agent value name removed from process.env and the file's values added.
 
 Consumes:
-- the assignment file {systemPrompt, values, startedAt}
+- the assignment file or thread record {systemPrompt, values, startedAt, ...}
 - env-name constants from architect, orchestrator, reviewer, scouts, launch, session-inbox, agent-roles
 
 Provides:
@@ -34,11 +34,13 @@ Invariants:
 ## Imported by
 
 - [`scripts/tool-sizes.ts`](../../scripts/tool-sizes.ts.md)
+- [`src/agent-call.ts`](../agent-call.ts.md)
+- [`src/pi/agent-tools.ts`](agent-tools.ts.md)
 - [`src/pi/factory-agent.ts`](factory-agent.ts.md)
 - [`src/pi/git-tool.ts`](git-tool.ts.md)
 - [`src/pi/index.ts`](index.ts.md)
+- [`src/pi/read-only-bash.ts`](read-only-bash.ts.md)
 - [`src/pi/reviewer-tool.ts`](reviewer-tool.ts.md)
-- [`src/pi/scout-map-write.ts`](scout-map-write.ts.md)
 - [`src/pi/scout-tool.ts`](scout-tool.ts.md)
 - [`src/pi/supervisor-session.ts`](supervisor-session.ts.md)
 - [`src/pi/task-session.ts`](task-session.ts.md)
@@ -49,40 +51,22 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`agentValue`](#interface-agentValue) | function | ×5 | ×16 |  | `src/pi/agent-values.ts:72-76` |
-| [`isFactoryPi`](#interface-isFactoryPi) | function | ×4 | ×9 | A user's own Pi session is not a factory pi. | `src/pi/agent-values.ts:110-112` |
-| [`agentChildEnv`](#interface-agentChildEnv) | function | ×3 | ×6 | The environment of a child process an extension starts: the pi's own, its agent values from the assignment. | `src/pi/agent-values.ts:91-95` |
-| [`AGENT_VALUE_NAMES`](#interface-AGENT_VALUE_NAMES) | constant | ×1 | ×1 | Every variable name an agent's tools or hooks read as an agent value. | `src/pi/agent-values.ts:24-44` |
-| [`ASSIGNMENT_ENV`](#interface-ASSIGNMENT_ENV) | constant | ×1 | ×1 | Set only in the environment of a host's pi: the absolute path of the assignment file. | `src/pi/agent-values.ts:16` |
-| [`REVIEW_PLAN_ENV`](#interface-REVIEW_PLAN_ENV) | constant | ×1 | ×1 |  | `src/pi/agent-values.ts:21` |
-| [`REVIEW_TASK_ENV`](#interface-REVIEW_TASK_ENV) | constant | ×1 | ×1 |  | `src/pi/agent-values.ts:20` |
-| [`REVIEW_WAVE_ENV`](#interface-REVIEW_WAVE_ENV) | constant | ×1 | ×1 | A wave reviewer's wave, task and plan store (`reviewer-tool.ts`). | `src/pi/agent-values.ts:19` |
-| [`assignmentStartedAt`](#interface-assignmentStartedAt) | function | ×1 | ×1 |  | `src/pi/agent-values.ts:103-107` |
-| [`assignmentSystemPrompt`](#interface-assignmentSystemPrompt) | function | ×1 | ×1 | The assignment's system prompt; undefined outside a host's pi or while there is no assignment. | `src/pi/agent-values.ts:98-101` |
-| [`isScoutPi`](#interface-isScoutPi) | function | ×1 | ×1 | Whether this pi runs a scout: a scout starts no scout. | `src/pi/agent-values.ts:79-81` |
-| [`agentValues`](#interface-agentValues) | function | ×0 | ×0 | Every current value, for the environment of a child process. | `src/pi/agent-values.ts:84-88` |
-
-<a id="interface-agentValue"></a>
-
-**`agentValue`** · `src/pi/agent-values.ts:72-76` · function · ×5 files · ×16 uses
-
-```ts
-export function agentValue(name: string): string | undefined
-```
-
-<a id="interface-isFactoryPi"></a>
-
-**`isFactoryPi`** · `src/pi/agent-values.ts:110-112` · function · ×4 files · ×9 uses
-
-```ts
-export function isFactoryPi(): boolean
-```
-
-A user's own Pi session is not a factory pi.
+| [`agentChildEnv`](#interface-agentChildEnv) | function | ×5 | ×8 | The environment of a child process an extension starts: the pi's own, its agent values from the assignment. | `src/pi/agent-values.ts:92-96` |
+| [`agentValue`](#interface-agentValue) | function | ×4 | ×17 |  | `src/pi/agent-values.ts:73-77` |
+| [`isFactoryPi`](#interface-isFactoryPi) | function | ×4 | ×9 | A user's own Pi session is not a factory pi. | `src/pi/agent-values.ts:111-113` |
+| [`ASSIGNMENT_ENV`](#interface-ASSIGNMENT_ENV) | constant | ×2 | ×2 | Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file. | `src/pi/agent-values.ts:17` |
+| [`isScoutPi`](#interface-isScoutPi) | function | ×2 | ×2 | Whether this pi runs a scout: a scout starts no scout. | `src/pi/agent-values.ts:80-82` |
+| [`AGENT_VALUE_NAMES`](#interface-AGENT_VALUE_NAMES) | constant | ×1 | ×1 | Every variable name an agent's tools or hooks read as an agent value. | `src/pi/agent-values.ts:25-45` |
+| [`REVIEW_PLAN_ENV`](#interface-REVIEW_PLAN_ENV) | constant | ×1 | ×1 |  | `src/pi/agent-values.ts:22` |
+| [`REVIEW_TASK_ENV`](#interface-REVIEW_TASK_ENV) | constant | ×1 | ×1 |  | `src/pi/agent-values.ts:21` |
+| [`REVIEW_WAVE_ENV`](#interface-REVIEW_WAVE_ENV) | constant | ×1 | ×1 | A wave reviewer's wave, task and plan store (`reviewer-tool.ts`). | `src/pi/agent-values.ts:20` |
+| [`assignmentStartedAt`](#interface-assignmentStartedAt) | function | ×1 | ×1 |  | `src/pi/agent-values.ts:104-108` |
+| [`assignmentSystemPrompt`](#interface-assignmentSystemPrompt) | function | ×1 | ×1 | The assignment's system prompt; undefined outside a host's pi or while there is no assignment. | `src/pi/agent-values.ts:99-102` |
+| [`agentValues`](#interface-agentValues) | function | ×0 | ×0 | Every current value, for the environment of a child process. | `src/pi/agent-values.ts:85-89` |
 
 <a id="interface-agentChildEnv"></a>
 
-**`agentChildEnv`** · `src/pi/agent-values.ts:91-95` · function · ×3 files · ×6 uses
+**`agentChildEnv`** · `src/pi/agent-values.ts:92-96` · function · ×5 files · ×8 uses
 
 ```ts
 export function agentChildEnv(): Record<string, string | undefined>
@@ -90,9 +74,47 @@ export function agentChildEnv(): Record<string, string | undefined>
 
 The environment of a child process an extension starts: the pi's own, its agent values from the assignment.
 
+<a id="interface-agentValue"></a>
+
+**`agentValue`** · `src/pi/agent-values.ts:73-77` · function · ×4 files · ×17 uses
+
+```ts
+export function agentValue(name: string): string | undefined
+```
+
+<a id="interface-isFactoryPi"></a>
+
+**`isFactoryPi`** · `src/pi/agent-values.ts:111-113` · function · ×4 files · ×9 uses
+
+```ts
+export function isFactoryPi(): boolean
+```
+
+A user's own Pi session is not a factory pi.
+
+<a id="interface-ASSIGNMENT_ENV"></a>
+
+**`ASSIGNMENT_ENV`** · `src/pi/agent-values.ts:17` · constant · ×2 files · ×2 uses
+
+```ts
+export const ASSIGNMENT_ENV
+```
+
+Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file.
+
+<a id="interface-isScoutPi"></a>
+
+**`isScoutPi`** · `src/pi/agent-values.ts:80-82` · function · ×2 files · ×2 uses
+
+```ts
+export function isScoutPi(): boolean
+```
+
+Whether this pi runs a scout: a scout starts no scout.
+
 <a id="interface-AGENT_VALUE_NAMES"></a>
 
-**`AGENT_VALUE_NAMES`** · `src/pi/agent-values.ts:24-44` · constant · ×1 files · ×1 uses
+**`AGENT_VALUE_NAMES`** · `src/pi/agent-values.ts:25-45` · constant · ×1 files · ×1 uses
 
 ```ts
 export const AGENT_VALUE_NAMES: readonly string[]
@@ -100,19 +122,9 @@ export const AGENT_VALUE_NAMES: readonly string[]
 
 Every variable name an agent's tools or hooks read as an agent value.
 
-<a id="interface-ASSIGNMENT_ENV"></a>
-
-**`ASSIGNMENT_ENV`** · `src/pi/agent-values.ts:16` · constant · ×1 files · ×1 uses
-
-```ts
-export const ASSIGNMENT_ENV
-```
-
-Set only in the environment of a host's pi: the absolute path of the assignment file.
-
 <a id="interface-REVIEW_PLAN_ENV"></a>
 
-**`REVIEW_PLAN_ENV`** · `src/pi/agent-values.ts:21` · constant · ×1 files · ×1 uses
+**`REVIEW_PLAN_ENV`** · `src/pi/agent-values.ts:22` · constant · ×1 files · ×1 uses
 
 ```ts
 export const REVIEW_PLAN_ENV
@@ -120,7 +132,7 @@ export const REVIEW_PLAN_ENV
 
 <a id="interface-REVIEW_TASK_ENV"></a>
 
-**`REVIEW_TASK_ENV`** · `src/pi/agent-values.ts:20` · constant · ×1 files · ×1 uses
+**`REVIEW_TASK_ENV`** · `src/pi/agent-values.ts:21` · constant · ×1 files · ×1 uses
 
 ```ts
 export const REVIEW_TASK_ENV
@@ -128,7 +140,7 @@ export const REVIEW_TASK_ENV
 
 <a id="interface-REVIEW_WAVE_ENV"></a>
 
-**`REVIEW_WAVE_ENV`** · `src/pi/agent-values.ts:19` · constant · ×1 files · ×1 uses
+**`REVIEW_WAVE_ENV`** · `src/pi/agent-values.ts:20` · constant · ×1 files · ×1 uses
 
 ```ts
 export const REVIEW_WAVE_ENV
@@ -138,7 +150,7 @@ A wave reviewer's wave, task and plan store (`reviewer-tool.ts`).
 
 <a id="interface-assignmentStartedAt"></a>
 
-**`assignmentStartedAt`** · `src/pi/agent-values.ts:103-107` · function · ×1 files · ×1 uses
+**`assignmentStartedAt`** · `src/pi/agent-values.ts:104-108` · function · ×1 files · ×1 uses
 
 ```ts
 export function assignmentStartedAt(): number
@@ -146,7 +158,7 @@ export function assignmentStartedAt(): number
 
 <a id="interface-assignmentSystemPrompt"></a>
 
-**`assignmentSystemPrompt`** · `src/pi/agent-values.ts:98-101` · function · ×1 files · ×1 uses
+**`assignmentSystemPrompt`** · `src/pi/agent-values.ts:99-102` · function · ×1 files · ×1 uses
 
 ```ts
 export function assignmentSystemPrompt(): string | undefined
@@ -154,19 +166,9 @@ export function assignmentSystemPrompt(): string | undefined
 
 The assignment's system prompt; undefined outside a host's pi or while there is no assignment.
 
-<a id="interface-isScoutPi"></a>
-
-**`isScoutPi`** · `src/pi/agent-values.ts:79-81` · function · ×1 files · ×1 uses
-
-```ts
-export function isScoutPi(): boolean
-```
-
-Whether this pi runs a scout: a scout starts no scout.
-
 <a id="interface-agentValues"></a>
 
-**`agentValues`** · `src/pi/agent-values.ts:84-88` · function · ×0 files · ×0 uses
+**`agentValues`** · `src/pi/agent-values.ts:85-89` · function · ×0 files · ×0 uses
 
 ```ts
 export function agentValues(): Record<string, string>

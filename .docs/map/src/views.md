@@ -47,11 +47,11 @@
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`notice`](views/cards.ts.md#interface-notice) | function | ×6 | ×17 | The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. | `src/views/cards.ts:893-896` |
+| [`factoryToolError`](views/agent-view.ts.md#interface-factoryToolError) | function | ×4 | ×5 | A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`. | `src/views/agent-view.ts:52-55` |
 | [`lineNotice`](views/cards.ts.md#interface-lineNotice) | function | ×4 | ×8 | `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. | `src/views/cards.ts:899-903` |
 | [`TreeInput`](views/view-rows.ts.md#interface-TreeInput) | type | ×3 | ×4 | What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves… | `src/views/view-rows.ts:439-450` |
 | [`agentError`](views/agent-view.ts.md#interface-agentError) | function | ×3 | ×3 | An error as one line: `code: message · next: the way out`. | `src/views/agent-view.ts:47-49` |
 | [`decision`](views/cards.ts.md#interface-decision) | function | ×3 | ×13 | A supervisor's action on a card's subject as a decision: no findings, `text` what was sent or changed, `rows` (given)… | `src/views/cards.ts:746-749` |
-| [`factoryToolError`](views/agent-view.ts.md#interface-factoryToolError) | function | ×3 | ×4 | A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`. | `src/views/agent-view.ts:52-55` |
 | [`fenced`](views/cards.ts.md#interface-fenced) | function | ×2 | ×3 | `text` as a fenced block (output, logs): code, never markdown. | `src/views/cards.ts:55-58` |
 | [`planStageText`](views/plan-answer.ts.md#interface-planStageText) | function | ×2 | ×3 | The plan's stage in one line, alike in `plans.get`, `plans.report` and `run/report.md`. | `src/views/plan-answer.ts:27-31` |
 | [`present`](views/cards.ts.md#interface-present) | function | ×2 | ×2 | The card `build` makes (the first of several: the others are its subjects, `tasks.wait`'s) and the agent's text of… | `src/views/cards.ts:823-832` |
@@ -118,6 +118,14 @@ export function notice(key: string, origin: string, title: string, build: () => 
 
 The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`.
 
+**`factoryToolError`** · `src/views/agent-view.ts:52-55` · function · ×4 files · ×5 uses
+
+```ts
+export function factoryToolError(error: unknown): string
+```
+
+A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`.
+
 **`lineNotice`** · `src/views/cards.ts:899-903` · function · ×4 files · ×8 uses
 
 ```ts
@@ -152,14 +160,6 @@ export function decision(subject: FactoryCard, title: string, text?: string, row
 ```
 
 A supervisor's action on a card's subject as a decision: no findings, `text` what was sent or changed, `rows` (given) instead of the subject's.
-
-**`factoryToolError`** · `src/views/agent-view.ts:52-55` · function · ×3 files · ×4 uses
-
-```ts
-export function factoryToolError(error: unknown): string
-```
-
-A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`.
 
 **`fenced`** · `src/views/cards.ts:55-58` · function · ×2 files · ×3 uses
 

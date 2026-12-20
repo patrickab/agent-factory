@@ -46,7 +46,7 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`CHARS_PER_TOKEN`](#interface-CHARS_PER_TOKEN) | constant | ×5 | ×5 | Estimated characters per token: the factory's one token estimate, no tokenizer runs. | `src/agents/agent-contexts.ts:13` |
-| [`ContextPartRecord`](#interface-ContextPartRecord) | type | ×3 | ×15 | One rendered part of an agent's first context, as the agent got it. | `src/agents/agent-contexts.ts:16` |
+| [`ContextPartRecord`](#interface-ContextPartRecord) | type | ×3 | ×16 | One rendered part of an agent's first context, as the agent got it. | `src/agents/agent-contexts.ts:16` |
 | [`contextPart`](#interface-contextPart) | function | ×3 | ×7 |  | `src/agents/agent-contexts.ts:18-20` |
 | [`recordContext`](#interface-recordContext) | function | ×3 | ×5 | Appends `entry` to the session's context record; append only, since launcher and plugin write from different processes. | `src/agents/agent-contexts.ts:39-42` |
 | [`AgentSession`](#interface-AgentSession) | type | ×2 | ×4 | An agent's Pi session: its folder and session id. | `src/agents/agent-contexts.ts:32` |
@@ -67,7 +67,7 @@ Estimated characters per token: the factory's one token estimate, no tokenizer r
 
 <a id="interface-ContextPartRecord"></a>
 
-**`ContextPartRecord`** · `src/agents/agent-contexts.ts:16` · type · ×3 files · ×15 uses
+**`ContextPartRecord`** · `src/agents/agent-contexts.ts:16` · type · ×3 files · ×16 uses
 
 ```ts
 export type ContextPartRecord

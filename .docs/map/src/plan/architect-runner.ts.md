@@ -6,6 +6,7 @@ Detached runner entry for the architect job: one turn, then the plan's approval 
 
 Consumes:
 - architect.ts architectJob, architectPending, runArchitect
+- pi/reviewer-tool.ts recordArchitecture, passed to runArchitect as the thread handoff's check
 - actions/factory-tool.ts callFactoryTool
 - plan-approval.ts startApprovedPlan
 - plan-state.ts readPlanState
@@ -15,7 +16,7 @@ Provides:
 - a runnable process entry (composition root, runs only when import.meta.main)
 
 Invariants:
-- Runner entry: imported by no module; it may import every tier
+- Runner entry: imported by no module; it may import every tier, so it hands the plan tier what pi/ owns
 - Does nothing when the architect is no longer pending
 
 ## Directory
@@ -26,6 +27,7 @@ Invariants:
 
 - [`src/actions/factory-tool.ts`](../actions/factory-tool.ts.md)
 - [`src/base/job.ts`](../base/job.ts.md)
+- [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/plan/architect.ts`](architect.ts.md)
 - [`src/plan/plan-approval.ts`](plan-approval.ts.md)
 - [`src/plan/plan-state.ts`](plan-state.ts.md)

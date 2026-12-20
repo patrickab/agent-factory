@@ -46,6 +46,7 @@ Invariants:
 - [`src/actions/actions-waves.ts`](../actions/actions-waves.ts.md)
 - [`src/actions/factory-tool.ts`](../actions/factory-tool.ts.md)
 - [`src/actions/namespaces.ts`](../actions/namespaces.ts.md)
+- [`src/agent-call.ts`](../agent-call.ts.md)
 - [`src/agents/agent-contexts.ts`](../agents/agent-contexts.ts.md)
 - [`src/agents/agent-runs.ts`](../agents/agent-runs.ts.md)
 - [`src/agents/context-map.ts`](../agents/context-map.ts.md)
@@ -55,7 +56,10 @@ Invariants:
 - [`src/agents/scout-runner.ts`](../agents/scout-runner.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/agents/session-figures.ts`](../agents/session-figures.ts.md)
+- [`src/agents/tool-server-runner.ts`](../agents/tool-server-runner.ts.md)
+- [`src/agents/tool-server.ts`](../agents/tool-server.ts.md)
 - [`src/base/config.ts`](config.ts.md)
+- [`src/base/engine.ts`](engine.ts.md)
 - [`src/base/git.ts`](git.ts.md)
 - [`src/base/job.ts`](job.ts.md)
 - [`src/base/models.ts`](models.ts.md)
@@ -68,6 +72,7 @@ Invariants:
 - [`src/notify/decisions.ts`](../notify/decisions.ts.md)
 - [`src/notify/notice-look.ts`](../notify/notice-look.ts.md)
 - [`src/notify/notify.ts`](../notify/notify.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/brainstorm-session.ts`](../pi/brainstorm-session.ts.md)
 - [`src/pi/cards-tui.ts`](../pi/cards-tui.ts.md)
 - [`src/pi/defaults-command.ts`](../pi/defaults-command.ts.md)
@@ -154,12 +159,12 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×256 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×43 | ×106 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](#interface-FactoryError) | class | ×76 | ×270 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×46 | ×109 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×29 | ×130 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`ifMissing`](#interface-ifMissing) | re-export | ×21 | ×47 |  | `src/base/util.ts:14` |
-| [`isRecord`](#interface-isRecord) | function | ×21 | ×53 |  | `src/base/util.ts:56-58` |
-| [`writeAtomic`](#interface-writeAtomic) | re-export | ×18 | ×21 |  | `src/base/util.ts:14` |
+| [`isRecord`](#interface-isRecord) | function | ×23 | ×55 |  | `src/base/util.ts:56-58` |
+| [`ifMissing`](#interface-ifMissing) | re-export | ×22 | ×48 |  | `src/base/util.ts:14` |
+| [`writeAtomic`](#interface-writeAtomic) | re-export | ×20 | ×24 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
@@ -173,8 +178,8 @@ Invariants:
 | [`FactoryErrorCode`](#interface-FactoryErrorCode) | type | ×4 | ×4 |  | `src/base/util.ts:25` |
 | [`byId`](#interface-byId) | function | ×4 | ×5 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`duration`](#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
+| [`jsonLines`](#interface-jsonLines) | re-export | ×4 | ×5 |  | `src/base/util.ts:14` |
 | [`piUsage`](#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
-| [`jsonLines`](#interface-jsonLines) | re-export | ×3 | ×4 |  | `src/base/util.ts:14` |
 | [`readJsonl`](#interface-readJsonl) | function | ×3 | ×7 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
 | [`FactoryErrorDetail`](#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`checked`](#interface-checked) | function | ×2 | ×2 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
@@ -186,7 +191,7 @@ Invariants:
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×256 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×76 files · ×270 uses
 
 ```ts
 export class FactoryError extends Error
@@ -196,7 +201,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×106 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×46 files · ×109 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -212,21 +217,21 @@ export function short(id: string | null | undefined): string
 
 An id as the views show it: its first 8 characters.
 
-<a id="interface-ifMissing"></a>
-
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×21 files · ×47 uses
-
 <a id="interface-isRecord"></a>
 
-**`isRecord`** · `src/base/util.ts:56-58` · function · ×21 files · ×53 uses
+**`isRecord`** · `src/base/util.ts:56-58` · function · ×23 files · ×55 uses
 
 ```ts
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
+<a id="interface-ifMissing"></a>
+
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×22 files · ×48 uses
+
 <a id="interface-writeAtomic"></a>
 
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×18 files · ×21 uses
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×20 files · ×24 uses
 
 <a id="interface-oneLine"></a>
 
@@ -344,6 +349,10 @@ export function duration(ms: number): string
 
 Milliseconds as whole minutes, rounded: `41m`, `1h06m`.
 
+<a id="interface-jsonLines"></a>
+
+**`jsonLines`** · `src/base/util.ts:14` · re-export · ×4 files · ×5 uses
+
 <a id="interface-piUsage"></a>
 
 **`piUsage`** · `src/base/util.ts:133-137` · function · ×4 files · ×4 uses
@@ -353,10 +362,6 @@ export function piUsage(raw: unknown): Usage | null
 ```
 
 Pi's `usage` of one assistant message, a field it left out counted 0; null without one.
-
-<a id="interface-jsonLines"></a>
-
-**`jsonLines`** · `src/base/util.ts:14` · re-export · ×3 files · ×4 uses
 
 <a id="interface-readJsonl"></a>
 

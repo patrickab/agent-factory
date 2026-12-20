@@ -55,7 +55,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`sessionFile`](#interface-sessionFile) | function | ×12 | ×18 | The session's file `&lt;time>_&lt;id>.jsonl` in its dir, null before it exists. | `src/agents/agent-runs.ts:75-78` |
+| [`sessionFile`](#interface-sessionFile) | function | ×12 | ×19 | The session's file `&lt;time>_&lt;id>.jsonl` in its dir, null before it exists. | `src/agents/agent-runs.ts:75-78` |
 | [`AgentCaller`](#interface-AgentCaller) | type | ×6 | ×16 | `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). | `src/agents/agent-runs.ts:18` |
 | [`readAgentRecords`](#interface-readAgentRecords) | function | ×6 | ×8 | The caller's records in file order; none without a log. | `src/agents/agent-runs.ts:37-39` |
 | [`latestSessionFile`](#interface-latestSessionFile) | function | ×4 | ×4 | The file of the latest session the records of `handle` name, null before its launch. | `src/agents/agent-runs.ts:81-84` |
@@ -69,7 +69,7 @@ Invariants:
 
 <a id="interface-sessionFile"></a>
 
-**`sessionFile`** · `src/agents/agent-runs.ts:75-78` · function · ×12 files · ×18 uses
+**`sessionFile`** · `src/agents/agent-runs.ts:75-78` · function · ×12 files · ×19 uses
 
 ```ts
 export async function sessionFile(session: AgentSession): Promise<string | null>

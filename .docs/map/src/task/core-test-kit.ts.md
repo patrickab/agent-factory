@@ -11,15 +11,16 @@ Consumes:
 
 Provides:
 - useCoreFixture, caseTests, writeFakePi, noted/prompts, makeRepo, git, until, startTask, restingTask, registeredRepo, startWave, approvedPlanStore, startPlanStore
-- removeHome (also used by the wave test kit), stopPiSlotHosts, restoreEnv, fakeRecord/writeSession/TASK_ENTRY/TASK_AGENTS, id helpers
+- removeHome (also used by the wave test kit), stopPiSlotHosts, restoreEnv, fakeRecord/writeSession/TASK_ENTRY/TASK_AGENTS, assignAgentValues, id helpers
 
 Invariants:
 - Throws at import when the factory home or memory-store root is outside the temp dir (run tests from the repo root so the preload applies)
 - The fake pi ends itself once its test's home (dir of FAKE_PI_LOG) is gone
 - Helpers read the running file's fixture: only call them inside its tests
 - PATH never holds a directory with agent-worktree
-- removeHome kills every process naming the home, restores write bits (read-only dependency checkouts) and only then removes it
-- A JSON $FAKE_ORCHESTRATION is orchestration_done's params ({text, audience} entries, a plain string counts as internal); the fake emits the closing the real tool gives, owner_notes included, with its own copy of the field-to-section mapping
+- removeHome kills every process naming the home, restores write bits and only then removes it
+- The fake pi calls the real extension's tools as Pi does, with a ctx holding sessionManager.getSessionId() (the table's Pi adapter reads it)
+- A JSON $FAKE_ORCHESTRATION is orchestration_done's params ({text, audience} entries, a plain string counts as internal); the fake emits the closing the real tool gives, with its own copy of the field-to-section mapping
 
 State:
 - Module-level scratch, testPath, caseDir, caseCount and a serial counter in AsyncLocalStorage

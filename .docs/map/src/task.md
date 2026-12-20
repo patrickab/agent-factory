@@ -21,7 +21,7 @@
 | [`ops.ts`](task/ops.ts.md)                     | Operations of a task in its Pi session (start, retry, cancel, init, reviewed, resume, merge) over an explicit OpsDeps. |
 | [`output-limits.ts`](task/output-limits.ts.md) | Counts a coder's output tokens per round/report span over its session entries and decides when to tell or stop it. |
 | [`pipeline.ts`](task/pipeline.ts.md)           | Control flow of one task round over injected steps: gates, protected paths, tests, map gaps, then reviewing or merging. |
-| [`reviewer.ts`](task/reviewer.ts.md)           | The reviewer child: shows the diff via read_diff, reads a verdict from submit_verdict, returns a ReviewerRun. |
+| [`reviewer.ts`](task/reviewer.ts.md)           | The reviewer child: shows the diff via read_diff, reads its verdict (Pi tool call or thread handoff) into a ReviewerRun. |
 | [`runner.ts`](task/runner.ts.md)               | Detached per-message process that runs a task's agent in a pi-slot until the task rests, feeding it inbox lines. |
 | [`session-inbox.ts`](task/session-inbox.ts.md) | Reads of a task's Pi session file (factory entries) and its inbox of follow-up messages. |
 | [`state.ts`](task/state.ts.md)                 | Pure task state: session entry shapes, the reducer that rebuilds a task Snapshot, round budget and coder feedback texts. |
@@ -88,8 +88,8 @@
 | [`CONFLICT_TASKS`](task/state.ts.md#interface-CONFLICT_TASKS) | constant | ×2 | ×2 | How many conflict rounds in a row a task gets, and conflict tasks (`conflict-&lt;n>`) a wave; the next conflict blocks it. | `src/task/state.ts:365` |
 | [`FailedGateRun`](task/merge.ts.md#interface-FailedGateRun) | type | ×2 | ×2 | The gate run of a failed merge gate: its `failing` step is set. | `src/task/merge.ts:136` |
 | [`GateData`](task/state.ts.md#interface-GateData) | type | ×2 | ×4 | A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it. | `src/task/state.ts:72` |
-| [`REVIEW_DIFF_ENV`](task/reviewer.ts.md#interface-REVIEW_DIFF_ENV) | constant | ×2 | ×2 |  | `src/task/reviewer.ts:20` |
-| [`STUB_PREFIX`](task/reviewer.ts.md#interface-STUB_PREFIX) | constant | ×2 | ×3 | How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`). | `src/task/reviewer.ts:22` |
+| [`REVIEW_DIFF_ENV`](task/reviewer.ts.md#interface-REVIEW_DIFF_ENV) | constant | ×2 | ×2 |  | `src/task/reviewer.ts:23` |
+| [`STUB_PREFIX`](task/reviewer.ts.md#interface-STUB_PREFIX) | constant | ×2 | ×3 | How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`). | `src/task/reviewer.ts:25` |
 | [`SessionSummary`](task/task-views.ts.md#interface-SessionSummary) | interface | ×2 | ×3 | What a task's session file says (`sessionSummary`): a function of its content only. `usage` unrounded. | `src/task/task-views.ts:130-147` |
 | [`StructuredBody`](task/task-shape.ts.md#interface-StructuredBody) | type | ×2 | ×2 | A task as fields, as stored: every list present. | `src/task/task-shape.ts:22-26` |
 | [`TASK_BODY_PROPERTIES`](task/task-shape.ts.md#interface-TASK_BODY_PROPERTIES) | constant | ×2 | ×2 | pi-schema properties of a task's body, shared by every action and tool that writes a task. | `src/task/task-shape.ts:116-135` |
@@ -133,7 +133,7 @@
 | [`OpsDeps`](task/ops.ts.md#interface-OpsDeps) | interface | ×1 | ×2 | The session state and the Pi capabilities the operations use. | `src/task/ops.ts:75-97` |
 | [`ReviewData`](task/state.ts.md#interface-ReviewData) | interface | ×1 | ×1 |  | `src/task/state.ts:78-87` |
 | [`ReviewStatus`](task/state.ts.md#interface-ReviewStatus) | type | ×1 | ×1 |  | `src/task/state.ts:31` |
-| [`ReviewerRun`](task/reviewer.ts.md#interface-ReviewerRun) | interface | ×1 | ×1 |  | `src/task/reviewer.ts:144-156` |
+| [`ReviewerRun`](task/reviewer.ts.md#interface-ReviewerRun) | interface | ×1 | ×1 |  | `src/task/reviewer.ts:160-172` |
 | [`RoundResult`](task/pipeline.ts.md#interface-RoundResult) | interface | ×1 | ×2 |  | `src/task/pipeline.ts:53-59` |
 | [`RunOpening`](task/ops.ts.md#interface-RunOpening) | type | ×1 | ×1 | What a run opens with: `conflict`, the feedback of a rebase that conflicts (the run opens with a `conflict` round), or… | `src/task/ops.ts:57` |
 | [`STATUS_KEY`](task/ops.ts.md#interface-STATUS_KEY) | constant | ×1 | ×2 | Shows what the pipeline does: set while a round, a review or a merge runs. | `src/task/ops.ts:50` |
@@ -151,7 +151,6 @@
 | [`TestSelection`](task/gates.ts.md#interface-TestSelection) | type | ×1 | ×1 | What a step said it ran: `selected` of `total` test files, or every test for `all`, the reason. | `src/task/gates.ts:41` |
 | [`TextBody`](task/task-shape.ts.md#interface-TextBody) | type | ×1 | ×1 | A task as one text: the supervisor's, the reviewer's fix, the factory's own (conflict, minors). | `src/task/task-shape.ts:20` |
 | [`TimelineKind`](task/task-views.ts.md#interface-TimelineKind) | type | ×1 | ×0 |  | `src/task/task-views.ts:114` |
-| [`VERDICT_TOOL`](task/reviewer.ts.md#interface-VERDICT_TOOL) | constant | ×1 | ×2 |  | `src/task/reviewer.ts:19` |
 | [`applyEntry`](task/state.ts.md#interface-applyEntry) | function | ×1 | ×2 |  | `src/task/state.ts:289-292` |
 | [`applyReviewed`](task/ops.ts.md#interface-applyReviewed) | function | ×1 | ×1 | The wave reviewer's verdict on this task (`/factory reviewed {round, review}`, `review-each.ts`): applied only while… | `src/task/ops.ts:427-450` |
 | [`approvedFrom`](task/state.ts.md#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:375-377` |
@@ -170,7 +169,7 @@
 | [`endedLandHooksOf`](task/land-hook.ts.md#interface-endedLandHooksOf) | function | ×1 | ×1 | The ended hooks `origin` declared. | `src/task/land-hook.ts:166-177` |
 | [`finishMerge`](task/ops.ts.md#interface-finishMerge) | function | ×1 | ×1 | The merge of a task in `merging`, with the entries it ends in. Started without being awaited, from `agent_settled`… | `src/task/ops.ts:269-289` |
 | [`followUpMessages`](task/state.ts.md#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:327-346` |
-| [`gatesSection`](task/reviewer.ts.md#interface-gatesSection) | function | ×1 | ×2 | The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a test… | `src/task/reviewer.ts:223-228` |
+| [`gatesSection`](task/reviewer.ts.md#interface-gatesSection) | function | ×1 | ×2 | The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a test… | `src/task/reviewer.ts:241-246` |
 | [`initConfig`](task/ops.ts.md#interface-initConfig) | function | ×1 | ×1 | The draft `factory.yaml` into the repo's main checkout, uncommitted. Needs no task, never overwrites. | `src/task/ops.ts:490-500` |
 | [`innerReruns`](task/gates.ts.md#interface-innerReruns) | function | ×1 | ×1 | What the output's last line, its trailer (`rerunsTrailer`), says the step reran: `flaky` (passed then), `failing`… | `src/task/gates.ts:107-121` |
 | [`isFactoryTurn`](task/state.ts.md#interface-isFactoryTurn) | constant | ×1 | ×1 |  | `src/task/state.ts:27` |
@@ -178,7 +177,7 @@
 | [`isTaskTag`](task/tasks.ts.md#interface-isTaskTag) | function | ×1 | ×1 |  | `src/task/tasks.ts:59-61` |
 | [`landHooksDir`](task/land-hook.ts.md#interface-landHooksDir) | constant | ×1 | ×1 |  | `src/task/land-hook.ts:66` |
 | [`lastFactoryState`](task/session-inbox.ts.md#interface-lastFactoryState) | function | ×1 | ×1 | The data of the last `factory-state` entry of the session file, `undefined` before the first. | `src/task/session-inbox.ts:40-42` |
-| [`lastReviewerWrite`](task/reviewer.ts.md#interface-lastReviewerWrite) | function | ×1 | ×1 | When a reviewer last wrote a session file in `dir` (epoch ms), null before any. | `src/task/reviewer.ts:138-142` |
+| [`lastReviewerWrite`](task/reviewer.ts.md#interface-lastReviewerWrite) | function | ×1 | ×1 | When a reviewer last wrote a session file in `dir` (epoch ms), null before any. | `src/task/reviewer.ts:154-158` |
 | [`lockTask`](task/tasks.ts.md#interface-lockTask) | function | ×1 | ×1 | Takes the task's lock for this process. Throws a `busy` FactoryError of one sentence while a live process holds it. | `src/task/tasks.ts:141-143` |
 | [`mergeCommit`](task/merge.ts.md#interface-mergeCommit) | function | ×1 | ×1 | The commit merging `theirs` into `ours` (first parent `ours`), built without a worktree; null with the conflicting… | `src/task/merge.ts:237-242` |
 | [`messageRoundDrafts`](task/pipeline.ts.md#interface-messageRoundDrafts) | function | ×1 | ×1 | The round a queued message gets after round `round` ended. That message starts a coder turn right after the boundary,… | `src/task/pipeline.ts:84-86` |
@@ -187,10 +186,11 @@
 | [`openRun`](task/ops.ts.md#interface-openRun) | function | ×1 | ×1 | The checks before a run opens on a task at rest: a rebase in progress (the coder's) is left as it is and gets a… | `src/task/ops.ts:157-177` |
 | [`outputSpan`](task/output-limits.ts.md#interface-outputSpan) | function | ×1 | ×1 | The output tokens after the last entry `opensSpan` holds for, and whether a `toldType` message came after it. | `src/task/output-limits.ts:45-53` |
 | [`parseCommitMessage`](task/commitmsg.ts.md#interface-parseCommitMessage) | function | ×1 | ×1 | The coder's answer as a commit message, or null when it is not one: a title matching `COMMIT_TITLE_RE` of at most… | `src/task/commitmsg.ts:54-65` |
+| [`parseFindings`](task/reviewer.ts.md#interface-parseFindings) | function | ×1 | ×1 | The findings of a `submit_verdict` call, or a string that says what is wrong with `value`. | `src/task/reviewer.ts:102-119` |
 | [`pipelineSteps`](task/ops.ts.md#interface-pipelineSteps) | function | ×1 | ×1 | `renderFailed`: told why the module map was not rendered into the landing of a task outside a wave; without it none is… | `src/task/ops.ts:194-262` |
 | [`pushLanded`](task/land-hook.ts.md#interface-pushLanded) | function | ×1 | ×1 | Pushes `branch`, landed at `commit`, to its upstream; null with `push: false`. | `src/task/land-hook.ts:144-151` |
 | [`pushPlanBranch`](task/land-hook.ts.md#interface-pushPlanBranch) | function | ×1 | ×1 | Pushes `commit` as `refs/heads/&lt;branch>` to the remote of `target`'s upstream; answers the pushed ref… | `src/task/land-hook.ts:157-163` |
-| [`readDiffText`](task/reviewer.ts.md#interface-readDiffText) | function | ×1 | ×1 | `read_diff`'s text of the diff file `json` (`{paths, patch}`): all of it, or only `paths` when given. | `src/task/reviewer.ts:85-96` |
+| [`readDiffText`](task/reviewer.ts.md#interface-readDiffText) | function | ×1 | ×1 | `read_diff`'s text of the diff file `json` (`{paths, patch}`): all of it, or only `paths` when given. | `src/task/reviewer.ts:88-99` |
 | [`readFactoryStates`](task/session-inbox.ts.md#interface-readFactoryStates) | function | ×1 | ×2 | The `factory-state` entries of the session file so far: how many, and the data of the last one. | `src/task/session-inbox.ts:29-32` |
 | [`rebaseWorktree`](task/merge.ts.md#interface-rebaseWorktree) | function | ×1 | ×1 | Rebases the branch of `root` onto `mainBranch`. A conflicting rebase is aborted with `cleanup` and its conflicting… | `src/task/merge.ts:212-234` |
 | [`rebuild`](task/state.ts.md#interface-rebuild) | function | ×1 | ×2 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:295-303` |
@@ -204,7 +204,7 @@
 | [`resumeAnswered`](task/ops.ts.md#interface-resumeAnswered) | function | ×1 | ×1 | The message that answers the open question: the coder continues the same round. Unlike `startRun` it opens no round… | `src/task/ops.ts:140-143` |
 | [`resumeTask`](task/ops.ts.md#interface-resumeTask) | function | ×1 | ×1 | A task the session went down under: a merge that landed is recorded, anything else ends `blocked`/`interrupted`. A… | `src/task/ops.ts:361-374` |
 | [`retryTask`](task/ops.ts.md#interface-retryTask) | function | ×1 | ×1 | Another coder turn on a blocked or cancelled task. | `src/task/ops.ts:453-469` |
-| [`runReviewer`](task/reviewer.ts.md#interface-runReviewer) | function | ×1 | ×1 | One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events. | `src/task/reviewer.ts:169-196` |
+| [`runReviewer`](task/reviewer.ts.md#interface-runReviewer) | function | ×1 | ×1 | One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events. | `src/task/reviewer.ts:185-214` |
 | [`runRound`](task/pipeline.ts.md#interface-runRound) | function | ×1 | ×1 | Everything after a coder turn: hooks, gates, protected paths, named test files, map gaps, then `reviewing` in a wave,… | `src/task/pipeline.ts:142-212` |
 | [`sendCommand`](task/launch.ts.md#interface-sendCommand) | function | ×1 | ×1 | Starts `bun runner.ts` for `message` (`startRunner`), output appended to the task's log, with `env` (default… | `src/task/launch.ts:278-291` |
 | [`sendToRestingTask`](task/task-steps.ts.md#interface-sendToRestingTask) | function | ×1 | ×1 | A command for a task at rest goes through a new runner; the last one must have ended first. | `src/task/task-steps.ts:30-33` |
@@ -221,6 +221,7 @@
 | [`tasksDir`](task/tasks.ts.md#interface-tasksDir) | function | ×1 | ×1 |  | `src/task/tasks.ts:78-80` |
 | [`tellingDraft`](task/output-limits.ts.md#interface-tellingDraft) | function | ×1 | ×1 | The message that tells the agent, a user-role `custom_message` draft. | `src/task/output-limits.ts:75-81` |
 | [`until`](task/core-test-kit.ts.md#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:503-509` |
+| [`verdictEnding`](task/reviewer.ts.md#interface-verdictEnding) | function | ×1 | ×2 | How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool. | `src/task/reviewer.ts:149-151` |
 | [`writeFakePi`](task/core-test-kit.ts.md#interface-writeFakePi) | function | ×1 | ×1 | Writes the fake `pi` into `bin` (put it first on PATH). | `src/task/core-test-kit.ts:338-342` |
 
 **`TaskView`** · `src/task/task-views.ts:26-102` · interface · ×15 files · ×44 uses
@@ -479,13 +480,13 @@ export type GateData
 
 A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it.
 
-**`REVIEW_DIFF_ENV`** · `src/task/reviewer.ts:20` · constant · ×2 files · ×2 uses
+**`REVIEW_DIFF_ENV`** · `src/task/reviewer.ts:23` · constant · ×2 files · ×2 uses
 
 ```ts
 export const REVIEW_DIFF_ENV
 ```
 
-**`STUB_PREFIX`** · `src/task/reviewer.ts:22` · constant · ×2 files · ×3 uses
+**`STUB_PREFIX`** · `src/task/reviewer.ts:25` · constant · ×2 files · ×3 uses
 
 ```ts
 export const STUB_PREFIX
@@ -821,7 +822,7 @@ export interface ReviewData
 export type ReviewStatus
 ```
 
-**`ReviewerRun`** · `src/task/reviewer.ts:144-156` · interface · ×1 files · ×1 uses
+**`ReviewerRun`** · `src/task/reviewer.ts:160-172` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface ReviewerRun
@@ -946,12 +947,6 @@ A task as one text: the supervisor's, the reviewer's fix, the factory's own (con
 
 ```ts
 export type TimelineKind
-```
-
-**`VERDICT_TOOL`** · `src/task/reviewer.ts:19` · constant · ×1 files · ×2 uses
-
-```ts
-export const VERDICT_TOOL
 ```
 
 **`applyEntry`** · `src/task/state.ts:289-292` · function · ×1 files · ×2 uses
@@ -1102,7 +1097,7 @@ The user's messages to the task of a session branch after its request, in order:
 the `factory-task` entry but the first (the request `/factory start` sends), `/factory` commands and the prompts of
 `/factory retry`. Feedback is a `custom_message` entry and never one of them.
 
-**`gatesSection`** · `src/task/reviewer.ts:223-228` · function · ×1 files · ×2 uses
+**`gatesSection`** · `src/task/reviewer.ts:241-246` · function · ×1 files · ×2 uses
 
 ```ts
 export function gatesSection(gates: GateData[]): string[]
@@ -1162,7 +1157,7 @@ export async function lastFactoryState(sessionDir: string, sessionId: string): P
 
 The data of the last `factory-state` entry of the session file, `undefined` before the first.
 
-**`lastReviewerWrite`** · `src/task/reviewer.ts:138-142` · function · ×1 files · ×1 uses
+**`lastReviewerWrite`** · `src/task/reviewer.ts:154-158` · function · ×1 files · ×1 uses
 
 ```ts
 export async function lastReviewerWrite(dir: string): Promise<number | null>
@@ -1236,6 +1231,14 @@ The coder's answer as a commit message, or null when it is not one: a title matc
 `COMMIT_BODY_MAX_LINES` lines and `COMMIT_BODY_MAX_CHARS` characters, no control character but the newline. A
 surrounding code fence is dropped.
 
+**`parseFindings`** · `src/task/reviewer.ts:102-119` · function · ×1 files · ×1 uses
+
+```ts
+export function parseFindings(value: unknown): Finding[] | string
+```
+
+The findings of a `submit_verdict` call, or a string that says what is wrong with `value`.
+
 **`pipelineSteps`** · `src/task/ops.ts:194-262` · function · ×1 files · ×1 uses
 
 ```ts
@@ -1261,7 +1264,7 @@ export async function pushPlanBranch(repo: string, branch: string, target: strin
 Pushes `commit` as `refs/heads/<branch>` to the remote of `target`'s upstream; answers the pushed ref
 (`<remote>/<branch> at <commit>`) or why it was not pushed.
 
-**`readDiffText`** · `src/task/reviewer.ts:85-96` · function · ×1 files · ×1 uses
+**`readDiffText`** · `src/task/reviewer.ts:88-99` · function · ×1 files · ×1 uses
 
 ```ts
 export function readDiffText(json: string, paths?: readonly string[]): string
@@ -1380,7 +1383,7 @@ export async function retryTask(deps: OpsDeps, current: Snapshot): Promise<OpRes
 
 Another coder turn on a blocked or cancelled task.
 
-**`runReviewer`** · `src/task/reviewer.ts:169-196` · function · ×1 files · ×1 uses
+**`runReviewer`** · `src/task/reviewer.ts:185-214` · function · ×1 files · ×1 uses
 
 ```ts
 export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun>
@@ -1509,6 +1512,14 @@ The message that tells the agent, a user-role `custom_message` draft.
 ```ts
 export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 30_000): Promise<void>
 ```
+
+**`verdictEnding`** · `src/task/reviewer.ts:149-151` · function · ×1 files · ×2 uses
+
+```ts
+export function verdictEnding(isThread: boolean): string
+```
+
+How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool.
 
 **`writeFakePi`** · `src/task/core-test-kit.ts:338-342` · function · ×1 files · ×1 uses
 

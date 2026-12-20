@@ -11,7 +11,7 @@
 | Name                                                 | Description |
 | ---------------------------------------------------- | --- |
 | [`architect-runner.ts`](plan/architect-runner.ts.md) | Detached runner entry for the architect job: one turn, then the plan's approval again. |
-| [`architect.ts`](plan/architect.ts.md)               | The plan architect: a read-only Pi child that writes contracts between specifications; job, log and turn runner. |
+| [`architect.ts`](plan/architect.ts.md)               | The plan architect: a read-only child that writes contracts between specifications; job, log and turn runner. |
 | [`brainstorm-graph.ts`](plan/brainstorm-graph.ts.md) | Pure relation graph of brainstorm records, waves, tasks and agents with status, cost, tokens and timeline. |
 | [`brainstorm.ts`](plan/brainstorm.ts.md)             | A repository's brainstorm: seven memory-store Logs, role schemas, record ownership by session, marks, `from` checks. |
 | [`feedback.ts`](plan/feedback.ts.md)                 | Stores and reads agents' feedback as brainstorm `feedback` records tied to a plan store's plan record. |
@@ -30,6 +30,7 @@
 - [`src/actions/`](actions.md)
 - [`src/agents/`](agents.md)
 - [`src/base/`](base.md)
+- [`src/pi/`](pi.md)
 - [`src/pool/`](pool.md)
 - [`src/task/`](task.md)
 - [`src/wave/`](wave.md)
@@ -51,8 +52,8 @@
 | --- | --- | --- | --- | --- | --- |
 | [`readPlanState`](plan/plan-state.ts.md#interface-readPlanState) | function | ×5 | ×5 | The kept fold of `store`; null when the store is no plan. | `src/plan/plan-state.ts:60-64` |
 | [`planView`](plan/plan-views.ts.md#interface-planView) | function | ×3 | ×3 | The plan's agents of `store`, null when it has neither an architect turn nor a scout. | `src/plan/plan-views.ts:16-18` |
-| [`ARCHITECT_PLAN_ENV`](plan/architect.ts.md#interface-ARCHITECT_PLAN_ENV) | constant | ×2 | ×3 |  | `src/plan/architect.ts:34` |
-| [`ArchitectEvent`](plan/architect.ts.md#interface-ArchitectEvent) | type | ×2 | ×2 |  | `src/plan/architect.ts:39-43` |
+| [`ARCHITECT_PLAN_ENV`](plan/architect.ts.md#interface-ARCHITECT_PLAN_ENV) | constant | ×2 | ×3 |  | `src/plan/architect.ts:36` |
+| [`ArchitectEvent`](plan/architect.ts.md#interface-ArchitectEvent) | type | ×2 | ×2 |  | `src/plan/architect.ts:43-47` |
 | [`Brainstorm`](plan/brainstorm.ts.md#interface-Brainstorm) | type | ×2 | ×4 |  | `src/plan/brainstorm.ts:236-251` |
 | [`GraphAgentInput`](plan/brainstorm-graph.ts.md#interface-GraphAgentInput) | type | ×2 | ×3 | An agent's run belongs to its plan (`planName`) or to the wave or task `parentId`. `lastFact`: the time of the last… | `src/plan/brainstorm-graph.ts:37` |
 | [`GraphTaskInput`](plan/brainstorm-graph.ts.md#interface-GraphTaskInput) | type | ×2 | ×2 | `span` null before the task started; `commit` once its change merged. | `src/plan/brainstorm-graph.ts:24` |
@@ -64,9 +65,9 @@
 | [`planNamesByStore`](plan/plan-store.ts.md#interface-planNamesByStore) | function | ×2 | ×2 | The plan name each store in the plan records' `factory_plans` belongs to: that of the first record claiming it. | `src/plan/plan-store.ts:25-31` |
 | [`planPoints`](plan/plan-points.ts.md#interface-planPoints) | function | ×2 | ×3 | The plan's list: every point of its waves but the dropped ones, oldest first. | `src/plan/plan-points.ts:117-121` |
 | [`planSpecifications`](plan/plan-store.ts.md#interface-planSpecifications) | function | ×2 | ×2 | The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan… | `src/plan/plan-store.ts:62-67` |
-| [`readArchitectLog`](plan/architect.ts.md#interface-readArchitectLog) | function | ×2 | ×2 |  | `src/plan/architect.ts:52-55` |
+| [`readArchitectLog`](plan/architect.ts.md#interface-readArchitectLog) | function | ×2 | ×2 |  | `src/plan/architect.ts:56-59` |
 | [`waveFeedback`](plan/feedback.ts.md#interface-waveFeedback) | function | ×2 | ×3 | The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan. | `src/plan/feedback.ts:39-53` |
-| [`ARCHITECT_DONE_TOOL`](plan/architect.ts.md#interface-ARCHITECT_DONE_TOOL) | constant | ×1 | ×3 |  | `src/plan/architect.ts:35` |
+| [`ARCHITECT_DONE_TOOL`](plan/architect.ts.md#interface-ARCHITECT_DONE_TOOL) | constant | ×1 | ×3 |  | `src/plan/architect.ts:37` |
 | [`BrainstormRoleName`](plan/brainstorm.ts.md#interface-BrainstormRoleName) | type | ×1 | ×1 |  | `src/plan/brainstorm.ts:170` |
 | [`GraphPlanInput`](plan/brainstorm-graph.ts.md#interface-GraphPlanInput) | type | ×1 | ×1 |  | `src/plan/brainstorm-graph.ts:32` |
 | [`GraphWaveInput`](plan/brainstorm-graph.ts.md#interface-GraphWaveInput) | type | ×1 | ×1 | `span` null before the wave started. | `src/plan/brainstorm-graph.ts:26` |
@@ -117,13 +118,13 @@ export async function planView(store: string): Promise<PlanView | null>
 
 The plan's agents of `store`, null when it has neither an architect turn nor a scout.
 
-**`ARCHITECT_PLAN_ENV`** · `src/plan/architect.ts:34` · constant · ×2 files · ×3 uses
+**`ARCHITECT_PLAN_ENV`** · `src/plan/architect.ts:36` · constant · ×2 files · ×3 uses
 
 ```ts
 export const ARCHITECT_PLAN_ENV
 ```
 
-**`ArchitectEvent`** · `src/plan/architect.ts:39-43` · type · ×2 files · ×2 uses
+**`ArchitectEvent`** · `src/plan/architect.ts:43-47` · type · ×2 files · ×2 uses
 
 ```ts
 export type ArchitectEvent
@@ -214,7 +215,7 @@ export async function planSpecifications(plan: string): Promise<PlanSpecificatio
 
 The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan record.
 
-**`readArchitectLog`** · `src/plan/architect.ts:52-55` · function · ×2 files · ×2 uses
+**`readArchitectLog`** · `src/plan/architect.ts:56-59` · function · ×2 files · ×2 uses
 
 ```ts
 export async function readArchitectLog(store: string): Promise<ArchitectEvent[]>
@@ -228,7 +229,7 @@ export async function waveFeedback(plan: string | null, wave: string): Promise<F
 
 The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan.
 
-**`ARCHITECT_DONE_TOOL`** · `src/plan/architect.ts:35` · constant · ×1 files · ×3 uses
+**`ARCHITECT_DONE_TOOL`** · `src/plan/architect.ts:37` · constant · ×1 files · ×3 uses
 
 ```ts
 export const ARCHITECT_DONE_TOOL

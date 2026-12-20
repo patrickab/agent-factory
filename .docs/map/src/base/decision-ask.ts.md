@@ -12,7 +12,7 @@ Structured asks to the supervisor (contract decision-ask): the optional params b
 
 ## Imported by
 
-- [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 
 ## Interfaces

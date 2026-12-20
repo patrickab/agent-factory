@@ -106,7 +106,7 @@ Facts:
 | --- | --- | --- | --- | --- | --- |
 | [`waveFinal`](#interface-waveFinal) | constant | ×22 | ×43 |  | `src/wave/wave-record.ts:64` |
 | [`WaveFile`](#interface-WaveFile) | interface | ×20 | ×50 |  | `src/wave/wave-record.ts:199-203` |
-| [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×120 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:230-272` |
+| [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×122 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:230-272` |
 | [`NewWaveEvent`](#interface-NewWaveEvent) | type | ×11 | ×27 | An event to append; `at` defaults to now. | `src/wave/wave-record.ts:197` |
 | [`WaveEvent`](#interface-WaveEvent) | type | ×11 | ×27 | One line after the declaration. | `src/wave/wave-record.ts:104-163` |
 | [`WaveTaskReview`](#interface-WaveTaskReview) | type | ×5 | ×6 | One review of a task of a wave (`review-each.ts`): `key`/`taskId` the task, `round` the task's round judged, `tree` the… | `src/wave/wave-record.ts:90` |
@@ -161,7 +161,7 @@ export interface WaveFile
 
 <a id="interface-WaveFold"></a>
 
-**`WaveFold`** · `src/wave/wave-record.ts:230-272` · interface · ×19 files · ×120 uses
+**`WaveFold`** · `src/wave/wave-record.ts:230-272` · interface · ×19 files · ×122 uses
 
 ```ts
 export interface WaveFold extends WaveDeclaration

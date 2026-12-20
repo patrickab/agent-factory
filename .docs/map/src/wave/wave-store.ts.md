@@ -65,6 +65,7 @@ Facts:
 - [`src/notify/decisions.ts`](../notify/decisions.ts.md)
 - [`src/notify/notice-look.ts`](../notify/notice-look.ts.md)
 - [`src/notify/notify.ts`](../notify/notify.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/notifier.ts`](../pi/notifier.ts.md)
 - [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)

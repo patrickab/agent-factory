@@ -153,8 +153,8 @@ Facts:
 | [`AgentType`](#interface-AgentType) | type | ×10 | ×19 |  | `src/answers.ts:360` |
 | [`PlanState`](#interface-PlanState) | interface | ×10 | ×44 |  | `src/answers.ts:260-276` |
 | [`Tier`](#interface-Tier) | type | ×9 | ×24 |  | `src/answers.ts:82` |
+| [`Finding`](#interface-Finding) | interface | ×8 | ×20 |  | `src/answers.ts:43-50` |
 | [`AgentRow`](#interface-AgentRow) | interface | ×7 | ×31 | One agent of a wave or a plan as one row (contract views-data/agent-row): its run and what the views show of it. | `src/answers.ts:648-664` |
-| [`Finding`](#interface-Finding) | interface | ×7 | ×18 |  | `src/answers.ts:43-50` |
 | [`StoredSettings`](#interface-StoredSettings) | type | ×7 | ×16 | Settings as stored or given: every key optional. | `src/answers.ts:88` |
 | [`TASK_ROLES`](#interface-TASK_ROLES) | constant | ×7 | ×12 | Which system prompt a task's agent starts with; absent: coder. | `src/answers.ts:78` |
 | [`AgentRun`](#interface-AgentRun) | interface | ×6 | ×20 | One agent, wherever it ran (contract `metrics`). | `src/answers.ts:480-501` |
@@ -193,7 +193,7 @@ Facts:
 | [`PointsSummary`](#interface-PointsSummary) | interface | ×3 | ×5 | The counts of a merged wave's points (`points` event, `WaveFold.points`). | `src/answers.ts:247-256` |
 | [`ProviderEventKind`](#interface-ProviderEventKind) | type | ×3 | ×5 |  | `src/answers.ts:531` |
 | [`SessionFigures`](#interface-SessionFigures) | interface | ×3 | ×9 | What an agent's session files give, summed over its sessions. | `src/answers.ts:373-394` |
-| [`SpecificationContracts`](#interface-SpecificationContracts) | type | ×3 | ×8 |  | `src/answers.ts:277` |
+| [`SpecificationContracts`](#interface-SpecificationContracts) | type | ×3 | ×7 |  | `src/answers.ts:277` |
 | [`TreeRow`](#interface-TreeRow) | interface | ×3 | ×30 |  | `src/answers.ts:700-733` |
 | [`WaveOverrides`](#interface-WaveOverrides) | type | ×3 | ×4 | The settings `waves.start` got, stored with the wave. Its tasks start with `models` and `maxRounds` from them, `branch`… | `src/answers.ts:124` |
 | [`WaveReview`](#interface-WaveReview) | type | ×3 | ×5 |  | `src/answers.ts:165-175` |
@@ -202,7 +202,7 @@ Facts:
 | [`ArchitectView`](#interface-ArchitectView) | interface | ×2 | ×3 | The plan's architect: its turns' sessions, cost in dollars. `usage` null: a turn that ran wrote no session file; `time`… | `src/answers.ts:294-304` |
 | [`ErrorLog`](#interface-ErrorLog) | type | ×2 | ×3 | Provider events in scope, oldest first; `incidents` count events of kind stop_reason or slow_response, `byProvider`… | `src/answers.ts:589-594` |
 | [`FEEDBACK_KINDS`](#interface-FEEDBACK_KINDS) | constant | ×2 | ×2 |  | `src/answers.ts:93` |
-| [`FeedbackEntry`](#interface-FeedbackEntry) | interface | ×2 | ×3 |  | `src/answers.ts:95-104` |
+| [`FeedbackEntry`](#interface-FeedbackEntry) | interface | ×2 | ×4 |  | `src/answers.ts:95-104` |
 | [`GateKind`](#interface-GateKind) | type | ×2 | ×3 |  | `src/answers.ts:529` |
 | [`GraphSpan`](#interface-GraphSpan) | type | ×2 | ×3 | ISO times; `end` null while it runs or does not rest, never earlier than `start`. | `src/answers.ts:340` |
 | [`InsightOutlier`](#interface-InsightOutlier) | type | ×2 | ×4 | An agent row strictly above its role's `threshold` (Q3 + 1.5 × IQR within the scope); `agent`: its `&lt;type>:&lt;id>`… | `src/answers.ts:509` |
@@ -379,6 +379,14 @@ export interface PlanState
 export type Tier
 ```
 
+<a id="interface-Finding"></a>
+
+**`Finding`** · `src/answers.ts:43-50` · interface · ×8 files · ×20 uses
+
+```ts
+export interface Finding
+```
+
 <a id="interface-AgentRow"></a>
 
 **`AgentRow`** · `src/answers.ts:648-664` · interface · ×7 files · ×31 uses
@@ -388,14 +396,6 @@ export interface AgentRow extends AgentRun
 ```
 
 One agent of a wave or a plan as one row (contract views-data/agent-row): its run and what the views show of it.
-
-<a id="interface-Finding"></a>
-
-**`Finding`** · `src/answers.ts:43-50` · interface · ×7 files · ×18 uses
-
-```ts
-export interface Finding
-```
 
 <a id="interface-StoredSettings"></a>
 
@@ -758,7 +758,7 @@ What an agent's session files give, summed over its sessions.
 
 <a id="interface-SpecificationContracts"></a>
 
-**`SpecificationContracts`** · `src/answers.ts:277` · type · ×3 files · ×8 uses
+**`SpecificationContracts`** · `src/answers.ts:277` · type · ×3 files · ×7 uses
 
 ```ts
 export type SpecificationContracts
@@ -842,7 +842,7 @@ export const FEEDBACK_KINDS
 
 <a id="interface-FeedbackEntry"></a>
 
-**`FeedbackEntry`** · `src/answers.ts:95-104` · interface · ×2 files · ×3 uses
+**`FeedbackEntry`** · `src/answers.ts:95-104` · interface · ×2 files · ×4 uses
 
 ```ts
 export interface FeedbackEntry

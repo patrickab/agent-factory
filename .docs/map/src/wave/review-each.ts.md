@@ -1,11 +1,12 @@
 # `src/wave/review-each.ts`
 
-Per-task review queue of a wave plus the wave's fit pass; one reviewer session per wave, verdicts handed to tasks.
+A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over.
 
-`nextReview` reviews the first started task resting `reviewing` whose round has no verdict and records a `task_review` event; `handOverVerdicts` delivers recorded verdicts as `/factory reviewed`. `reviewFit` is the one fit pass over the whole wave diff. Both resume the same reviewer session (id = wave id) in a pi-slot at the reviewed commit with the wave's `.deps` links. A change whose patch id an earlier round approved is approved again without a reviewer.
+`nextReview` reviews the first started task resting `reviewing` whose round has no verdict and records a `task_review` event; `handOverVerdicts` delivers recorded verdicts as `/factory reviewed`. `reviewFit` is the one fit pass over the whole wave diff. On Pi both resume the wave's reviewer session (id = wave id); with a t3 engine each review is a fresh thread whose prompt carries earlier verdicts as text. Each runs in a pi-slot at the reviewed commit with the wave's `.deps` links. A change whose patch id an earlier round approved is approved again without a reviewer.
 
 Consumes:
-- task/reviewer runReviewer, gatesSection
+- task/reviewer runReviewer, gatesSection, verdictEnding
+- base/engine connectEngine: thread or Pi form of the prompt
 - agents/role-child withRoleSlot/composedPrompt, context-launcher compose, context-map taskMap
 - wave-store waveReviewsDir, appendWaveEvents, waveSlotDependencies
 - git helpers (changeId, taskBase, treeDiff); task session entries (factory-state entries with their timestamps) and task records
@@ -22,12 +23,14 @@ Invariants:
 - A review cut short by the runner stop records nothing
 - At most DELIVERIES (3) hand-overs per task round per process before the wave blocks; `busy` uses no try
 - An approved task stacked on unmerged tasks is held, not delivered
-- Reviewer session model/prompt/tools identical at every resume (cache prefix)
+- Pi reviewer session model/prompt/tools identical at every resume (cache prefix)
+- A thread reviewer's context holds no earlier diff: earlier verdicts and findings reach it only as text (earlierVerdictLines)
 - A due review records one `review_wait` span (agent `<role ?? coder>:<task id>`) from the timestamp of the task's last factory-state entry to the review job's start, before the reviewer's slot wait, so it never overlaps the reviewer's `slot_wait`
 
 Facts:
 - Marked DECISION GATE: reviewer tier is the repo's `reviewer` role tier at each resume, no thinking level
-- Contracts unchanged since the last review are replaced by a pointer line (hash compare)
+- On Pi, contracts unchanged since the last review are replaced by a pointer line (hash compare); a thread always gets them in full
+- Task review on a thread: the task's earlier rounds' verdicts and findings; fit pass: each started task's last verdict plus the wave's earlier fit rounds
 
 ## Directory
 
@@ -42,6 +45,7 @@ Facts:
 - [`src/agents/role-child.ts`](../agents/role-child.ts.md)
 - [`src/answers.ts`](../answers.ts.md)
 - [`src/base/config.ts`](../base/config.ts.md)
+- [`src/base/engine.ts`](../base/engine.ts.md)
 - [`src/base/git.ts`](../base/git.ts.md)
 - [`src/base/run-facts.ts`](../base/run-facts.ts.md)
 - [`src/base/run.ts`](../base/run.ts.md)
@@ -70,17 +74,17 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`ReviewEachDeps`](#interface-ReviewEachDeps) | interface | ×1 | ×1 |  | `src/wave/review-each.ts:47-55` |
-| [`fitFix`](#interface-fitFix) | function | ×1 | ×1 | The `fix:` task of a fit pass's blocker and major findings. | `src/wave/review-each.ts:206-211` |
-| [`handOverVerdicts`](#interface-handOverVerdicts) | function | ×1 | ×1 | Hands each task resting `reviewing` its recorded verdict when it may receive it: a rejection at once, an approval once… | `src/wave/review-each.ts:274-284` |
-| [`nextReview`](#interface-nextReview) | function | ×1 | ×1 | The review of the first task resting `reviewing` whose round has no recorded verdict, null when none waits. The review… | `src/wave/review-each.ts:256-267` |
-| [`reviewFit`](#interface-reviewFit) | function | ×1 | ×1 | The end of a wave's review: one pass of the wave's reviewer session on how its tasks fit together, the wave's whole… | `src/wave/review-each.ts:182-203` |
-| [`WaveReviewerRun`](#interface-WaveReviewerRun) | type | ×0 | ×0 | A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. | `src/wave/review-each.ts:87` |
-| [`reviewedCommand`](#interface-reviewedCommand) | function | ×0 | ×0 | The `/factory reviewed` command of a recorded review. | `src/wave/review-each.ts:214-226` |
+| [`ReviewEachDeps`](#interface-ReviewEachDeps) | interface | ×1 | ×1 |  | `src/wave/review-each.ts:52-60` |
+| [`fitFix`](#interface-fitFix) | function | ×1 | ×1 | The `fix:` task of a fit pass's blocker and major findings. | `src/wave/review-each.ts:245-250` |
+| [`handOverVerdicts`](#interface-handOverVerdicts) | function | ×1 | ×1 | Hands each task resting `reviewing` its recorded verdict when it may receive it: a rejection at once, an approval once… | `src/wave/review-each.ts:313-323` |
+| [`nextReview`](#interface-nextReview) | function | ×1 | ×1 | The review of the first task resting `reviewing` whose round has no recorded verdict, null when none waits. The review… | `src/wave/review-each.ts:295-306` |
+| [`reviewFit`](#interface-reviewFit) | function | ×1 | ×1 | The end of a wave's review: one pass of the wave's reviewer session on how its tasks fit together, the wave's whole… | `src/wave/review-each.ts:216-242` |
+| [`WaveReviewerRun`](#interface-WaveReviewerRun) | type | ×0 | ×0 | A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. | `src/wave/review-each.ts:117` |
+| [`reviewedCommand`](#interface-reviewedCommand) | function | ×0 | ×0 | The `/factory reviewed` command of a recorded review. | `src/wave/review-each.ts:253-265` |
 
 <a id="interface-ReviewEachDeps"></a>
 
-**`ReviewEachDeps`** · `src/wave/review-each.ts:47-55` · interface · ×1 files · ×1 uses
+**`ReviewEachDeps`** · `src/wave/review-each.ts:52-60` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface ReviewEachDeps
@@ -88,7 +92,7 @@ export interface ReviewEachDeps
 
 <a id="interface-fitFix"></a>
 
-**`fitFix`** · `src/wave/review-each.ts:206-211` · function · ×1 files · ×1 uses
+**`fitFix`** · `src/wave/review-each.ts:245-250` · function · ×1 files · ×1 uses
 
 ```ts
 export function fitFix(round: number, findings: readonly Finding[]): { title: string; request: string }
@@ -98,7 +102,7 @@ The `fix:` task of a fit pass's blocker and major findings.
 
 <a id="interface-handOverVerdicts"></a>
 
-**`handOverVerdicts`** · `src/wave/review-each.ts:274-284` · function · ×1 files · ×1 uses
+**`handOverVerdicts`** · `src/wave/review-each.ts:313-323` · function · ×1 files · ×1 uses
 
 ```ts
 export async function handOverVerdicts(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<boolean | string>
@@ -110,7 +114,7 @@ else the detail that blocks the wave: a verdict whose hand-overs ran out of trie
 
 <a id="interface-nextReview"></a>
 
-**`nextReview`** · `src/wave/review-each.ts:256-267` · function · ×1 files · ×1 uses
+**`nextReview`** · `src/wave/review-each.ts:295-306` · function · ×1 files · ×1 uses
 
 ```ts
 export async function nextReview(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<(() => Promise<boolean>) | null>
@@ -121,7 +125,7 @@ review records its verdict and answers true, false when cut short.
 
 <a id="interface-reviewFit"></a>
 
-**`reviewFit`** · `src/wave/review-each.ts:182-203` · function · ×1 files · ×1 uses
+**`reviewFit`** · `src/wave/review-each.ts:216-242` · function · ×1 files · ×1 uses
 
 ```ts
 export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null>
@@ -132,7 +136,7 @@ whole change (`diff`, against the target) behind `read_diff`. Null when cut shor
 
 <a id="interface-WaveReviewerRun"></a>
 
-**`WaveReviewerRun`** · `src/wave/review-each.ts:87` · type · ×0 files · ×0 uses
+**`WaveReviewerRun`** · `src/wave/review-each.ts:117` · type · ×0 files · ×0 uses
 
 ```ts
 export type WaveReviewerRun
@@ -142,7 +146,7 @@ A run of the wave's reviewer session with its verdict: only a blocker or major f
 
 <a id="interface-reviewedCommand"></a>
 
-**`reviewedCommand`** · `src/wave/review-each.ts:214-226` · function · ×0 files · ×0 uses
+**`reviewedCommand`** · `src/wave/review-each.ts:253-265` · function · ×0 files · ×0 uses
 
 ```ts
 export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string | null): string

@@ -15,6 +15,12 @@
 ├── defaults.yaml                    Default model tiers, per-role tiers and empty agents config; repository settings resolve over it.
 ├── factory.yaml                     This repo's own factory config: install hooks and gates (types, README size cap, repo-map-selected tests).
 ├── package.json                     Package manifest: exports core/answers/answer-samples, `factory` bin, scripts, Pi extension entry, pinned deps.
+├── roles/                           ?
+│   ├── architect.role.md            ?
+│   ├── orchestrator.role.md         ?
+│   ├── read-only-shell.md           ?
+│   ├── reviewer.role.md             ?
+│   └── scout.role.md                ?
 ├── scripts/                         ?
 │   ├── answer-samples.ts            Regenerates src/answer-samples.ts and src/answer-shapes.json from the view fixtures.
 │   ├── backfill-wave-tables.ts      One-time backfill of `Kept.table` (contract agent-table): `bun scripts/backfill-wave-tables.ts`, run once by the…
@@ -41,6 +47,7 @@
 │   │   ├── actions-waves.ts         waves.* actions: start, add, get, table, list, retry, cancel, remove, message, update.
 │   │   ├── factory-tool.ts          The `factory` Pi tool built from ACTIONS: role-scoped description, merged schema, call and view.
 │   │   └── namespaces.ts            The namespace list, the ACTIONS table, ActionName types and callAction (params checked once by schema).
+│   ├── agent-call.ts                `bun agent-call.ts <tool> --session <engine session id>`: runs one tool of the agent tool table (`pi/agent-tools.ts`)…
 │   ├── agents/                      ?
 │   │   ├── agent-contexts.ts        Append-only context records per agent session: launch parts and first-answer cache share.
 │   │   ├── agent-roles.ts           The one role table ROLES (contexts, tools, extension, plan value) from which every role list derives.
@@ -49,11 +56,13 @@
 │   │   ├── context-map.ts           Builds the map parts of agents' launch contexts from repo-map, and the per-role view of them that map.agentView answers.
 │   │   ├── map-use.ts               Per-plan log of map deliveries, reads and writes (map-use.jsonl) and the plan's cached map report.
 │   │   ├── metrics.ts               The one home of cost, time and count derivations over agent runs and task facts (contract `metrics`).
-│   │   ├── prompts.ts               The factory's own prompt fragments per role and the scout report spec (sections, budgets).
-│   │   ├── role-child.ts            Runs every read-only role child (reviewer, orchestrator, architect, scout) in a leased pi-slot, restoring any edit.
+│   │   ├── prompts.ts               The factory's prompt fragments per role (read-only roles' texts read from their role files) and the scout report spec.
+│   │   ├── role-child.ts            Runs every read-only role child in a leased pi-slot, as a t3 thread or on Pi, restoring any edit.
 │   │   ├── scout-runner.ts          Detached runner of one scout: queue slot, role child in a pi-slot at the snapshot, report.md with MEMORY section.
 │   │   ├── scouts.ts                Scout domain: declaration/state log, detached job, view, cancel, join-by-concern, send with folder snapshot.
 │   │   ├── session-figures.ts       An agent's figures from the entries of its Pi session files (contract `agent-table`), without I/O.
+│   │   ├── tool-server-runner.ts    The machine-wide tool server: `bun tool-server-runner.ts`, started on demand by its client (`tool-server.ts`) with…
+│   │   ├── tool-server.ts           The client of the machine-wide tool server (`tool-server-runner.ts`): the MCP server under the name `factory` that…
 │   │   └── wave-flow.ts             How a wave's time flowed between its tasks and agents (contract agent-table `WaveFlow`), pure over spans in ms since…
 │   ├── answer-samples.ts            Generated sample answers of waves.list, brainstorm.get, plans.get and insights, typed against answers.ts.
 │   ├── answer-shapes.json           Generated key-path -> type map of each published answer, with its version; detects breaking changes.
@@ -64,6 +73,7 @@
 │   │   ├── decision-ask.ts          Structured asks to the supervisor (contract decision-ask): the optional params both ask tools add beside `question`…
 │   │   ├── dependency-checkouts.ts  Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the…
 │   │   ├── draft.ts                 Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present.
+│   │   ├── engine.ts                The t3 engine of this process, through `harness-bridge/t3` only: no t3 type reaches the factory.
 │   │   ├── factory.template.yaml    The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates.
 │   │   ├── git.ts                   Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state.
 │   │   ├── job.ts                   Detached job lifecycle (pid lock, start, read state, stop, run) for proofs, land hooks, scouts, architect.
@@ -85,19 +95,20 @@
 │   │   ├── notified.ts              The exactly-once record of notice sendings (notified.jsonl) with compare-and-append claiming.
 │   │   └── notify.ts                Pure rules for which notices a session is owed: wave, task, reviewer, peer, silence, folded notices and their keys.
 │   ├── pi/                          ?
-│   │   ├── agent-values.ts          Agent values a factory pi's tools and hooks read, taken only from the slot host's assignment file.
+│   │   ├── agent-tools.ts           The agent tool table: every factory tool a t3 thread may get, Pi-free, by name. The tool server…
+│   │   ├── agent-values.ts          Agent values a factory agent's tools and hooks read, from the slot host's assignment file or a thread record.
 │   │   ├── brainstorm-session.ts    Brainstorm tool and per-turn change diff, scoped to the session's own records, for a marked brainstorm session.
 │   │   ├── cards-tui.ts             Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch.
 │   │   ├── defaults-command.ts      `/factory-defaults`: shows a repository's tier models and role tiers and stores a pick via settings.set.
 │   │   ├── factory-agent.ts         The extension every factory pi loads first: role tool visibility, every role's extension, run-fact recording.
 │   │   ├── feedback-tool.ts         The `feedback` tool: an agent reports what cost runtime or context; stored in the plan's brainstorm.
-│   │   ├── git-tool.ts              A read-only `git` tool for scouts, and `gitRefusal`, the shared read-only git command check.
+│   │   ├── git-tool.ts              The read-only `git` tool of the agent tool table, and `gitRefusal`, the shared read-only git command check.
 │   │   ├── index.ts                 The factory's Pi extension entry: picks task or supervisor session kind and routes each Pi event to it.
 │   │   ├── map-tools.ts             `map_read` and `map_write` tools over the repo-map package, with context from the caller, never the model.
 │   │   ├── notifier.ts              Delivers factory notices into a Pi session: watches files, calls `notices.pending`, sends, feeds the widget.
-│   │   ├── read-only-bash.ts        Read-only guard for `bash` in non-writing roles: refuses commands that write, before they run.
-│   │   ├── reviewer-tool.ts         Tools of the role children (reviewer, orchestrator, architect), picked per call from the agent's values.
-│   │   ├── scout-map-write.ts       The scout's factory tools: map_read/map_write, read-only git, and the read-only bash guard.
+│   │   ├── read-only-bash.ts        Read-only guard for `bash` in non-writing roles, and the read-only `bash` tool t3 threads get instead of a built-in.
+│   │   ├── reviewer-tool.ts         Pi tools of the role children (reviewer, orchestrator, architect) and the Pi-free effects of their turn-ending tools.
+│   │   ├── scout-map-write.ts       The scout's factory tools in Pi: map_read, map_write and git from the agent tool table, plus the read-only bash guard.
 │   │   ├── scout-tool.ts            The `scout` tool and scout tracker: starts scouts via the CLI child, waits, and holds a coder's turn for reports.
 │   │   ├── supervisor-session.ts    The supervisor (task-less) session part of the extension: notifier, waves widget, brainstorm tools, commands.
 │   │   ├── task-detail-tui.ts       Scrollable framed TUI window for a task, orchestrator, reviewer or architect detail.
@@ -105,7 +116,7 @@
 │   │   └── tool.ts                  The `factory` tool in Pi and `factoryCall`: every action runs in a CLI child of the checkout on disk.
 │   ├── plan/                        ?
 │   │   ├── architect-runner.ts      Detached runner entry for the architect job: one turn, then the plan's approval again.
-│   │   ├── architect.ts             The plan architect: a read-only Pi child that writes contracts between specifications; job, log and turn runner.
+│   │   ├── architect.ts             The plan architect: a read-only child that writes contracts between specifications; job, log and turn runner.
 │   │   ├── brainstorm-graph.ts      Pure relation graph of brainstorm records, waves, tasks and agents with status, cost, tokens and timeline.
 │   │   ├── brainstorm.ts            A repository's brainstorm: seven memory-store Logs, role schemas, record ownership by session, marks, `from` checks.
 │   │   ├── feedback.ts              Stores and reads agents' feedback as brainstorm `feedback` records tied to a plan store's plan record.
@@ -148,7 +159,7 @@
 │   │   ├── ops.ts                   Operations of a task in its Pi session (start, retry, cancel, init, reviewed, resume, merge) over an explicit OpsDeps.
 │   │   ├── output-limits.ts         Counts a coder's output tokens per round/report span over its session entries and decides when to tell or stop it.
 │   │   ├── pipeline.ts              Control flow of one task round over injected steps: gates, protected paths, tests, map gaps, then reviewing or merging.
-│   │   ├── reviewer.ts              The reviewer child: shows the diff via read_diff, reads a verdict from submit_verdict, returns a ReviewerRun.
+│   │   ├── reviewer.ts              The reviewer child: shows the diff via read_diff, reads its verdict (Pi tool call or thread handoff) into a ReviewerRun.
 │   │   ├── runner.ts                Detached per-message process that runs a task's agent in a pi-slot until the task rests, feeding it inbox lines.
 │   │   ├── session-inbox.ts         Reads of a task's Pi session file (factory entries) and its inbox of follow-up messages.
 │   │   ├── state.ts                 Pure task state: session entry shapes, the reducer that rebuilds a task Snapshot, round budget and coder feedback texts.
@@ -173,9 +184,9 @@
 │       ├── contracts.ts             Wave contracts: memory-store facts tasks work by, their stamps, change diffs, apply and change reporting to waves.
 │       ├── gates-prove.ts           Gate proof: merge_gates run on a branch tip in a detached job so a target is known green before a wave declares on it.
 │       ├── orchestrator-session.ts  Reads a wave's orchestrator session for looks: turns, calls, usage, running turn subject, answered coder questions.
-│       ├── orchestrator.ts          A wave's orchestrator: one resumed Pi session per wave; turns for orchestrating, coder questions, rulings and relays.
+│       ├── orchestrator.ts          A wave's orchestrator: one resumed session per wave (Pi or t3 thread) for orchestrating, questions, rulings, relays.
 │       ├── release-promotion.ts     The factory's release against its repository's master (`release.status`) and a promotion started by an action…
-│       ├── review-each.ts           Per-task review queue of a wave plus the wave's fit pass; one reviewer session per wave, verdicts handed to tasks.
+│       ├── review-each.ts           A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over.
 │       ├── role-figures.ts          The role figures of a wave's table (contract agent-table) that come from the wave's records and git, one function per…
 │       ├── scout-caller.ts          Resolves who started a scout (wave, plan, task or session) from the pi-slot folder it runs in.
 │       ├── wave-build.ts            Wave runner stages orchestrating and building: orchestrator turns, task starts, relays, questions, rulings.
@@ -215,6 +226,7 @@
 - [`defaults.yaml`](map/defaults.yaml.md)
 - [`factory.yaml`](map/factory.yaml.md)
 - [`package.json`](map/package.json.md)
+- [`roles/`](map/roles.md)
 - [`scripts/`](map/scripts.md)
 - [`src/`](map/src.md)
 - [`tsconfig.json`](map/tsconfig.json.md)

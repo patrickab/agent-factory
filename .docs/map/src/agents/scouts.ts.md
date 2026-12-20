@@ -51,9 +51,9 @@ Facts:
 - [`src/agents/prompts.ts`](prompts.ts.md)
 - [`src/agents/scout-runner.ts`](scout-runner.ts.md)
 - [`src/notify/notice-look.ts`](../notify/notice-look.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/agent-values.ts`](../pi/agent-values.ts.md)
 - [`src/pi/map-tools.ts`](../pi/map-tools.ts.md)
-- [`src/pi/scout-map-write.ts`](../pi/scout-map-write.ts.md)
 - [`src/pi/scout-tool.ts`](../pi/scout-tool.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
@@ -74,7 +74,7 @@ Facts:
 | [`SCOUT_COMMIT_ENV`](#interface-SCOUT_COMMIT_ENV) | constant | ×3 | ×3 |  | `src/agents/scouts.ts:49` |
 | [`SCOUT_DIR_ENV`](#interface-SCOUT_DIR_ENV) | constant | ×3 | ×3 | The scout child's environment: its directory, its map's store and the commit it stamps facts with. | `src/agents/scouts.ts:47` |
 | [`SCOUT_ID_ENV`](#interface-SCOUT_ID_ENV) | constant | ×3 | ×4 | Set on a scout's runner and child: a scout starts no scout. | `src/agents/scouts.ts:45` |
-| [`SCOUT_MAP_STORE_ENV`](#interface-SCOUT_MAP_STORE_ENV) | constant | ×3 | ×3 |  | `src/agents/scouts.ts:48` |
+| [`SCOUT_MAP_STORE_ENV`](#interface-SCOUT_MAP_STORE_ENV) | constant | ×3 | ×4 |  | `src/agents/scouts.ts:48` |
 | [`cancelScouts`](#interface-cancelScouts) | function | ×3 | ×4 | Cancels every scout of `caller` that has not ended (a cancelled task or wave). | `src/agents/scouts.ts:318-320` |
 | [`scoutView`](#interface-scoutView) | function | ×3 | ×4 | The scout's view; `usage.cost` in dollars, unrounded. | `src/agents/scouts.ts:276-297` |
 | [`readScout`](#interface-readScout) | function | ×2 | ×4 |  | `src/agents/scouts.ts:231-235` |
@@ -149,7 +149,7 @@ Set on a scout's runner and child: a scout starts no scout.
 
 <a id="interface-SCOUT_MAP_STORE_ENV"></a>
 
-**`SCOUT_MAP_STORE_ENV`** · `src/agents/scouts.ts:48` · constant · ×3 files · ×3 uses
+**`SCOUT_MAP_STORE_ENV`** · `src/agents/scouts.ts:48` · constant · ×3 files · ×4 uses
 
 ```ts
 export const SCOUT_MAP_STORE_ENV

@@ -34,14 +34,14 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`lastSlotDir`](#interface-lastSlotDir) | constant | ×2 | ×2 | The slot folder the session ran in last, null before its first run. | `src/base/session-move.ts:17` |
+| [`lastSlotDir`](#interface-lastSlotDir) | constant | ×2 | ×3 | The slot folder the session ran in last, null before its first run. | `src/base/session-move.ts:17` |
 | [`moveSession`](#interface-moveSession) | function | ×2 | ×2 | Points the session's folder at `slotDir`. Its file (null before its first run) is rewritten, atomically, only where it… | `src/base/session-move.ts:29-40` |
-| [`sessionFolder`](#interface-sessionFolder) | constant | ×2 | ×2 | The folder the session works in: its header's cwd. | `src/base/session-move.ts:14` |
+| [`sessionFolder`](#interface-sessionFolder) | constant | ×2 | ×3 | The folder the session works in: its header's cwd. | `src/base/session-move.ts:14` |
 | [`rewriteSessionPaths`](#interface-rewriteSessionPaths) | function | ×0 | ×0 | Replaces `fromDir` by `toDir` wherever `fromDir` stands as a whole path prefix. | `src/base/session-move.ts:20-23` |
 
 <a id="interface-lastSlotDir"></a>
 
-**`lastSlotDir`** · `src/base/session-move.ts:17` · constant · ×2 files · ×2 uses
+**`lastSlotDir`** · `src/base/session-move.ts:17` · constant · ×2 files · ×3 uses
 
 ```ts
 export const lastSlotDir
@@ -62,7 +62,7 @@ names a slot no longer behind the folder: a header from before session folders, 
 
 <a id="interface-sessionFolder"></a>
 
-**`sessionFolder`** · `src/base/session-move.ts:14` · constant · ×2 files · ×2 uses
+**`sessionFolder`** · `src/base/session-move.ts:14` · constant · ×2 files · ×3 uses
 
 ```ts
 export const sessionFolder

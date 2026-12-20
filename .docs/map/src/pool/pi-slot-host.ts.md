@@ -67,10 +67,10 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`PiEvent`](#interface-PiEvent) | type | ×7 | ×20 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
-| [`Assignment`](#interface-Assignment) | interface | ×3 | ×5 |  | `src/pool/pi-slot-host.ts:26-35` |
+| [`PiEvent`](#interface-PiEvent) | type | ×7 | ×26 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
+| [`Assignment`](#interface-Assignment) | interface | ×3 | ×6 |  | `src/pool/pi-slot-host.ts:26-35` |
 | [`AgentRun`](#interface-AgentRun) | interface | ×2 | ×3 |  | `src/pool/pi-slot-host.ts:50-58` |
-| [`RunEnd`](#interface-RunEnd) | interface | ×2 | ×4 |  | `src/pool/pi-slot-host.ts:40-43` |
+| [`RunEnd`](#interface-RunEnd) | interface | ×2 | ×6 |  | `src/pool/pi-slot-host.ts:40-43` |
 | [`SlotWait`](#interface-SlotWait) | interface | ×2 | ×2 | When a launch asked for its pi-slot and when it got it, ISO. | `src/pool/pi-slot-host.ts:296-299` |
 | [`recordLaunch`](#interface-recordLaunch) | function | ×2 | ×2 | Records the `launch` fact of `assignment` (awaited: call it before `startAgent`) and the slot wait before it; the… | `src/pool/pi-slot-host.ts:341-375` |
 | [`startAgent`](#interface-startAgent) | function | ×2 | ×2 | Runs `assignment` in the slot's warm pi, starting or replacing its host first when needed. | `src/pool/pi-slot-host.ts:134-150` |
@@ -87,7 +87,7 @@ Facts:
 
 <a id="interface-PiEvent"></a>
 
-**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×7 files · ×20 uses
+**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×7 files · ×26 uses
 
 ```ts
 export type PiEvent
@@ -97,7 +97,7 @@ One object of pi's rpc stdout, unchanged.
 
 <a id="interface-Assignment"></a>
 
-**`Assignment`** · `src/pool/pi-slot-host.ts:26-35` · interface · ×3 files · ×5 uses
+**`Assignment`** · `src/pool/pi-slot-host.ts:26-35` · interface · ×3 files · ×6 uses
 
 ```ts
 export interface Assignment
@@ -113,7 +113,7 @@ export interface AgentRun
 
 <a id="interface-RunEnd"></a>
 
-**`RunEnd`** · `src/pool/pi-slot-host.ts:40-43` · interface · ×2 files · ×4 uses
+**`RunEnd`** · `src/pool/pi-slot-host.ts:40-43` · interface · ×2 files · ×6 uses
 
 ```ts
 export interface RunEnd

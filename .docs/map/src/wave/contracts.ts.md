@@ -47,6 +47,7 @@ Facts:
 
 - [`src/actions/actions-contracts.ts`](../actions/actions-contracts.ts.md)
 - [`src/notify/notify.ts`](../notify/notify.ts.md)
+- [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/plan/architect.ts`](../plan/architect.ts.md)
@@ -69,8 +70,9 @@ Facts:
 | [`contractsByStability`](#interface-contractsByStability) | function | ×3 | ×4 | The plan's contracts by name, then the wave contracts by name: a wave's own contract changes during the wave, and name… | `src/wave/contracts.ts:134-140` |
 | [`readContract`](#interface-readContract) | function | ×3 | ×4 | The facts of the contract `name` (path -> text); an empty map when it does not exist, an error when it cannot be read. | `src/wave/contracts.ts:98-119` |
 | [`waveContractName`](#interface-waveContractName) | function | ×3 | ×3 | The contract of the wave's own decisions and file ownership: `wave-` + its tag in the contract alphabet. | `src/wave/contracts.ts:491-493` |
+| [`writeWaveContract`](#interface-writeWaveContract) | function | ×2 | ×2 | The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it… | `src/wave/contracts.ts:496-501` |
 | [`ContractFacts`](#interface-ContractFacts) | type | ×1 | ×1 | A contract's facts: path in the store -> text. | `src/wave/contracts.ts:38` |
-| [`WaveDecision`](#interface-WaveDecision) | type | ×1 | ×2 | One decision of a wave's contract fact `decisions`, with the reason a later reader needs not to undo it. | `src/wave/contracts.ts:41` |
+| [`WaveDecision`](#interface-WaveDecision) | type | ×1 | ×3 | One decision of a wave's contract fact `decisions`, with the reason a later reader needs not to undo it. | `src/wave/contracts.ts:41` |
 | [`applyContract`](#interface-applyContract) | function | ×1 | ×1 | `contracts.apply`: one memory-store op on one fact of the contract `name` of the store `plan`, under the contracts… | `src/wave/contracts.ts:451-468` |
 | [`changesNote`](#interface-changesNote) | function | ×1 | ×1 | The changed parts, each with its old and new text, under `firstLine`. | `src/wave/contracts.ts:194-201` |
 | [`contractChanges`](#interface-contractChanges) | function | ×1 | ×1 | The parts that differ between `before` and `after`: whole facts added or gone, else runs of a line diff. | `src/wave/contracts.ts:210-219` |
@@ -85,7 +87,6 @@ Facts:
 | [`waveContracts`](#interface-waveContracts) | function | ×1 | ×1 | The contracts of a wave declared with `contracts` (undefined: none, nothing is read). `core` comes first when the store… | `src/wave/contracts.ts:393-406` |
 | [`withContractsLock`](#interface-withContractsLock) | function | ×1 | ×1 | Runs `act` holding the contracts lock (waits for another holder up to `LOCK_WAIT_MS`). | `src/wave/contracts.ts:276-278` |
 | [`writePlanContract`](#interface-writePlanContract) | function | ×1 | ×1 | The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it. | `src/wave/contracts.ts:504-506` |
-| [`writeWaveContract`](#interface-writeWaveContract) | function | ×1 | ×2 | The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it… | `src/wave/contracts.ts:496-501` |
 | [`AppliedContract`](#interface-AppliedContract) | type | ×0 | ×0 | What `contracts.apply` answers: the changed parts, the fact an op added or edited, and who was told. | `src/wave/contracts.ts:377-387` |
 | [`WAVE_CONTRACT_PREFIX`](#interface-WAVE_CONTRACT_PREFIX) | constant | ×0 | ×0 |  | `src/wave/contracts.ts:33` |
 | [`contractsPrefix`](#interface-contractsPrefix) | function | ×0 | ×0 | The contracts part of a coder's first message: the referenced facts in full, the wave's other contracts with their read… | `src/wave/contracts.ts:143-158` |
@@ -141,6 +142,16 @@ export function waveContractName(tag: string): string
 
 The contract of the wave's own decisions and file ownership: `wave-` + its tag in the contract alphabet.
 
+<a id="interface-writeWaveContract"></a>
+
+**`writeWaveContract`** · `src/wave/contracts.ts:496-501` · function · ×2 files · ×2 uses
+
+```ts
+export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<AppliedContract>
+```
+
+The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on.
+
 <a id="interface-ContractFacts"></a>
 
 **`ContractFacts`** · `src/wave/contracts.ts:38` · type · ×1 files · ×1 uses
@@ -153,7 +164,7 @@ A contract's facts: path in the store -> text.
 
 <a id="interface-WaveDecision"></a>
 
-**`WaveDecision`** · `src/wave/contracts.ts:41` · type · ×1 files · ×2 uses
+**`WaveDecision`** · `src/wave/contracts.ts:41` · type · ×1 files · ×3 uses
 
 ```ts
 export type WaveDecision
@@ -300,16 +311,6 @@ export async function writePlanContract(plan: string, name: string, op: unknown)
 ```
 
 The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it.
-
-<a id="interface-writeWaveContract"></a>
-
-**`writeWaveContract`** · `src/wave/contracts.ts:496-501` · function · ×1 files · ×2 uses
-
-```ts
-export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<AppliedContract>
-```
-
-The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on.
 
 <a id="interface-AppliedContract"></a>
 
