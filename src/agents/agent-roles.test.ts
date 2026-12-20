@@ -14,7 +14,7 @@ const TODAYS_TOOLS: Record<string, string[]> = {
   architect: ["read", "grep", "find", "ls", "bash", "map_read", "contract_write", "architect_done"],
 };
 const EDITING_ROLES = ["coder", "documenter"];
-const EDITING_FACTORY_TOOLS = ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"];
+const EDITING_FACTORY_TOOLS = ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note", "scout"];
 const OTHER_ROLES_FACTORY_TOOLS = ["submit_verdict", "orchestration_done", "git", "read_diff", "contract_write"];
 const PI_TOOLS = ["read", "grep", "find", "ls", "bash", "edit", "write", "hashline_edit", "codemode", "tool_search", "lens_diagnostics", "agent_browser", ...READING_TOOLS];
 const NEVER_FOR_READERS = ["edit", "write", "hashline_edit", "codemode", "tool_search", "lens_diagnostics", ...HIDDEN_TOOLS, "agent_browser"];

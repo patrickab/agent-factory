@@ -3,17 +3,18 @@
  * usage, the running turn's subject and the coders' questions its turns answered.
  * - The running turn is the latest `orchestrator_launch`'s while `ORCHESTRATOR_TURN_LOCK` is held, also before its
  *   prompt reaches the session file
+ * - Its entries come from `agentSessionEntries`: a Pi session's file or a thread's transcript alike
  * - Read by the wave's look (`wave-views.ts`), the orchestrator views of `waves.list` and the plan report
  */
 import type { AgentLaunch, OrchestratorView, Usage, WaveDeclaration } from "../answers.ts";
 import { join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome } from "./orchestrator.ts";
-import { sessionEntries } from "../task/session-inbox.ts";
+import { agentSessionEntries } from "../agents/thread-transcript.ts";
 import { sessionSummary, type SessionSummary } from "../task/task-views.ts";
 import { messageText } from "../task/state.ts";
 import { addUsage, isRecord } from "../base/util.ts";
 import { lockHeld } from "../base/lock.ts";
-import { latestSessionFile, type AgentRecord } from "../agents/agent-runs.ts";
+import { agentSessions, type AgentRecord } from "../agents/agent-runs.ts";
 import { callUsage } from "../agents/metrics.ts";
 import { orchestratorTurnAt, type OrchestratorTurn, type WaveEvent } from "./wave-record.ts";
 
@@ -55,10 +56,11 @@ export type WaveOrchestrator = { turns: SessionTurn[]; summary: SessionSummary; 
 
 /** The orchestrator of `wave`, null before its first turn; `events`: the wave's log, `waveRecords`: its agent records. */
 export async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEvent[], waveRecords: readonly AgentRecord[]): Promise<WaveOrchestrator | null> {
-  const sessionPath = await latestSessionFile(waveRecords, `orchestrator:${wave.id}`);
-  if (sessionPath === null) return null;
+  const session = agentSessions(waveRecords, `orchestrator:${wave.id}`).at(-1);
+  const entries = session === undefined ? [] : await agentSessionEntries(session);
+  if (session === undefined || entries.length === 0) return null;
   const { dir } = orchestratorHome(wave.id);
-  const turns = orchestratorTurns(await sessionEntries(sessionPath));
+  const turns = orchestratorTurns(entries);
   const launch = events.findLast((event) => event.kind === "orchestrator_launch");
   const isTurnRunning = await lockHeld(join(dir, ORCHESTRATOR_TURN_LOCK));
   // The running turn is the latest launch's, also before its prompt reaches the session file.
@@ -67,7 +69,7 @@ export async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEv
     const asked = orchestratorTurnAt(events, turn.began);
     return asked !== null && typeof asked === "object" ? [{ task: asked.task, question: asked.question, answer: turn.answer }] : [];
   });
-  return { turns, summary: await sessionSummary(sessionPath), subject, questions, agent: launch?.agent ?? null };
+  return { turns, summary: await sessionSummary(session), subject, questions, agent: launch?.agent ?? null };
 }
 
 export function turnsTime(turns: SessionTurn[]): number {

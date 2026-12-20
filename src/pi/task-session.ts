@@ -4,23 +4,22 @@
  * - After every coder turn (`agent_before_settle`): gates, protected paths, review. The merge starts in `agent_settled`,
  *   the first place that knows whether the run was aborted; it is not awaited there: Pi defers every prompt,
  *   `/factory cancel` included, until those handlers return
+ * - The verbs, the round's end and the rest after a run are `task/ops.ts`'s, shared with thread coders
+ *   (`task/thread-task.ts`); `sessionWave` and `retitleSessionTask` serve both (the task runner imports them)
  * - `factory.yaml` and the role prompts come from the task's base commit, never from the tree the coder edits
  * - The coder's scouts (`scout-tool.ts`) are owed to it: its turn end waits for their reports
  * - Output limits (`task/output-limits.ts`), read from the branch: a turn end tells the agent to report or stop; after
  *   the stop every tool call is refused and terminates the run, and the round ends `blocked` without its pipeline
  * - The task's worktree: a system prompt section names it and the main checkout, and a file-writing tool (`write`,
- *   `edit`, `hashline_edit`) is refused a path that resolves outside it. Reads go anywhere; `bash` is not guarded, the
- *   round's check of the main checkout (`task/pipeline.ts`) is what catches a change made there
+ *   `edit`, `hashline_edit`) is refused a path that resolves outside it (`task/worktree-sync.ts`, shared with thread
+ *   coders). Reads go anywhere; `bash` is not guarded, the round's check of the main checkout (`task/pipeline.ts`) is
+ *   what catches a change made there
  * - The section names the session folder `ctx.cwd` unresolved, never its pi-slot: a slot path in the system prompt
  *   would make a resume in another slot rewrite the session file (`base/session-move.ts`)
  * - Target sync (contract target-sync): at a running coder's `turn_end` and `before_agent_start`, never while a tool
- *   runs, its mainBranch's tip is merged into the worktree (`task/worktree-sync.ts`); a task outside a wave merges a
- *   repository target's tip only once `targetGate` is green. The coder is told only of a conflict, or, outside a
- *   wave, of an affected sync: a wave's orchestrator hears of the rest from the wave's own sync record
+ *   runs, its mainBranch's tip is merged into the worktree (`task/worktree-sync.ts` `boundarySync`)
  */
-import { existsSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname } from "node:path";
 import type {
   AgentBeforeSettleEvent,
   AgentBeforeSettleEventResult,
@@ -39,40 +38,37 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import type { State } from "../answers.ts";
-import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
 import { withContractsLock } from "../wave/contracts.ts";
-import { git, isAncestor, primaryCheckout, snapshotCommit, snapshotTree } from "../base/git.ts";
-import { affectedFiles, changedFiles, syncMessage, targetGate, touchedFiles } from "../plan/sync-facts.ts";
-import { syncWorktree } from "../task/worktree-sync.ts";
+import { snapshotCommit } from "../base/git.ts";
+import * as syncFacts from "../plan/sync-facts.ts";
+import { boundarySync, SYNC_MESSAGE_TYPE, worktreeRefusal } from "../task/worktree-sync.ts";
 import { DONE_REFUSAL, refusesDone } from "../task/launch.ts";
-import { dueTelling, isOutputStopped, OUTPUT_LIMIT_REASON, tellingDraft } from "../task/output-limits.ts";
+import { dueTelling, isOutputStopped, OUTPUT_LIMIT_REASON, OUTPUT_STOP_REFUSAL, tellingDraft } from "../task/output-limits.ts";
 import {
-  applyReviewed,
   askSupervisor,
-  cancelTask,
   conflictMessage,
+  endRound,
   endState,
   finishMerge,
-  initConfig,
   newTaskSession,
   openRun,
-  pipelineSteps,
   record,
   resumeAnswered,
   resumeTask,
-  retryTask,
+  runTaskVerb,
+  settleRun,
   startRun,
-  startTask,
   STATUS_KEY,
   taskFiles,
+  worktreeSection,
+  type CommitAsk,
   type OpResult,
   type OpsDeps,
   type RunOpening,
 } from "../task/ops.ts";
-import { commitAnswerDrafts, messageRoundDrafts, runRound, type RoundResult } from "../task/pipeline.ts";
 import { recordTimeoutsIn, runCommand } from "../base/run.ts";
 import { TASK_SESSION_ENV } from "../task/session-inbox.ts";
-import { applyEntry, isResting, messageText, rebuild, stateDraft, type Draft } from "../task/state.ts";
+import { applyEntry, isResting, messageText, rebuild } from "../task/state.ts";
 import { testFiles } from "../task/task-shape.ts";
 import { sessionTask, writeTask, type TaskRecord } from "../task/tasks.ts";
 import { errorText, FactoryError, isRecord, short } from "../base/util.ts";
@@ -90,8 +86,6 @@ import { toolError, toolText } from "./tool.ts";
 const ROLE_SECTION = "factory_role";
 /** Tag of the system prompt section that names the task's worktree and the repository's main checkout. */
 const WORKTREE_SECTION = "factory_worktree";
-/** Custom type of the message that tells the coder of a sync of its worktree. */
-const SYNC_MESSAGE_TYPE = "factory-sync";
 /** A `hashline_edit` input's file headers (`[PATH#TAG]`) and move targets (`MV PATH`); its body rows start with `+`. */
 const HASHLINE_TARGETS = /^(?:\[(.+)#[0-9A-Fa-f]{4}\]|MV\s+(.+?))\s*$/gm;
 
@@ -104,43 +98,14 @@ function writtenPaths(event: ToolCallEvent): string[] {
   return [...input.input.matchAll(HASHLINE_TARGETS)].map((match) => match[1] ?? match[2] ?? "");
 }
 
-/** `path` resolved from `cwd` as Pi's tools resolve it (`@` and `~` prefixes), symlinks of its existing part followed. */
-function realTarget(path: string, cwd: string): string {
-  const expanded = path.replace(/^@/, "").replace(/^~(?=$|\/)/, homedir());
-  const missingParts: string[] = [];
-  let existing = resolve(cwd, expanded);
-  while (!existsSync(existing)) {
-    missingParts.unshift(basename(existing));
-    existing = dirname(existing);
-  }
-  return join(realpathSync(existing), ...missingParts);
-}
-
-function isInside(root: string, path: string): boolean {
-  const fromRoot = relative(root, path);
-  return fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot);
-}
-
-/** Why a file-writing tool call must not run: a path it writes lies outside the worktree `cwd`; undefined when it may. */
-function outsideWorktreeRefusal(event: ToolCallEvent, cwd: string): string | undefined {
-  const worktree = realpathSync(cwd);
-  const outside = writtenPaths(event).filter((path) => !isInside(worktree, realTarget(path, cwd)));
-  if (outside.length === 0) return undefined;
-  return `${event.toolName} refused: ${outside.join(", ")} lies outside your worktree ${worktree}. Write with paths relative to the worktree; a path into the repository's main checkout means the same relative path in the worktree`;
-}
-
-/** The system prompt section that tells the agent where its work goes. */
-async function worktreeSection(cwd: string): Promise<string> {
-  const { primary } = await primaryCheckout(runCommand, cwd);
-  return `Your worktree is ${cwd}: change files only there, with paths relative to it. ${primary} is this repository's main checkout, not yours: a path into it, also in your task, means the same relative path in your worktree.`;
-}
-
-const ASK_PARAMS = obj({
+/** The coder's `factory_ask_supervisor` parameters, shared with its thread tool (`agent-tools.ts`). */
+export const ASK_PARAMS = obj({
   question: str({ description: "The question, self-contained: the supervisor has not seen your work; one line in a structured ask" }),
   ...DECISION_ASK_PARAMS,
 });
 
-const NOTE_PARAMS = obj({
+/** The coder's `factory_note` parameters, shared with its thread tool (`agent-tools.ts`). */
+export const NOTE_PARAMS = obj({
   kind: oneOf(["handover", "contract_change", "risk", "left"], { description: "What the note is; see the tool description" }),
   text: str({ description: "The note, self-contained: its reader has not seen your work" }),
   task: opt(str({ description: "handover only, required there: the key of the wave's task it goes to" })),
@@ -247,8 +212,8 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
   let roundEnd: State | undefined;
   /** What the `input` handler checked for the user message whose run `before_agent_start` opens next. */
   let opened: RunOpening | undefined;
-  /** The commit message ask of a passed round awaiting the coder's answer: the state it passed into, the tree that passed. */
-  let commitAsk: { passedInto: State; tree: string } | undefined;
+  /** The commit message ask of a passed round awaiting the coder's answer. */
+  let commitAsk: CommitAsk | undefined;
   let taskTools = false;
   /** The factory's record of this session's task, looked up once. */
   let taskRecord: Promise<TaskRecord | undefined> | undefined;
@@ -283,37 +248,17 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       return { dir: dirname(sessionFile), id: ctx.sessionManager.getSessionId() };
     },
     wave: () => sessionWave(ctx.sessionManager.getSessionId()),
+    retitle: (title) => retitleSessionTask(ctx.sessionManager.getSessionId(), title),
   });
 
   /** Merges the mainBranch's tip into a running coder's worktree; the message the coder must read of it, if any. */
-  const syncAtBoundary = async (ctx: ExtensionContext): Promise<CustomMessageEntryDraft | undefined> => {
+  const syncedMessage = async (ctx: ExtensionContext): Promise<CustomMessageEntryDraft | undefined> => {
     const current = session.snapshot;
     if (current?.state !== "running") return;
-    const { task } = current;
-    const exec = session.runner.run;
-    const record = await sessionRecord(ctx);
-    // Outside a wave the mainBranch is the repository's target: no orchestrator decides, and only a green tip merges.
-    const isLone = record?.wave == null;
-    const tip = await git(exec, ctx.cwd, ["rev-parse", `refs/heads/${task.mainBranch}`]);
-    if (isLone) {
-      if (await isAncestor(exec, ctx.cwd, tip, "HEAD")) return;
-      const repo = record?.repo ?? (await primaryCheckout(exec, ctx.cwd)).primary;
-      if ((await targetGate(repo, task.mainBranch, tip, record?.origin ?? null, process.env)).state !== "green") return;
-    }
-    const sync = await syncWorktree(exec, ctx.cwd, task, tip);
-    if (sync === null) return;
-    if (sync.conflicts.length === 0 && !isLone) return;
-    const changed = await changedFiles(ctx.cwd, sync.from, sync.to);
-    const files = await affectedFiles(ctx.cwd, null, changed, await touchedFiles(ctx.cwd, sync.to));
-    if (sync.conflicts.length === 0 && files.length === 0) return;
-    return { type: "custom_message", customType: SYNC_MESSAGE_TYPE, content: await syncMessage({ cwd: ctx.cwd, ...sync, files }), display: true };
+    const content = await boundarySync(session.runner.run, ctx.cwd, current.task, await sessionRecord(ctx), syncFacts);
+    if (content === null) return;
+    return { type: "custom_message", customType: SYNC_MESSAGE_TYPE, content, display: true };
   };
-  /** `syncAtBoundary`, a failure logged: a sync that cannot run leaves the coder's turn as it is. */
-  const syncedMessage = (ctx: ExtensionContext): Promise<CustomMessageEntryDraft | undefined> =>
-    syncAtBoundary(ctx).catch((error: unknown) => {
-      console.error(`factory: the sync of the worktree ${ctx.cwd} failed: ${errorText(error)}`);
-      return undefined;
-    });
 
   /**
    * `feedback`, `factory_ask_supervisor`, `factory_note`, `map_read` and `map_write` exist in task sessions only:
@@ -400,21 +345,12 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
   };
 
   const runVerb = async (args: string, ops: OpsDeps): Promise<OpResult> => {
-    const text = args.trim();
-    const verb = text.split(/\s+/, 1)[0];
-    if (verb === "start") {
-      const result = await startTask(ops, text.slice(verb.length).trim());
+    const result = await runTaskVerb(ops, args);
+    if (args.trim().split(/\s+/, 1)[0] === "start") {
       registerTools();
       if (session.snapshot !== undefined) onTask();
-      return result;
     }
-    if (verb === "init") return initConfig(ops);
-    const current = session.snapshot;
-    if (!current) return { ok: false, error: "this session holds no task" };
-    if (verb === "retry") return retryTask(ops, current);
-    if (verb === "cancel") return cancelTask(ops, current);
-    if (verb === "reviewed") return applyReviewed(ops, current, text.slice(verb.length).trim());
-    return { ok: false, error: `unknown command "${verb}"` };
+    return result;
   };
 
   return {
@@ -519,10 +455,10 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
     toolCall(event, ctx) {
       if (!session.snapshot) return;
       if (session.snapshot.state === "running" && isOutputStopped(ctx.sessionManager.getBranch())) {
-        return { block: true, reason: "the round reached its output limit: write your handoff as text, no tool call", terminate: true };
+        return { block: true, reason: OUTPUT_STOP_REFUSAL, terminate: true };
       }
-      const refusal = outsideWorktreeRefusal(event, ctx.cwd);
-      return refusal === undefined ? undefined : { block: true, reason: refusal };
+      const refusal = worktreeRefusal(event.toolName, writtenPaths(event), ctx.cwd);
+      return refusal === null ? undefined : { block: true, reason: refusal };
     },
 
     async beforeSettle(event, ctx) {
@@ -536,41 +472,11 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
         const reports = await scouts.held(() => session.disposed || session.runner.cancelled);
         if (reports.length > 0) return { entries: [...event.entries, ...reports], continue: true };
       }
-      const { round, task } = current;
-      const stopped = (reason: string): RoundResult => {
-        const entries: Draft[] = [stateDraft("blocked", round, reason)];
-        // A message queued meanwhile runs right after this boundary: it gets its round.
-        return ctx.hasPendingMessages() ? { entries: [...entries, ...messageRoundDrafts(round)], continue: true } : { entries, continue: false };
-      };
-      let result: RoundResult;
       const asked = commitAsk;
-      commitAsk = undefined;
-      if (isStopped) {
-        result = stopped(OUTPUT_LIMIT_REASON);
-      } else if (event.outcome === "error") {
-        result = stopped("agent_error");
-      } else {
-        try {
-          const ops = deps(ctx);
-          const { runner } = session;
-          // The answer to the commit message ask, unless the coder changed files with it: then the round runs again.
-          if (asked && (await snapshotTree(runner.run, ctx.cwd)) === asked.tree) {
-            const answer = lastAssistantText(ctx.sessionManager.getBranch());
-            // The coder's subject becomes the title of a task dropped in plain words; a follow-up run keeps the first title.
-            const subject = parseCommitMessage(answer)?.title;
-            // A title that cannot be written leaves the old one: the commit still lands.
-            if (subject !== undefined && !isConventionalTitle(current.task.title) && current.mergedCommit == null) {
-              await retitleSessionTask(ctx.sessionManager.getSessionId(), subject).catch((error: unknown) => console.error(`factory: the commit subject did not become the task's title: ${errorText(error)}`));
-            }
-            result = commitAnswerDrafts(current, answer, asked.passedInto, ctx.hasPendingMessages());
-          } else {
-            result = await runRound(current, pipelineSteps(ops, task, await taskFiles(ops, task), false));
-            if (result.commitAsk) commitAsk = { passedInto: result.commitAsk, tree: await snapshotTree(runner.run, ctx.cwd) };
-          }
-        } catch (error) {
-          result = stopped(`pipeline_error: ${errorText(error)}`);
-        }
-      }
+      const stopReason = isStopped ? OUTPUT_LIMIT_REASON : event.outcome === "error" ? "agent_error" : null;
+      const answer = lastAssistantText(ctx.sessionManager.getBranch());
+      const { result, commitAsk: nextAsk } = await endRound(deps(ctx), current, { stopReason, answer }, asked);
+      commitAsk = nextAsk;
       // Pi commits the returned entries: the snapshot follows them without `appendEntry`.
       for (const draft of result.entries) if (draft.type === "custom") session.snapshot = applyEntry(session.snapshot, draft.customType, draft.data);
       roundEnd = session.snapshot?.state;
@@ -584,18 +490,8 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       const ops = deps(ctx);
       const ended = roundEnd === current.state ? roundEnd : undefined;
       roundEnd = undefined;
-      // `running`: no step ended the run. `merging`: the round passed and its merge is due. An aborted run keeps neither,
-      // and no wave review either: the abort may have come while the round's steps ran, which they cannot see.
-      const open = current.state === "running" || ended === "merging" || (ended === "reviewing" && event.aborted);
-      if (open && session.runner.cancelled) endState(ops, current, "cancelled", "cancelled");
-      else if (open && event.aborted) endState(ops, current, "blocked", "stopped");
-      else if (ended === "merging") {
-        // Not awaited: Pi holds back every prompt until this handler returns, `/factory cancel` too.
-        void finishMerge(ops, current).catch(() => undefined);
-        return;
-      } else if (current.state === "running") endState(ops, current, "blocked", "interrupted");
-      ctx.ui.setStatus(STATUS_KEY, undefined);
-      session.runner.reset();
+      // Not awaited: Pi holds back every prompt until this handler returns, `/factory cancel` too.
+      if (settleRun(ops, current, ended, event.aborted)) void finishMerge(ops, current).catch(() => undefined);
     },
   };
 }

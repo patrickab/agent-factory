@@ -10,6 +10,10 @@
 #   hiddenTools: tools no role sees
 #   prompts: role -> fragment files leading its system prompt, in order
 #   fastPrompts: the same for a fast-lane system prompt (coder, documenter)
+# agents.yaml alone also takes (never set here):
+#   engine: the machine's t3 engine, {url, token}; absent: agents run on Pi
+#   harnesses: tier -> harness id of the t3 threads the factory starts, e.g. { small: pi-bare, big: claude-bare };
+#     optional, also per tier; a tier not named runs on pi-bare
 models:
   mini: anthropic/claude-haiku-5-5
   small: anthropic/claude-sonnet-5-5

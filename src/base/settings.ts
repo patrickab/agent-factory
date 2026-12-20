@@ -7,7 +7,7 @@
  * - One YAML file per repository, named after its URI-encoded path, is also its registration (`registeredRepos`)
  * - `models` and `roles` resolve over `defaults.yaml`, merged per name; `roleModel` alone picks a role's model
  * - `agentConfig`: the agent configuration (extensions, reading and hidden tools, prompt fragments, the machine's t3
- *   engine), the `agents` key
+ *   engine, the harness per tier of its threads), the `agents` key
  *   of `defaults.yaml` with each key `<factoryHome>/agents.yaml` sets replaced whole; read on every call, so a test's
  *   agent dir and a changed file reach the next launch. A wrong key fails naming the file and the key
  * - `factoryExtensions` resolves and checks the configured extensions: a missing one fails the launch, never pi's install
@@ -118,6 +118,7 @@ export function agentDir(): string {
  * - `hiddenTools`: tools no role sees
  * - `prompts`, `fastPrompts`: per role the fragment files leading its (fast-lane) system prompt
  * - `engine`: the machine's t3 engine (`base/engine.ts`); absent: agents run on Pi
+ * - `harnesses`: tier -> harness id of the threads the factory starts (`threadHarness`); absent: pi-bare
  */
 export interface AgentConfig {
   extensions: string[];
@@ -126,13 +127,16 @@ export interface AgentConfig {
   prompts: Record<string, string[]>;
   fastPrompts: Record<string, string[]>;
   engine?: EngineConfig;
+  harnesses?: Partial<Record<Tier, string>>;
 }
 
 export type EngineConfig = { url: string; token: string };
 
+const DEFAULT_THREAD_HARNESS = "pi-bare";
+
 /** The keys the shipped defaults must set; `engine` is the machine's own. */
 const SHIPPED_AGENT_KEYS: readonly (keyof AgentConfig)[] = ["extensions", "readingTools", "hiddenTools", "prompts", "fastPrompts"];
-const AGENT_CONFIG_KEYS: readonly (keyof AgentConfig)[] = [...SHIPPED_AGENT_KEYS, "engine"];
+const AGENT_CONFIG_KEYS: readonly (keyof AgentConfig)[] = [...SHIPPED_AGENT_KEYS, "engine", "harnesses"];
 // The entry goes first so its `before_agent_start` runs before another extension's edit-tool swap.
 const FACTORY_ENTRY = join(import.meta.dirname, "..", "pi", "factory-agent.ts");
 
@@ -147,6 +151,11 @@ export function agentConfig(): AgentConfig {
   if (missing.length > 0) throw new Error(`the factory's defaults ${DEFAULTS_PATH}: ${missing.map((key) => `agents.${key}`).join(", ")} missing`);
   const machine = existsSync(agentConfigPath()) ? readAgentKeys(agentConfigPath(), (parsed) => parsed, "") : {};
   return { ...(shipped as AgentConfig), ...machine };
+}
+
+/** The harness a thread of an agent on `tier` runs on: the configured one, else pi-bare. */
+export function threadHarness(tier: Tier): string {
+  return agentConfig().harnesses?.[tier] ?? DEFAULT_THREAD_HARNESS;
 }
 
 /** The agent keys of the YAML file at `path`, checked; an error names the file and `prefix` + the key. */
@@ -168,6 +177,7 @@ function checkAgentKeys(raw: unknown, prefix: string): Partial<AgentConfig> {
     else if (key === "readingTools" || key === "hiddenTools") checked[key] = stringList(value, name);
     else if (key === "prompts" || key === "fastPrompts") checked[key] = fragmentFiles(value, name);
     else if (key === "engine") checked.engine = engineConfig(value, name);
+    else if (key === "harnesses") checked.harnesses = tierHarnesses(value, name);
     else throw new Error(`${name} is no agent key; the keys are ${AGENT_CONFIG_KEYS.join(", ")}`);
   }
   return checked;
@@ -183,6 +193,12 @@ function engineConfig(value: unknown, name: string): EngineConfig {
   const isEngineConfig = isRecord(value) && typeof value.url === "string" && typeof value.token === "string";
   if (!isEngineConfig) throw new Error(`${name} must be a map of url and token, both strings`);
   return { url: value.url as string, token: value.token as string };
+}
+
+function tierHarnesses(value: unknown, name: string): Partial<Record<Tier, string>> {
+  const isTierHarnesses = isRecord(value) && Object.entries(value).every(([tier, harness]) => TIERS.includes(tier as Tier) && typeof harness === "string" && harness !== "");
+  if (!isTierHarnesses) throw new Error(`${name} must be a map of tier (${TIERS.join(", ")}) to harness id`);
+  return value as Partial<Record<Tier, string>>;
 }
 
 function fragmentFiles(value: unknown, name: string): Record<string, string[]> {

@@ -53,7 +53,6 @@ import { type AgentLaunch, THINKING_LEVELS, type ThinkingLevel } from "../answer
 import { messageText } from "../task/state.ts";
 import { sessionSummary } from "../task/task-views.ts";
 import { tasksById } from "../task/tasks.ts";
-import { sessionFile } from "../agents/agent-runs.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { FactoryError, short } from "../base/util.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
@@ -264,7 +263,7 @@ export async function untoldTaskHandoffs(fold: WaveFold, events: readonly WaveEv
     fold.tasks.map(async ({ key, title, id, started }) => {
       const record = started ? records.get(id) : undefined;
       if (record === undefined) return { key, title, handoff: null };
-      const summary = await sessionSummary(await sessionFile({ dir: record.sessionDir, id: record.sessionId }));
+      const summary = await sessionSummary({ dir: record.sessionDir, id: record.sessionId });
       const state = summary.snapshot?.state;
       if (state === "cancelled") return { key, title, handoff: null };
       const handoff = summary.handoff ?? (state === "done" ? NO_HANDOFF : null);

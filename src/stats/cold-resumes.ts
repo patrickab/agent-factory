@@ -1,7 +1,8 @@
 /**
  * Cold resumes of a plan's sessions (`run/cold-resumes.jsonl` of its store, a `Log` of `memory-store`): requests sent
  * after the prompt cache expired, so the session wrote its whole conversation into the cache again.
- * - `coldResumes` is the rule over one Pi session file's entries; `recordColdResumes` scans every session the agent
+ * - `coldResumes` is the rule over one session's entries in Pi's shapes (`agentSessionEntries`: a Pi session's file or
+ *   a thread's transcript); `recordColdResumes` scans every session the agent
  *   records of a plan's callers name (its own, its waves', their started tasks'), each with its record's role
  * - An orchestrator resume's cause is the turn recorded by its wave's launch the request falls under (`orchestratorTurnAt`)
  * - An item's `key` is `<sessionId>/<entry>`: a resume is added once, however often the scan runs
@@ -11,8 +12,9 @@ import { dirname, join } from "node:path";
 import { orchestratorTurnAt, type WaveEvent, type WaveFile } from "../wave/wave-record.ts";
 import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { AGENT_ROLES, CACHE_RETENTION, type AgentRole } from "../agents/agent-roles.ts";
-import { sessionEntries } from "../task/session-inbox.ts";
-import { readAgentRecords, sessionFile, sessionRecords, type AgentCaller } from "../agents/agent-runs.ts";
+import { readAgentRecords, sessionRecords, type AgentCaller } from "../agents/agent-runs.ts";
+import type { AgentSession } from "../agents/agent-contexts.ts";
+import { agentSessionEntries } from "../agents/thread-transcript.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import type { Usage } from "../answers.ts";
 import { callUsage, modelCall } from "../agents/metrics.ts";
@@ -130,11 +132,11 @@ const coldResumesLog = (store: string) => new Log(coldResumeRecord, join(memoryS
 /** Where a caller's sessions belong in the plan; `waveEvents`: its wave's log (none outside a wave). */
 type Placement = { wave: string | null; waveId: string | null; task: string | null; waveEvents: readonly WaveEvent[] };
 /** One session of a plan, where it belongs and the role its record names. */
-type PlanSession = Placement & { path: string | null; role: AgentRole };
+type PlanSession = Placement & { session: AgentSession; role: AgentRole };
 
 async function callerSessions(caller: AgentCaller, placement: Placement): Promise<PlanSession[]> {
   const records = sessionRecords(await readAgentRecords(caller));
-  return Promise.all(records.map(async (record) => ({ ...placement, path: await sessionFile(record.session), role: record.role })));
+  return records.map((record) => ({ ...placement, session: record.session, role: record.role }));
 }
 
 /** The sessions of the plan's callers: its own, each wave's and each started task's of a wave. */
@@ -155,9 +157,8 @@ export async function recordColdResumes(store: string, waves: readonly WaveFile[
   const knownKeys = new Set((await log.state()).map((item) => item.key));
   const newItems: Partial<ColdResumeItem>[] = [];
   for (const session of sessions) {
-    if (session.path === null) continue;
-    const entries = await sessionEntries(session.path);
-    const sessionId = String(entries.find((entry) => entry.type === "session")?.id ?? "");
+    const entries = await agentSessionEntries(session.session);
+    const sessionId = session.session.id;
     for (const resume of coldResumes(entries, session.role, session.waveEvents)) {
       const key = `${sessionId}/${resume.entry}`;
       if (knownKeys.has(key)) continue;

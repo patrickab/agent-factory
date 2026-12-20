@@ -4,7 +4,8 @@
  *   session, or a plan) keeps a task's cost sum to its own scouts' files
  * - `scout.jsonl` holds one item, its declaration and state; a state edit is based on the item just read and a final
  *   state is never edited, so a runner's late `done` never undoes a cancel
- * - Its usage is its session file's (found from its caller's agent records, read by `metrics.ts`): it holds a killed scout's calls too
+ * - Its usage is its session's (found from its caller's agent records, read through `agentSessionEntries` and summed
+ *   by `metrics.ts`): it holds a killed scout's calls too
  * - A scout is a detached job (`base/job.ts`, `scoutJob`) whose id is its directory: the job module holds and reads
  *   its runner's pid lock `<dir>/lock`, taken before the declaration exists, so a scout without a live holder is not starting
  * - `sendScout` takes its caller, plan, primary checkout and wave overrides from its caller (the scouts namespace finds
@@ -24,12 +25,13 @@ import { readJob, startJob, stopJob, type JobKind } from "../base/job.ts";
 import { choice, line, lines, Log, record, StaleEdit, text, type Item } from "memory-store";
 import { type AgentLaunch, FINAL_SCOUT_STATES, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage, type WaveOverrides } from "../answers.ts";
 import { ROLES } from "./agent-roles.ts";
-import { callerKey, latestSessionFile, readAgentRecords, type AgentCaller } from "./agent-runs.ts";
+import { agentSessions, callerKey, readAgentRecords, type AgentCaller } from "./agent-runs.ts";
+import { agentSessionEntries } from "./thread-transcript.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
 import { sessionUsage } from "./metrics.ts";
-import { byId, errorText, FactoryError, ifMissing, jsonLines } from "../base/util.ts";
+import { byId, errorText, FactoryError, ifMissing } from "../base/util.ts";
 
 export const SCOUT_LIMIT = 4;
 
@@ -261,15 +263,11 @@ async function writtenPaths(dir: string): Promise<string[]> {
   return [...new Set(items.map((item) => item.path))];
 }
 
-/** The file of the scout's latest session, from its caller's agent records; null before it started one. */
-export async function scoutSessionPath(declaration: Pick<ScoutDeclaration, "id" | "caller">): Promise<string | null> {
-  return latestSessionFile(await readAgentRecords(declaration.caller), `scout:${declaration.id}`);
-}
-
-/** The unrounded usage of the scout, null before it started a session. */
+/** The unrounded usage of the scout's latest session (from its caller's agent records), null before it started one. */
 async function readScoutUsage(declaration: Pick<ScoutDeclaration, "id" | "caller">): Promise<Usage | null> {
-  const path = await scoutSessionPath(declaration);
-  return path === null ? null : sessionUsage(jsonLines(await ifMissing(readFile(path, "utf8"), "")));
+  const session = agentSessions(await readAgentRecords(declaration.caller), `scout:${declaration.id}`).at(-1);
+  const entries = session === undefined ? [] : await agentSessionEntries(session);
+  return entries.length === 0 ? null : sessionUsage(entries);
 }
 
 /** The scout's view; `usage.cost` in dollars, unrounded. */

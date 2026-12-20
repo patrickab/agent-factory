@@ -4,14 +4,17 @@
  *   without one
  * - A task of a wave takes more work only while its wave builds (invariant 2); what it reads of its wave (`TaskWave`)
  *   its caller hands in: the wave tier's `taskWave` (`wave/wave-task-steps.ts`) reads it
- * - A session's summary is parsed again only when its file changed; a finished task's is cached on disk
+ * - A session's summary is parsed again only when its file changed; a finished task's is cached on disk. A session
+ *   with t3 threads is read through `agentSessionEntries` (its transcript grows without its file changing): only its
+ *   finished summary is reused
  */
 import type { AgentLaunch, Finding, GraphSpan, MinorFinding, NoteData, Settings, SlotWait, State, TaskRole, Timeout, Usage, WaveStage } from "../answers.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DONE_REFUSAL, liveRunners, MERGING_REFUSAL, refusesDone } from "./launch.ts";
-import { agentSessionIds, latestSessionFile, readAgentRecords, sessionFile, type AgentCaller } from "../agents/agent-runs.ts";
-import { sessionEntries } from "./session-inbox.ts";
+import { agentSessionIds, agentSessions, readAgentRecords, sessionFile, sessionThreads, type AgentCaller } from "../agents/agent-runs.ts";
+import type { AgentSession } from "../agents/agent-contexts.ts";
+import { agentSessionEntries } from "../agents/thread-transcript.ts";
 import { factoryHome } from "../base/settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
 import type { TestSelection } from "./gates.ts";
@@ -212,23 +215,26 @@ const summaries = new Map<string, SessionSummary & { size: number; mtimeMs: numb
 const MAX_SUMMARIES = 500;
 
 /**
- * The summary of the session file `sessionPath` (none: empty), parsed again only when its size or mtime changed. A
- * finished task's (`done`, `cancelled`) is kept on disk too: a listing does not read and parse the sessions of every
- * task ever run again.
+ * The summary of the session (none: empty), parsed again only when its file's size or mtime changed. A finished
+ * task's (`done`, `cancelled`) is kept on disk too: a listing does not read and parse the sessions of every task ever
+ * run again.
  */
-export async function sessionSummary(sessionPath: string | null): Promise<SessionSummary> {
-  if (sessionPath === null) return summarize([]);
+export async function sessionSummary(session: AgentSession): Promise<SessionSummary> {
+  const sessionPath = await sessionFile(session);
+  const isThreadSession = (await sessionThreads(session)).length > 0;
+  if (sessionPath === null) return summarize(isThreadSession ? await agentSessionEntries(session) : []);
   const file = await stat(sessionPath).catch(() => null);
   const cachePath = summaryCachePath(sessionPath);
   if (file !== null) {
     const known = summaries.get(sessionPath);
-    if (known?.size === file.size && known.mtimeMs === file.mtimeMs) return known;
+    const isKnownReusable = !isThreadSession || (known?.snapshot !== undefined && isFinal(known.snapshot.state));
+    if (known?.size === file.size && known.mtimeMs === file.mtimeMs && isKnownReusable) return known;
     // SAFETY: a cache of this Snapshot version and file size and mtime is a summary this module wrote; one written
     // for another Snapshot shape (or none) is read again and rewritten.
     const cached: unknown = await readFile(cachePath, "utf8").then(JSON.parse, () => null).catch(() => null);
     if (isRecord(cached) && cached.version === SNAPSHOT_VERSION && cached.size === file.size && cached.mtimeMs === file.mtimeMs) return cached as unknown as SessionSummary;
   }
-  const summary = summarize(await sessionEntries(sessionPath));
+  const summary = summarize(await agentSessionEntries(session));
   if (file === null) return summary;
   const stored = { ...summary, size: file.size, mtimeMs: file.mtimeMs };
   summaries.delete(sessionPath);
@@ -249,9 +255,9 @@ export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
   const records = await readAgentRecords(caller);
   const reads = (await scoutDirs(caller)).map(async (dir) => {
     const view = await scoutView(dir);
-    const sessionPath = await latestSessionFile(records, `scout:${view.id}`);
-    const { ownUsage, context, firstTurnUsage } = await sessionSummary(sessionPath);
-    const isUnknown = sessionPath === null && view.runningSince !== null;
+    const session = agentSessions(records, `scout:${view.id}`).at(-1);
+    const { ownUsage, context, firstTurnUsage, started } = session === undefined ? summarize([]) : await sessionSummary(session);
+    const isUnknown = started === null && view.runningSince !== null;
     return { view, usage: isUnknown ? null : (ownUsage ?? { ...NO_USAGE }), context, firstTurn: firstTurnUsage, sessionIds: agentSessionIds(records, `scout:${view.id}`) };
   });
   return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
@@ -297,8 +303,9 @@ export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<Task
   const running = runners.length > 0;
   const isQueuedForPiSlot = running && (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
   const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "pi-slot" : undefined);
-  const sessionPath = await sessionFile({ dir: record.sessionDir, id: record.sessionId });
-  const { snapshot, ownUsage: sessionOwnUsage, firstTurnUsage, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
+  const session = { dir: record.sessionDir, id: record.sessionId };
+  const sessionPath = await sessionFile(session);
+  const { snapshot, ownUsage: sessionOwnUsage, firstTurnUsage, lastMessage, context, rounds, turnEnded } = await sessionSummary(session);
   const agents = snapshot?.task.agents ?? null;
   const ownUsage = sessionPath === null && !running ? null : (sessionOwnUsage ?? { ...NO_USAGE });
   const scouts = await readScouts({ kind: "task", id: record.id });

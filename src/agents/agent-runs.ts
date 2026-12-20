@@ -5,14 +5,18 @@
  *   (`role-child.ts`); a rerun or follow-up in the same session appends another record
  * - `handleRecords` is the one lookup of an agent by its handle (or a unique id prefix of it)
  * - `sessionFile` is the one finder of a session's file, for launchers and readers alike
+ * - `sessionThreads`, `sessionThread` and `recordSessionThread` are the one reader and writer of `<dir>/thread.json`:
+ *   factory session id -> the engine session ids of its t3 threads, oldest first, for read-only roles and coders alike;
+ *   a one-run role's session gains a thread per run, a coder's keeps one
  * - Light on purpose: the runner, the reviewer child, the pi-slot host and the scripts load it; no views, waves or scouts
  */
-import { appendFile, mkdir, readdir } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { SessionId } from "harness-bridge";
 import type { AgentRole } from "./agent-roles.ts";
 import type { AgentSession } from "./agent-contexts.ts";
 import { factoryHome } from "../base/settings.ts";
-import { FactoryError, ifMissing, readJsonl } from "../base/util.ts";
+import { FactoryError, ifMissing, readJsonl, writeAtomic } from "../base/util.ts";
 
 /** `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). */
 export type AgentCaller = { kind: "task" | "wave" | "plan" | "session"; id: string | null };
@@ -75,6 +79,31 @@ export async function handleRecords(handle: string): Promise<AgentRecord[]> {
 export async function sessionFile(session: AgentSession): Promise<string | null> {
   const name = (await ifMissing(readdir(session.dir), [])).find((file) => file.endsWith(`_${session.id}.jsonl`));
   return name === undefined ? null : join(session.dir, name);
+}
+
+/** Per session dir: factory session id -> engine session ids of its threads, oldest first. */
+const THREADS_FILE = "thread.json";
+
+async function readThreads(dir: string): Promise<Record<string, SessionId[]>> {
+  return JSON.parse(await ifMissing(readFile(join(dir, THREADS_FILE), "utf8"), "{}")) as Record<string, SessionId[]>;
+}
+
+/** Every t3 thread of the session, oldest first; none when it has none. */
+export async function sessionThreads(session: AgentSession): Promise<SessionId[]> {
+  return (await readThreads(session.dir))[session.id] ?? [];
+}
+
+/** The session's last t3 thread, the one a run resumes; null when it has none. */
+export async function sessionThread(session: AgentSession): Promise<SessionId | null> {
+  return (await sessionThreads(session)).at(-1) ?? null;
+}
+
+/** Appends `thread` to the session's threads unless it is already the last; null drops its entry. */
+export async function recordSessionThread(session: AgentSession, thread: SessionId | null): Promise<void> {
+  const { [session.id]: earlier = [], ...others } = await readThreads(session.dir);
+  if (thread !== null && earlier.at(-1) === thread) return;
+  const threads = thread === null ? others : { ...others, [session.id]: [...earlier, thread] };
+  await writeAtomic(join(session.dir, THREADS_FILE), JSON.stringify(threads));
 }
 
 /** The file of the latest session the records of `handle` name, null before its launch. */

@@ -26,6 +26,8 @@ import { FactoryError, isBusy, outputTail, short } from "../base/util.ts";
 
 /** The env var naming a wave task's wave to its runner, which pokes that wave when it ends with the task at rest. */
 export const TASK_WAVE_ENV = "FACTORY_TASK_WAVE";
+/** The thread record value naming a coder thread's task id: its tools find their task by `readTask(value)`. */
+export const TASK_ID_VALUE = "FACTORY_TASK_ID";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");

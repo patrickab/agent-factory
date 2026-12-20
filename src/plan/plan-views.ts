@@ -2,14 +2,14 @@
  * A plan's own agents (architect, plan scouts) as clients see them; the architect's turn sessions from the plan's agent
  * records (`agent-runs.ts`).
  */
-import { readScouts, scoutLastFacts, sessionSummary } from "../task/task-views.ts";
+import { readScouts, scoutLastFacts, sessionSummary, summarize } from "../task/task-views.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "../answers.ts";
 import { architectJob } from "./architect.ts";
-import { agentSessionIds, readAgentRecords, sessionFile } from "../agents/agent-runs.ts";
+import { agentSessionIds, readAgentRecords } from "../agents/agent-runs.ts";
+import { agentSessionEntries } from "../agents/thread-transcript.ts";
 import { addUsage, NO_USAGE } from "../base/util.ts";
 import { readJob } from "../base/job.ts";
 import { runsUsage, sumKnown } from "../agents/metrics.ts";
-import { sessionEntries } from "../task/session-inbox.ts";
 import { agentRow, byStarted, scoutAgentRow } from "../wave/wave-views.ts";
 
 /** The plan's agents of `store`, null when it has neither an architect turn nor a scout. */
@@ -48,7 +48,6 @@ async function readArchitect(store: string): Promise<{ view: ArchitectView; ende
       // A turn records its launch after its `turn` event and before the next turn's: a turn without one has no session yet.
       const next = starts[index + 1]?.at;
       const record = records.find((candidate) => candidate.at >= start.at && (next === undefined || candidate.at < next));
-      const sessionPath = record === undefined ? null : await sessionFile(record.session);
       const end = events.find((event) => event.kind === "end" && event.id === start.id);
       const isLatest = start === starts.at(-1);
       const state = end?.kind === "end" ? end.state : isLatest && jobState === "running" ? "running" : "interrupted";
@@ -56,11 +55,11 @@ async function readArchitect(store: string): Promise<{ view: ArchitectView; ende
       const specifications = end?.kind === "end" && end.state === "done" ? end.specifications : [];
       const turn: ArchitectTurnView = { id: start.id, at: start.at, origin: start.origin, state, error, specifications };
       // An interrupted turn ends at its session's last entry; without a session its end is unknown.
-      const lastEntry = state === "interrupted" && sessionPath !== null ? (await sessionEntries(sessionPath)).at(-1) : undefined;
+      const lastEntry = state === "interrupted" && record !== undefined ? (await agentSessionEntries(record.session)).at(-1) : undefined;
       const endedAt = state === "running" ? new Date().toISOString() : state === "interrupted" ? (lastEntry === undefined ? null : String(lastEntry.timestamp)) : end!.at;
       const time = endedAt === null ? null : Date.parse(endedAt) - Date.parse(start.at);
-      const summary = await sessionSummary(sessionPath);
-      const isUsageUnknown = sessionPath === null && state !== "running";
+      const summary = record === undefined ? summarize([]) : await sessionSummary(record.session);
+      const isUsageUnknown = summary.started === null && state !== "running";
       return { turn, time, endedAt, summary, usage: isUsageUnknown ? null : (summary.ownUsage ?? { ...NO_USAGE }) };
     }),
   );

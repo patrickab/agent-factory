@@ -16,7 +16,7 @@ import { listWaves, readWave, liveWaveRunners, waveLockPath, waveReviewsDir } fr
 import { stackOf, stuckKeys, waveTaskState, type TaskStates } from "./wave-tasks.ts";
 import { lastReviewerWrite } from "../task/reviewer.ts";
 import { lockHeld } from "../base/lock.ts";
-import { agentSessionIds, latestSessionFile, readAgentRecords, type AgentRecord } from "../agents/agent-runs.ts";
+import { agentSessionIds, agentSessions, readAgentRecords, type AgentRecord } from "../agents/agent-runs.ts";
 import { runsUsage, taskCount, unknownRuns, waveTime } from "../agents/metrics.ts";
 import { slotWaitingFor } from "../pool/test-slots.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
@@ -243,8 +243,8 @@ async function waveAgents(
 ): Promise<AgentRow[]> {
   const rows: AgentRow[] = [];
   if (orchestrator !== null) rows.push(orchestratorRow(fold, orchestrator, agentSessionIds(waveRecords, `orchestrator:${fold.id}`)));
-  const reviewerSessionPath = await latestSessionFile(waveRecords, `reviewer:${fold.id}`);
-  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, isReviewerWorking, looks, await sessionSummary(reviewerSessionPath), agentSessionIds(waveRecords, `reviewer:${fold.id}`)));
+  const reviewerSession = agentSessions(waveRecords, `reviewer:${fold.id}`).at(-1);
+  if (reviewerSession !== undefined) rows.push(reviewerRow(fold, isReviewerWorking, looks, await sessionSummary(reviewerSession), agentSessionIds(waveRecords, `reviewer:${fold.id}`)));
   rows.push(...waveScoutReads.map((scout) => scoutAgentRow(scout, wavePlace(fold, null), fold.tag)));
   for (const task of fold.tasks) {
     const look = looks.get(task.key);

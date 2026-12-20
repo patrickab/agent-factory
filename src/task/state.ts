@@ -5,6 +5,8 @@
  *   `-merge`, `-state`, `-commit-message`, `-question`)
  * - Provides the reducer that rebuilds a task from those entries (`rebuild`), the same one that tracks it live (`applyEntry`)
  * - Provides the round budget, the `/factory start` payload check and the feedback texts the coder reads
+ * - Feedback texts are as short as what the coder must act on (thread coders pay per token): the recorded entries
+ *   keep the full detail, and a shortened text names where to find it
  */
 import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
@@ -378,40 +380,39 @@ export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
   return status === "ok" && findings.every((finding) => finding.severity === "minor");
 }
 
+const FEEDBACK_TAIL_LINES = 20;
+const FEEDBACK_TAIL_CHARS = 1500;
+
+const pathList = (paths: readonly string[]): string => paths.map((path) => `- ${path}`).join("\n");
+
+/** A failed gate: its command, exit and the last lines of its output; the rerun through a test slot shows the rest. */
 export function commandFeedback(round: number, argv: string[], result: Pick<CommandResult, "exitCode" | "output">): string {
+  const command = argv.join(" ");
   const how = result.exitCode === null ? "was killed" : `failed (exit ${result.exitCode})`;
-  return `Round ${round}: \`${argv.join(" ")}\` ${how}. Fix the cause, then stop.\n\n${result.output.slice(-OUTPUT_TAIL_CHARS)}`;
+  const tail = result.output.trimEnd().split("\n").slice(-FEEDBACK_TAIL_LINES).join("\n").slice(-FEEDBACK_TAIL_CHARS);
+  return `Round ${round}: \`${command}\` ${how}. Fix the cause, then stop. Full output: \`factory slot -- ${command}\`.\n\n${tail}`;
 }
 
 export function protectedFeedback(round: number, paths: string[]): string {
-  const list = paths.map((path) => `- ${path}`).join("\n");
-  return `Round ${round}: the change touches protected paths, which a task must not modify:\n${list}\nRestore them to their original state, then stop.`;
+  return `Round ${round}: the change touches protected paths:\n${pathList(paths)}\nRestore them, then stop.`;
 }
 
 export function missingTestsFeedback(round: number, files: string[]): string {
-  const list = files.map((path) => `- ${path}`).join("\n");
-  return `Round ${round}: the task names test files that are not in the change:\n${list}\nWrite each test in exactly that file. If a file's name is wrong, ask the supervisor instead.`;
+  return `Round ${round}: named test files missing from the change; write each in exactly that file (a wrong name: ask the supervisor):\n${pathList(files)}`;
 }
 
 /** The map gaps of the change (`mapGaps`): the files to give a header comment and the overviews and notes to confirm or replace. */
 export function mapGapsFeedback(round: number, { headerless, staleOverviews, staleNotes }: MapGaps): string {
-  const parts = [`Round ${round}: the change leaves gaps in the repository's map.`];
-  if (headerless.length > 0) {
-    const files = headerless.map((path) => `- ${path}`).join("\n");
-    parts.push(`Code files without a header comment; give each one that says what the file does, its traps and invariants:\n${files}`);
-  }
+  const parts = [`Round ${round}: map gaps; fix them, then stop.`];
+  if (headerless.length > 0) parts.push(`Add a header comment (what the file does, traps, invariants):\n${pathList(headerless)}`);
   if (staleOverviews.length > 0) {
     const directoryName = (directory: string) => (directory === "" ? "the root" : directory);
     const reasonText = (reason: StaleReason) => `${reason.kind} ${reason.path}`;
     const overviews = staleOverviews.map(({ directory, reasons }) => `- ${directoryName(directory)}: ${reasons.map(reasonText).join(", ")}`).join("\n");
-    parts.push(`Directory overviews your change made stale; read each with map_read (directories), then map_write it: directory and base alone confirm it, a new summary and description replace it when it no longer holds:\n${overviews}`);
+    parts.push(`Stale overviews: map_read each, then map_write with its base (alone confirms, new summary replaces):\n${overviews}`);
   }
-  if (staleNotes.length > 0) {
-    const files = staleNotes.map((path) => `- ${path}`).join("\n");
-    parts.push(`Files whose note is stale; the task does not merge while one is. Read each note with map_read (files), then map_write it: rewrite the note when it no longer holds, else confirm it:\n${files}`);
-  }
-  parts.push("Then stop.");
-  return parts.join("\n\n");
+  if (staleNotes.length > 0) parts.push(`Stale notes, which block the merge: map_read each, then map_write a new note or confirm it:\n${pathList(staleNotes)}`);
+  return parts.join("\n");
 }
 
 /**
@@ -419,22 +420,23 @@ export function mapGapsFeedback(round: number, { headerless, staleOverviews, sta
  * rebase is still in progress in the task worktree, the coder finishes it.
  */
 export function conflictFeedback(round: number, branch: string, files: string[], leftOpen: boolean, stack: string | null = null): string {
-  const list = files.map((path) => `- ${path}`).join("\n");
   const rebase = stack ? `git rebase --onto refs/heads/${branch} ${stack}` : `git rebase refs/heads/${branch}`;
-  const steps = leftOpen
-    ? "A rebase is still in progress in the task worktree. Resolve the conflicts, `git add` the files and run `GIT_EDITOR=true git rebase --continue` until the rebase is done, then stop."
-    : `Run \`${rebase}\`, resolve the conflicts, \`git add\` the files, run \`GIT_EDITOR=true git rebase --continue\` until the rebase is done, then stop.`;
-  return `Round ${round}: the task branch conflicts with ${branch}. Conflicting files:\n${list || "- (none listed)"}\n${steps}`;
+  const start = leftOpen ? "A rebase is in progress: resolve" : `Run \`${rebase}\`, resolve`;
+  const steps = `${start}, \`git add\`, \`GIT_EDITOR=true git rebase --continue\` until done, then stop.`;
+  return `Round ${round}: the task branch conflicts with ${branch}. ${steps}\n${pathList(files) || "- (none listed)"}`;
 }
 
 export function conflictMarkersFeedback(round: number, files: string[]): string {
-  const list = files.map((path) => `- ${path}`).join("\n");
-  return `Round ${round}: these files hold the conflict markers of a merge (\`<<<<<<<\`, \`=======\`, \`>>>>>>>\`), which never land:\n${list}\nResolve each conflict so both sides' changes are kept as intended, remove the markers, then stop.`;
+  return `Round ${round}: merge conflict markers left; resolve each keeping both sides' intent, remove the markers, then stop:\n${pathList(files)}`;
 }
 
-/** The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. */
+/**
+ * The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. Each
+ * finding is cut to its first line; `tasks.get` answers them whole (`review.findings`).
+ */
 export function reviewFeedback(round: number, findings: Finding[]): string {
-  return `Round ${round}: the review found problems. Fix every blocker and major finding, then stop.\n\n${rejectingLines(findings)}`;
+  const firstLines = findings.map((finding) => ({ ...finding, text: finding.text.trim().split("\n")[0] ?? "" }));
+  return `Round ${round}: fix every finding, then stop. In full: \`tasks.get\` of your task, review.findings.\n${rejectingLines(firstLines)}`;
 }
 
 /** The blocker and major findings, one line each. */

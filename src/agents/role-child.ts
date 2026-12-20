@@ -15,19 +15,22 @@
  *   slot wait goes with the first run in a lease only (`slotWaits`, keyed by the leased slot object)
  * A thread run:
  * - Workspace: the session's folder when it points at the slot, else the slot folder; never the resolved path
- * - First run of a session: `runRole` with the briefing (`threadBriefing`: the system parts not in the role file) and
- *   the prompt; `<dir>/thread.json` maps the factory session id to the engine's. A later run (a rate-limit rerun, the
- *   orchestrator's next turns) sends its prompt to that thread; a deleted thread starts a new one
+ * - First run of a session: `runRole` on the tier's harness (`threadHarness`) with the briefing (`threadBriefing`: the
+ *   system parts not in the role file) and the prompt; `recordSessionThread` (`agent-runs.ts`) adds the engine's
+ *   session to the factory session's threads. A later run (a rate-limit rerun, the orchestrator's next turns) sends
+ *   its prompt to the last thread; a deleted thread starts a new one
  * - The turn's output schema: `RoleLaunch.outputSchema`, else the role file's handoff
  * - Its thread record (`tool-server.ts`) is written before each run: in the grant's bind on a new thread
- * - Events reach `onEvent` when the turn ended, mapped from the transcript to Pi's shapes and appended to a Pi-shaped
- *   session file (views and cost readers read it); a cancel interrupts the turn at once
- * - Scout, reviewer and architect threads are revoked after their last run (`ONE_RUN_ROLES`): a reviewer's context
- *   never holds an earlier review's diff
+ * - Events reach `onEvent` when the turn ended, mapped from the transcript to Pi's shapes (`thread-transcript.ts`);
+ *   nothing is written to a session file: views and cost readers read the thread (`agentSessionEntries`); a cancel
+ *   interrupts the turn at once
+ * - Scout, reviewer and architect calls (`ONE_RUN_ROLES`) each start a new thread, resumed only by their own rate-limit
+ *   reruns, and revoke it after: a reviewer's context never holds an earlier review's diff. The session keeps every
+ *   thread listed, so each run stays readable
  */
-import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EngineError, loadRole, runRole, type Engine, type Json, type JsonSchema, type ModelId, type Role, type SessionId, type TranscriptItem, type TurnId, type TurnResult, type TurnUsage } from "harness-bridge";
+import { EngineError, loadRole, runRole, type Engine, type HarnessId, type Json, type JsonSchema, type ModelId, type Role, type SessionId, type TurnId, type TurnResult } from "harness-bridge";
 import type { ToolGrant, ToolServer } from "harness-bridge/tools";
 import { connectEngine } from "../base/engine.ts";
 import { ROLES_DIR } from "./prompts.ts";
@@ -40,11 +43,13 @@ import { acquireSlot, type PiSlot, type SaveDeadHolderWork, type SlotOwner } fro
 import type { SlotCheckout, SlotDependencies } from "../pool/pi-slots-folder.ts";
 import { AGENT_ROLE_ENV, ROLES, type AgentRole, type RoleRow } from "./agent-roles.ts";
 import { factParts } from "./context-launcher.ts";
-import { recordAgentLaunch, sessionFile, type AgentCaller } from "./agent-runs.ts";
+import { recordAgentLaunch, recordSessionThread, sessionFile, sessionThread, type AgentCaller } from "./agent-runs.ts";
+import { piEvents, piMessages, transcriptItems } from "./thread-transcript.ts";
+import { threadHarness } from "../base/settings.ts";
 import { runCommand } from "../base/run.ts";
 import { lastSlotDir, moveSession, sessionFolder } from "../base/session-move.ts";
 import type { AgentLaunch } from "../answers.ts";
-import { cacheHitRate, FactoryError, ifMissing, jsonLines, piUsage, writeAtomic } from "../base/util.ts";
+import { cacheHitRate, FactoryError, piUsage, writeAtomic } from "../base/util.ts";
 
 /** Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. */
 export const RATE_LIMIT_RETRIES = 5;
@@ -61,12 +66,6 @@ type ReadOnlyRole = "reviewer" | "orchestrator" | "architect" | "scout";
 
 /** Roles whose thread serves one run: revoked when it ends. The others keep theirs for their wave. */
 const ONE_RUN_ROLES: ReadonlySet<ReadOnlyRole> = new Set(["scout", "reviewer", "architect"]);
-
-/** Per session dir: factory session id -> engine session id of its thread. */
-const THREADS_FILE = "thread.json";
-
-/** How a thread's harness names a tool of the factory's tool server; events carry the bare name, as on Pi. */
-const SERVER_TOOL_PREFIX = `mcp__${TOOL_SERVER_NAME}__`;
 
 /** A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. */
 export interface RoleLaunch {
@@ -112,8 +111,11 @@ export function rateLimitError(events: readonly PiEvent[]): string | null {
   return RATE_LIMIT_PATTERN.test(last.errorMessage) ? last.errorMessage : null;
 }
 
+/** The wait before the rerun after the `retry`-th rate limit (0 first); `FACTORY_RATE_LIMIT_WAIT_MS` sets the first. */
+export const rateLimitWaitMs = (retry: number): number => (Number(process.env.FACTORY_RATE_LIMIT_WAIT_MS) || FIRST_RATE_LIMIT_WAIT_MS) * 2 ** retry;
+
 /** Sleeps `ms`, ending within a second once `cancelled()`; answers whether it slept to the end. */
-async function waitUnlessCancelled(ms: number, cancelled: () => boolean): Promise<boolean> {
+export async function waitUnlessCancelled(ms: number, cancelled: () => boolean): Promise<boolean> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (cancelled()) return false;
@@ -180,21 +182,23 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
  */
 export async function runRoleChild(role: ReadOnlyRole, input: RoleLaunch): Promise<RoleRun | null> {
   const engine = await connectEngine(input.log);
+  // A one-run role never resumes the thread of an earlier call: only one this call starts.
+  const earlierThread = engine !== null && ONE_RUN_ROLES.has(role) ? await sessionThread({ dir: input.dir, id: input.sessionId }) : null;
   try {
-    return await runWithRetries(role, input, engine);
+    return await runWithRetries(role, input, engine, earlierThread);
   } finally {
-    if (engine !== null && ONE_RUN_ROLES.has(role)) await forgetThread(input);
+    if (engine !== null && ONE_RUN_ROLES.has(role)) await revokeOwnThread(input, earlierThread);
   }
 }
 
-async function runWithRetries(role: ReadOnlyRole, input: RoleLaunch, engine: Engine | null): Promise<RoleRun | null> {
+async function runWithRetries(role: ReadOnlyRole, input: RoleLaunch, engine: Engine | null, earlierThread: SessionId | null): Promise<RoleRun | null> {
   let isSystemPromptWritten = false;
   for (let retry = 0; ; retry++) {
-    const run = await runRoleChildOnce(role, input, engine);
+    const run = await runRoleChildOnce(role, input, engine, earlierThread);
     isSystemPromptWritten ||= run.isSystemPromptWritten;
     const error = rateLimitError(run.events);
     if (error === null || retry === RATE_LIMIT_RETRIES) return { ...run, isSystemPromptWritten };
-    const waitMs = (Number(process.env.FACTORY_RATE_LIMIT_WAIT_MS) || FIRST_RATE_LIMIT_WAIT_MS) * 2 ** retry;
+    const waitMs = rateLimitWaitMs(retry);
     input.log(`the ${role} hit a rate limit (${error}): retry ${retry + 1} of ${RATE_LIMIT_RETRIES} in ${Math.round(waitMs / 1000)}s`);
     if (!(await waitUnlessCancelled(waitMs, input.cancelled))) return null;
   }
@@ -205,20 +209,21 @@ export type ComposedPrompt = { text: string; parts: ContextPartRecord[] };
 
 export const composedPrompt = (context: { first: string; parts: ContextPartRecord[] }): ComposedPrompt => ({ text: context.first, parts: context.parts.filter((part) => !part.stable) });
 
-async function runRoleChildOnce(role: ReadOnlyRole, input: RoleLaunch, engine: Engine | null): Promise<RoleRun> {
+async function runRoleChildOnce(role: ReadOnlyRole, input: RoleLaunch, engine: Engine | null, earlierThread: SessionId | null): Promise<RoleRun> {
   const folder = input.slot.dir;
   await mkdir(input.dir, { recursive: true });
   // A branch checked out here could be moved by a merge during the run and read as the child's edit.
   const headName = await git(runCommand, folder, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (headName !== "HEAD") throw new FactoryError("failed", `the ${role}'s pi-slot ${folder} has branch ${headName} checked out; a role child runs at a detached checkout`);
   const systemPromptFile = join(input.dir, SYSTEM_PROMPT_FILE);
-  const existingSession = await sessionFile({ dir: input.dir, id: input.sessionId });
+  const session = { dir: input.dir, id: input.sessionId };
+  // A thread session has no session file: its threads say that it started.
+  const isSessionStarted = (await sessionFile(session)) !== null || (await sessionThread(session)) !== null;
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
-  const isFileDue = existingSession === null || isFileMissing;
+  const isFileDue = !isSessionStarted || isFileMissing;
   const context = await compose(role, { root: folder, rolePrompt: input.rolePrompt, ...(isFileDue ? input.systemMap : undefined) });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   const systemPrompt = await readFile(systemPromptFile, "utf8");
-  const session = { dir: input.dir, id: input.sessionId };
   const at = new Date().toISOString();
   const parts = launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt);
   await recordContext(session, { type: "launch", at, role: input.agentRole, parts });
@@ -230,7 +235,7 @@ async function runRoleChildOnce(role: ReadOnlyRole, input: RoleLaunch, engine: E
   const launch = await recordRoleLaunch(input, assignment, parts);
   const startedAt = Date.now();
   const sink = eventSink(input, launch, async (usage) => recordContext(session, { type: "first_answer", cacheShare: cacheHitRate(piUsage(usage)) }));
-  const { events, end, handoff } = engine === null ? { ...(await runInHost(input, assignment, sink)), handoff: null } : await runThread(engine, role, input, assignment, threadBriefing(context.parts), sink);
+  const { events, end, handoff } = engine === null ? { ...(await runInHost(input, assignment, sink)), handoff: null } : await runThread(engine, role, input, assignment, threadBriefing(context.parts), sink, earlierThread);
   const durationMs = Date.now() - startedAt;
   await launch.exited();
   const finish = { head: await head(), tree: await snapshotTree(runCommand, folder) };
@@ -311,17 +316,17 @@ async function runInHost(input: RoleLaunch, assignment: Assignment, { events, de
 type StartedTurn = { thread: SessionId; ended: Promise<{ turn: TurnId; result: TurnResult }> };
 
 /**
- * One turn of the session's thread: resumed when `thread.json` names a live one, else started from the role's file.
- * A start the engine or the tool server refuses ends `failed`.
+ * One turn of the session's thread: resumed when `thread.json` names a live one other than `earlierThread`, else
+ * started from the role's file. A start the engine or the tool server refuses ends `failed`.
  */
-async function runThread(engine: Engine, role: ReadOnlyRole, input: RoleLaunch, assignment: Assignment, briefing: string, { events, deliver }: EventSink): Promise<RunOutcome> {
+async function runThread(engine: Engine, role: ReadOnlyRole, input: RoleLaunch, assignment: Assignment, briefing: string, { events, deliver }: EventSink, earlierThread: SessionId | null): Promise<RunOutcome> {
   const roleFile = await loadRole(join(ROLES_DIR, `${role}.role.md`));
   const outputSchema = input.outputSchema ?? roleFile.handoffSchema;
   const workspace = await threadWorkspace(input);
   const record: ThreadRecord = { role: input.agentRole, systemPrompt: assignment.systemPrompt, values: { ...assignment.values, [AGENT_ROLE_ENV]: input.agentRole }, startedAt: Date.now(), workspace };
   let started: StartedTurn;
   try {
-    const thread = await resumableThread(engine, input);
+    const thread = await resumableThread(engine, input, earlierThread);
     started = thread === null ? await startThread(engine, { ...roleFile, handoffSchema: outputSchema, hasHandoff: outputSchema !== null }, input, briefing, record) : await resumeThread(engine, thread, input, outputSchema, record);
   } catch (error) {
     if (!(error instanceof EngineError || error instanceof FactoryError)) throw error;
@@ -330,9 +335,7 @@ async function runThread(engine: Engine, role: ReadOnlyRole, input: RoleLaunch, 
   try {
     const { turn, result } = await endedOrInterrupted(started.ended, input.cancelled, () => engine.interrupt(started.thread));
     const turnItems = (await transcriptItems(engine, started.thread)).filter((item) => item.turn === turn);
-    const messages = piMessages(turnItems, result, input.agent.model);
-    await appendSessionFile(input, workspace, messages);
-    for (const event of piEvents(messages)) await deliver(event);
+    for (const event of piEvents(piMessages(turnItems, result, input.agent.model))) await deliver(event);
     const handoff = result.status === "completed" && outputSchema !== null ? (result.output ?? null) : null;
     return { events, end: threadEnd(result), handoff };
   } catch (error) {
@@ -344,45 +347,25 @@ async function runThread(engine: Engine, role: ReadOnlyRole, input: RoleLaunch, 
 
 /** A new thread of `roleFile` with its first turn; its record is written as its tool grant is bound, before the turn. */
 async function startThread(engine: Engine, roleFile: Role, input: RoleLaunch, briefing: string, record: ThreadRecord): Promise<StartedTurn> {
-  const grantRequest = { role: roleFile.name, tools: roleFile.serverTools[TOOL_SERVER_NAME] ?? [] };
-  const server = await toolServerFor(grantRequest);
-  let issued: ToolGrant | undefined;
-  let isGrantSettled = false;
-  const recordingServer: ToolServer = {
-    ...server,
-    issue(grant) {
-      const own = server.issue(grant);
-      issued = own;
-      const bind = async (session: SessionId) => {
-        isGrantSettled = true;
-        await writeThreadRecord(session, record);
-        await own.bind(session);
-      };
-      const revoke = async () => {
-        isGrantSettled = true;
-        await own.revoke();
-      };
-      return { ...own, bind, revoke };
-    },
-  };
+  const tools = await recordingToolServer({ role: roleFile.name, tools: roleFile.serverTools[TOOL_SERVER_NAME] ?? [] }, record);
   let run: Awaited<ReturnType<typeof runRole>>;
   try {
     run = await runRole(engine, roleFile, {
       workspace: record.workspace,
       task: input.prompt,
       ...(briefing === "" ? {} : { briefing }),
+      harness: threadHarness(input.agent.tier) as HarnessId,
       model: input.agent.model as ModelId,
       ...(input.agent.thinking === null ? {} : { thinking: input.agent.thinking }),
       title: input.handle,
-      toolServers: [recordingServer],
+      toolServers: [tools.server],
     });
   } catch (error) {
-    // The tool server keeps an unsettled grant for the life of the machine-wide process; runRole revokes its own failures.
-    if (!isGrantSettled) await (issued ?? server.issue(grantRequest)).revoke();
+    await tools.revokeUnsettled();
     throw error;
   }
   const thread = run.session.id;
-  await writeThreads(input.dir, { ...(await readThreads(input.dir)), [input.sessionId]: thread });
+  await recordSessionThread({ dir: input.dir, id: input.sessionId }, thread);
   // The handoff settles with the turn; the result itself (usage included) is read from the engine.
   const ended = run.handoff.then(
     () => endedFirstTurn(engine, thread),
@@ -432,20 +415,46 @@ async function threadWorkspace(input: RoleLaunch): Promise<string> {
   return (await lastSlotDir(session)) === input.slot.dir ? sessionFolder(session) : input.slot.dir;
 }
 
+/**
+ * The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before
+ * the first run. `revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the
+ * machine-wide tool server would keep it for the life of its process (runRole revokes its own failures).
+ */
+export async function recordingToolServer(grant: { role: string; tools: readonly string[] }, record: ThreadRecord): Promise<{ server: ToolServer; revokeUnsettled(): Promise<void> }> {
+  const server = await toolServerFor(grant);
+  let issued: ToolGrant | undefined;
+  let isSettled = false;
+  const recording: ToolServer = {
+    ...server,
+    issue(requested): ToolGrant {
+      const own = server.issue(requested);
+      issued = own;
+      const bind = async (thread: SessionId) => {
+        isSettled = true;
+        await writeThreadRecord(thread, record);
+        await own.bind(thread);
+      };
+      const revoke = async () => {
+        isSettled = true;
+        await own.revoke();
+      };
+      return { ...own, bind, revoke };
+    },
+  };
+  const revokeUnsettled = async () => {
+    if (!isSettled) await (issued ?? server.issue(grant)).revoke();
+  };
+  return { server: recording, revokeUnsettled };
+}
+
 async function writeThreadRecord(thread: SessionId, record: ThreadRecord): Promise<void> {
   await writeAtomic(threadRecordPath(thread), JSON.stringify(record));
 }
 
-async function readThreads(dir: string): Promise<Record<string, SessionId>> {
-  return JSON.parse(await ifMissing(readFile(join(dir, THREADS_FILE), "utf8"), "{}")) as Record<string, SessionId>;
-}
-
-const writeThreads = (dir: string, threads: Record<string, SessionId>) => writeAtomic(join(dir, THREADS_FILE), JSON.stringify(threads));
-
-/** The session's thread to resume; null when it has none or the engine deleted it. */
-async function resumableThread(engine: Engine, input: RoleLaunch): Promise<SessionId | null> {
-  const thread = (await readThreads(input.dir))[input.sessionId];
-  if (thread === undefined) return null;
+/** The session's thread to resume; null when it has none but `earlierThread` or the engine deleted it. */
+async function resumableThread(engine: Engine, input: RoleLaunch, earlierThread: SessionId | null): Promise<SessionId | null> {
+  const thread = await sessionThread({ dir: input.dir, id: input.sessionId });
+  if (thread === null || thread === earlierThread) return null;
   const isDeleted = await engine.getSession(thread).then(
     () => false,
     (error: unknown) => {
@@ -456,84 +465,9 @@ async function resumableThread(engine: Engine, input: RoleLaunch): Promise<Sessi
   return isDeleted ? null : thread;
 }
 
-/** Revokes the session's thread (its tokens and record) and drops it from `thread.json`: a later run starts a new one. */
-async function forgetThread(input: RoleLaunch): Promise<void> {
-  const { [input.sessionId]: thread, ...others } = await readThreads(input.dir);
-  if (thread === undefined) return;
+/** Revokes the thread this call started (its tokens and record); `thread.json` keeps it listed, so its run stays readable. */
+async function revokeOwnThread(input: RoleLaunch, earlierThread: SessionId | null): Promise<void> {
+  const thread = await sessionThread({ dir: input.dir, id: input.sessionId });
+  if (thread === null || thread === earlierThread) return;
   await revokeThread(thread);
-  await writeThreads(input.dir, others);
-}
-
-async function transcriptItems(engine: Engine, thread: SessionId): Promise<TranscriptItem[]> {
-  const items: TranscriptItem[] = [];
-  let page = await engine.transcript(thread);
-  items.push(...page.items);
-  while (page.nextCursor !== null) {
-    page = await engine.transcript(thread, { cursor: page.nextCursor });
-    items.push(...page.items);
-  }
-  return items;
-}
-
-type PiMessage = Record<string, unknown> & { role: string };
-
-const ZERO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { total: 0 } };
-
-function piMessageUsage(usage: TurnUsage) {
-  const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd } = usage;
-  const totalTokens = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
-  return { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens, totalTokens, cost: { total: costUsd ?? 0 } };
-}
-
-/**
- * A turn's transcript items as Pi messages: a user message, one assistant message per text or tool call, one tool
- * result per result, and for a failed turn an assistant error (so `rateLimitError` reads it as on Pi). The turn's
- * usage goes on its first assistant message, the others have none: sums and the first answer's cache share hold.
- */
-function piMessages(items: readonly TranscriptItem[], result: TurnResult, model: string): PiMessage[] {
-  const slash = model.indexOf("/");
-  const assistant = (content: Json[], stopReason: string, timestamp: number): PiMessage => ({ role: "assistant", content, provider: model.slice(0, slash), model: model.slice(slash + 1), usage: ZERO_USAGE, stopReason, timestamp });
-  const toolNames = new Map<string, string>();
-  const messages: PiMessage[] = [];
-  for (const item of items) {
-    const timestamp = Date.parse(item.at);
-    if (item.type === "user") messages.push({ role: "user", content: item.content.filter((part) => part.type === "text"), timestamp });
-    if (item.type === "assistant") messages.push(assistant([{ type: "text", text: item.text }], "stop", timestamp));
-    if (item.type === "tool_call") {
-      const name = item.name.startsWith(SERVER_TOOL_PREFIX) ? item.name.slice(SERVER_TOOL_PREFIX.length) : item.name;
-      toolNames.set(item.callId, name);
-      messages.push(assistant([{ type: "toolCall", id: item.callId, name, arguments: item.input }], "toolUse", timestamp));
-    }
-    if (item.type === "tool_result") messages.push({ role: "toolResult", toolCallId: item.callId, toolName: toolNames.get(item.callId) ?? "", content: [{ type: "text", text: item.output }], isError: item.isError, timestamp });
-  }
-  if (result.status === "failed") messages.push({ ...assistant([], "error", Date.now()), errorMessage: result.message });
-  const firstAnswer = messages.find((message) => message.role === "assistant");
-  if (firstAnswer !== undefined && result.status === "completed" && result.usage !== null) firstAnswer.usage = piMessageUsage(result.usage);
-  return messages;
-}
-
-/** Pi's events of `messages`: each one's `message_end`, a tool result's `tool_execution_end` before it. */
-function piEvents(messages: readonly PiMessage[]): PiEvent[] {
-  return messages.flatMap((message): PiEvent[] => {
-    const end = { type: "message_end", message };
-    if (message.role !== "toolResult") return [end];
-    const { toolCallId, toolName, isError, content } = message;
-    return [{ type: "tool_execution_end", toolCallId, toolName, isError, result: { content } }, end];
-  });
-}
-
-/** Appends `messages` to the session's Pi-shaped file, created with Pi's header (cwd: the workspace) when missing. */
-async function appendSessionFile(input: RoleLaunch, workspace: string, messages: readonly PiMessage[]): Promise<void> {
-  const existing = await sessionFile({ dir: input.dir, id: input.sessionId });
-  const now = new Date().toISOString();
-  const path = existing ?? join(input.dir, `${now.replace(/[:.]/g, "-")}_${input.sessionId}.jsonl`);
-  const header = { type: "session", version: 3, id: input.sessionId, timestamp: now, cwd: workspace };
-  const entries: Record<string, unknown>[] = existing === null ? [header] : [];
-  let parentId = existing === null ? null : ((jsonLines<{ id?: string }>(await readFile(existing, "utf8")).at(-1)?.id ?? null));
-  for (const message of messages) {
-    const id = crypto.randomUUID().slice(0, 8);
-    entries.push({ type: "message", id, parentId, timestamp: new Date(message.timestamp as number).toISOString(), message });
-    parentId = id;
-  }
-  await appendFile(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
 }

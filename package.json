@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-schema": "1.10.0",
-    "harness-bridge": "git+ssh://git@github.com/patrickab/harness-bridge.git#815d52432bcb79b18f68e74b65f841ecdaf23697",
+    "harness-bridge": "git+ssh://git@github.com/patrickab/harness-bridge.git#50df860128d4d3e12bd73af4a8af493f218cd16d",
     "memory-store": "github:patrickab/memory-store#fbb9210e5f1fa94f8f095c8eceb555ff279a4559",
     "repo-map": "github:patrickab/repo-map#0ac8de53159717e30792a3a4f594bb5ef7f6c203"
   }

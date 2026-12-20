@@ -7,16 +7,18 @@
  *   `beforeFirstTask`, and a coder's `waiting_answer` time (`spentUntil`, as `WaveTime.waiting`) added to its `waitingMs`
  * - A task's state spans come from its session's `factory-task`, `factory-state` and `factory-gate` entries; gate time
  *   is its own `gates` span, never `running`
+ * - Every session's entries come from `agentSessionEntries`: a thread's transcript reads as a Pi session's file
  * - Works with `session-figures.ts`, `wave-flow.ts` and `role-figures.ts`; no agent's brief or notice gets the table
  */
 import type { AgentRow, AgentType, RoleSum, State, WaveTable, WaveTableRow } from "../answers.ts";
-import { agentSessions, readAgentRecords, sessionFile, type AgentRecord } from "../agents/agent-runs.ts";
+import { dirname } from "node:path";
+import { agentSessions, readAgentRecords, type AgentRecord } from "../agents/agent-runs.ts";
+import { agentSessionEntries } from "../agents/thread-transcript.ts";
 import { CHARS_PER_TOKEN } from "../agents/agent-contexts.ts";
 import { callUsage, sumKnown } from "../agents/metrics.ts";
 import { outputBeforeFirstFileChange, sessionFigures, sumFigures } from "../agents/session-figures.ts";
 import { waveFlow, type FlowState, type FlowTask, type Span } from "../agents/wave-flow.ts";
 import type { ScoutView } from "../agents/scouts.ts";
-import { sessionEntries } from "../task/session-inbox.ts";
 import { isFinal } from "../task/state.ts";
 import { readScouts, type TaskLook } from "../task/task-views.ts";
 import { coderFigures, orchestratorFigures, reviewerFigures, scoutFigures } from "./role-figures.ts";
@@ -58,7 +60,7 @@ export async function computeWaveTable(look: WaveLook): Promise<WaveTable> {
   const tasksById = new Map(
     await Promise.all(
       [...looks].map(async ([key, task]) => {
-        const entries = task.view.sessionPath === null ? null : await sessionEntries(task.view.sessionPath);
+        const entries = task.view.sessionPath === null ? null : await agentSessionEntries({ dir: dirname(task.view.sessionPath), id: task.view.sessionId });
         return [task.view.id, { look: task, entries, waitingAnswerMs: spents.get(key)?.waiting_answer ?? 0 }] as const;
       }),
     ),
@@ -110,11 +112,10 @@ async function tableRow(agent: AgentRow, reads: TableReads): Promise<WaveTableRo
   return row;
 }
 
-/** The entries of every session the records name for `handle`, each file whole and in launch order; null without a file. */
+/** The entries of every session the records name for `handle`, each whole and in launch order; null without any. */
 async function agentEntries(records: readonly AgentRecord[], handle: string): Promise<Entry[] | null> {
-  const paths = (await Promise.all(agentSessions(records, handle).map(sessionFile))).filter((path) => path !== null);
-  if (paths.length === 0) return null;
-  return (await Promise.all(paths.map((path) => sessionEntries(path)))).flat();
+  const entries = (await Promise.all(agentSessions(records, handle).map(agentSessionEntries))).flat();
+  return entries.length === 0 ? null : entries;
 }
 
 /** The orchestrator's calls before the wave's first task started, and the wave's time until then; null before one. */

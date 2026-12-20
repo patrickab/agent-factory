@@ -70,10 +70,10 @@ const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_REVIEWER, PROMPT_READ_ON
 const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash"];
 // pi-context-prune's tools: only the long-lived orchestrator prunes its context; the other roles' sessions are short
 const PRUNING_TOOLS = ["context_prune", "context_fold", "context_tree_query"];
-// A user extension's tool stays visible to the roles that edit files
+// A user extension's tool stays visible to the roles that edit files. `scout` serves their t3 threads: a coder's Pi loads none
 const EDITING_TOOLS = {
   actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"] as const,
-  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"],
+  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note", "scout"],
   otherTools: "every-loaded",
 } satisfies RoleTools;
 const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;

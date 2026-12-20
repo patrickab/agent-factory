@@ -8,15 +8,14 @@ import { join } from "node:path";
 import { callServerTool, fakePiPrompt, reply, writeFakePiLauncher, writeFileToolCall } from "../../node_modules/harness-bridge/test/support/fakePi.ts";
 import { startT3Server } from "../../node_modules/harness-bridge/test/support/t3Server.ts";
 import { lockHeld } from "../base/lock.ts";
-import { sessionFolder } from "../base/session-move.ts";
 import { agentConfigPath } from "../base/settings.ts";
 import { stopProcesses } from "../base/spawn.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
 import type { PiSlot } from "../pool/pi-slots.ts";
 import { caseDir, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
-import { sessionEntries } from "../task/session-inbox.ts";
 import { sessionFile } from "./agent-runs.ts";
+import { agentSessionEntries } from "./thread-transcript.ts";
 import { runRoleChild, withRoleSlot, type RoleLaunch } from "./role-child.ts";
 import { toolServerPaths } from "./tool-server.ts";
 
@@ -77,7 +76,7 @@ test(
 );
 
 test(
-  "with an engine the scout runs as a thread: typed handoff, Pi-shaped events and session file, its edit put back",
+  "with an engine the scout runs as a thread: typed handoff, Pi-shaped events, no session file, its edit put back",
   async () => {
     const t3 = await startT3Server({ providerConfig: { "pi-bare": { binaryPath: await writeFakePiLauncher(mkdtempSync(join(caseDir, "fake-pi-"))) } } });
     try {
@@ -99,8 +98,8 @@ test(
       expect(run.edited).toContain("stray.txt");
       expect(existsSync(join(slotDir, "stray.txt"))).toBe(false);
 
-      const [header, ...entries] = await sessionEntries(await sessionFile(session));
-      expect(header).toMatchObject({ type: "session", id: session.id, cwd: sessionFolder(session) });
+      expect(await sessionFile(session)).toBeNull();
+      const entries = await agentSessionEntries(session);
       expect(entries.map((entry) => (entry.message as { role: string }).role)).toContain("toolResult");
     } finally {
       await stopToolServer();

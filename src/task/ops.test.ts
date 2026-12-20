@@ -80,6 +80,7 @@ function fake(cwd: string) {
     sessionId: () => "ops-test",
     contextSession: () => ({ dir: join(scratch, `sessions-${counter}`), id: "ops-test" }),
     wave: async () => null,
+    retitle: async () => undefined,
   };
   const states = () => entries.filter((entry) => entry.customType === "factory-state").map((entry) => `${entry.data.state}/${entry.data.reason}`);
   /** Puts a task in `state` into the session, as its entries would. */

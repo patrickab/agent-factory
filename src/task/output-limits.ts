@@ -7,6 +7,7 @@
  * - Each telling is a `custom_message` entry of its own type: told once per span, a new span may be told again
  * - The stop told in the current round means: no more tool calls, the round ends blocked with `OUTPUT_LIMIT_REASON`
  *   (`pi/task-session.ts` acts on it); `outputSpan` also serves the orchestrator's notice with its own span and type
+ * - A thread coder (`thread-task.ts`) has only the stop: `isStopDue` adds its active run's output, which no entry holds yet
  */
 import type { Settings } from "../answers.ts";
 import { isRecord } from "../base/util.ts";
@@ -14,6 +15,8 @@ import { FILE_CHANGE_TOOLS } from "../agents/session-figures.ts";
 
 /** The reason a task rests `blocked` with after its stop. */
 export const OUTPUT_LIMIT_REASON = "output limit";
+/** Why a tool call after the stop is refused. */
+export const OUTPUT_STOP_REFUSAL = "the round reached its output limit: write your handoff as text, no tool call";
 export const OUTPUT_REPORT_TYPE = "factory-output-report";
 export const OUTPUT_STOP_TYPE = "factory-output-stop";
 
@@ -58,6 +61,13 @@ const opensReport = (entry: SessionEntry): boolean => opensRound(entry) || calls
 /** Whether the stop was told in the current round: the agent's tool calls are refused and its round ends blocked. */
 export function isOutputStopped(entries: Iterable<SessionEntry>): boolean {
   return outputSpan(entries, opensRound, OUTPUT_STOP_TYPE).isTold;
+}
+
+/** Whether the round's output, `entries` plus an active run's `runOutputTokens`, reached an untold stop under `settings`. */
+export function isStopDue(entries: Iterable<SessionEntry>, runOutputTokens: number, settings: Settings): boolean {
+  const { outputStopTokens = 0 } = settings;
+  const round = outputSpan(entries, opensRound, OUTPUT_STOP_TYPE);
+  return outputStopTokens > 0 && !round.isTold && round.tokens + runOutputTokens >= outputStopTokens;
 }
 
 /** The telling due now under the task's settings, null when none; a limit absent or 0 never fires. */

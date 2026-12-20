@@ -12,6 +12,8 @@
  * - Every run records its run facts (`recordLaunch`) before the agent starts: its system parts here, the plugin adds
  *   the role part and first message of a start (`ops.ts`); wave and plan from the task record
  * - A wave's task links the wave's cross-repository dependencies into its slot (`waveSlotDependencies`)
+ * - With a t3 engine (`connectEngine`) the agent is a thread in the same slot, and this process runs the task flow the
+ *   factory plugin runs on Pi (`thread-task.ts`); run facts and records as on Pi
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "../answers.ts";
@@ -21,7 +23,11 @@ import { contractCheck } from "../wave/contracts.ts";
 import { compose, factParts } from "../agents/context-launcher.ts";
 import { recordContext } from "../agents/agent-contexts.ts";
 import { acquireSlot, lookPiSlots, type PiSlot } from "../pool/pi-slots.ts";
-import { recordLaunch, startAgent, type AgentRun, type Assignment, type PiEvent, type SlotWait } from "../pool/pi-slot-host.ts";
+import { isAssistantEnd, recordLaunch, startAgent, type AgentRun, type Assignment, type PiEvent, type SlotWait } from "../pool/pi-slot-host.ts";
+import { connectEngine } from "../base/engine.ts";
+import { retitleSessionTask, sessionWave } from "../pi/task-session.ts";
+import * as syncFacts from "../plan/sync-facts.ts";
+import { LEAVES_REST, runThreadTask } from "./thread-task.ts";
 import { lastSlotDir } from "../base/session-move.ts";
 import { readTask } from "./tasks.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
@@ -60,9 +66,6 @@ export async function taskLaunch(sessionDir: string, sessionId: string, message:
   return rebuild(await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-task"))?.task;
 }
 
-/** The commands that start from a resting state and must leave it before the runner may end. */
-const LEAVES_REST = /^\/factory\s+(retry|reviewed)(\s|$)/;
-
 const START_PREFIX = "/factory start ";
 
 /** The follow-ups of the task's changed contracts (`contractCheck`), null when none; a failed look is logged and says none. */
@@ -84,10 +87,13 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
   let isStopping = false;
   let run: AgentRun | undefined;
   let endRun = () => {};
+  /** Ends a thread task's wait and interrupts its run. */
+  const threadStop = new AbortController();
   const stop = (signal: NodeJS.Signals) => {
     console.error(`runner: ${signal}, stopping the agent`);
     isStopping = true;
     run?.abort();
+    threadStop.abort();
     endRun();
   };
   process.on("SIGTERM", stop);
@@ -141,6 +147,38 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
     await recordAgentLaunch({ handle, role, caller: { kind: "task", id: taskId }, session: contextSession, at: new Date().toISOString() });
     const launchRecord = await recordLaunch({ agent: handle, role, wave: record.wave, plan: record.plan }, assignment, factParts(systemParts), slotWait);
     let firstAnswerRecord: Promise<void> | undefined;
+    const observeLaunch = (event: PiEvent) => {
+      launchRecord.observe(event);
+      if (!isStartRun || firstAnswerRecord !== undefined || !isAssistantEnd(event)) return;
+      const cacheShare = cacheHitRate(piUsage((event.message as { usage?: unknown }).usage));
+      firstAnswerRecord = recordContext(contextSession, { type: "first_answer", cacheShare });
+    };
+    const engine = await connectEngine((line) => console.error(`runner: ${line}`));
+    if (engine !== null) {
+      const code = await runThreadTask(
+        {
+          engine,
+          taskId,
+          role,
+          session: contextSession,
+          slotDir: slot.dir,
+          agent: coder,
+          systemPrompt: composed.system,
+          systemParts,
+          inboxPath,
+          wave: () => sessionWave(sessionId),
+          retitle: (title) => retitleSessionTask(sessionId, title),
+          syncFacts,
+          contractNotes: () => contractNotes(sessionId),
+          onRunEvents: (events) => events.forEach(observeLaunch),
+          signal: threadStop.signal,
+        },
+        message,
+      );
+      await firstAnswerRecord;
+      await launchRecord.exited();
+      return code;
+    }
     let agent: AgentRun;
     try {
       agent = await startAgent({ slot, release: async () => {} }, assignment);
@@ -277,12 +315,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       }
     };
     const onEvent = (event: PiEvent) => {
-      launchRecord.observe(event);
-      const isFirstAnswer = isStartRun && firstAnswerRecord === undefined && event.type === "message_end" && isRecord(event.message) && event.message.role === "assistant";
-      if (isFirstAnswer) {
-        const cacheShare = cacheHitRate(piUsage((event.message as { usage?: unknown }).usage));
-        firstAnswerRecord = recordContext(contextSession, { type: "first_answer", cacheShare });
-      }
+      observeLaunch(event);
       if (event.type === "response") {
         onResponse(event);
       } else if (event.type === "agent_start") {

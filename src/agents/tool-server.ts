@@ -118,6 +118,13 @@ export async function toolServerFor(grant: Grant): Promise<ToolServer> {
     },
     revoke: revokeSession,
     wake: async (session, line) => void (await control({ op: "wake", session, line })),
+    // Status lines and notices come from the tools inside the process; this handle only issues grants to `runRole`.
+    status: () => {
+      throw new FactoryError("invalid", "the tool server's client sets no status line: its tools do");
+    },
+    notice: () => {
+      throw new FactoryError("invalid", "the tool server's client raises no notice: its tools do");
+    },
     // The process is machine-wide and stays up.
     close: async () => {},
   };

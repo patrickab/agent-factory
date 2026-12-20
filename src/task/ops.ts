@@ -9,11 +9,13 @@
  *   left in the main checkout blocks the task instead of ending it done
  * - The start adds the role part and first message to the session's launch: in its context record and as a
  *   `launch_parts` run fact (the runner recorded the `launch` before the agent started)
+ * - Both coder paths run on these: the factory Pi extension (`pi/task-session.ts`) and a t3 thread steered by the task
+ *   runner (`thread-task.ts`); a run's end is `endRound`, then `settleRun`
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { repoStoreName } from "repo-map";
-import { commitMessageFallback, isConventionalTitle } from "./commitmsg.ts";
+import { commitMessageFallback, isConventionalTitle, parseCommitMessage } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "../base/config.ts";
 import { initDraft } from "../base/draft.ts";
 import { coderFirstMessage } from "./launch.ts";
@@ -39,8 +41,8 @@ import {
 import { pushLanded, startLandHook } from "./land-hook.ts";
 import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree, type MergeRecord } from "./merge.ts";
-import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
-import { CommandRunner, type Exec } from "../base/run.ts";
+import { commitAnswerDrafts, messageRoundDrafts, reviewedDrafts, runMerge, runRound, type PipelineSteps, type RoundResult } from "./pipeline.ts";
+import { CommandRunner, runCommand, type Exec } from "../base/run.ts";
 import type { DecisionAsk, MergeData, State } from "../answers.ts";
 import { applyEntry, conflictFeedback, customDraft, FEEDBACK_TYPE, isFinal, mergeFailedPrompt, parseStartPayload, RETRY_PROMPT, stateDraft, type CustomEntry, type Draft, type EntryData, type EntryType, type FeedbackDraft, type MergeIntentData, type Snapshot, type ReviewData, type Task, type Trigger } from "./state.ts";
 import { sessionTask } from "./tasks.ts";
@@ -94,6 +96,17 @@ export interface OpsDeps {
    * task-gate-env), not `merge_gates`: the wave runs those.
    */
   wave(): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[]; key: string | null; plan: string | null } | null>;
+  /** Sets the task's title: its record and, for a wave's task, the wave's. */
+  retitle(title: string): Promise<void>;
+}
+
+/** The commit message ask of a passed round awaiting the coder's answer: the state it passed into, the tree that passed. */
+export type CommitAsk = { passedInto: State; tree: string };
+
+/** The task's worktree section of the coder's context: where its work goes. */
+export async function worktreeSection(cwd: string): Promise<string> {
+  const { primary } = await primaryCheckout(runCommand, cwd);
+  return `Your worktree is ${cwd}: change files only there, with paths relative to it. ${primary} is this repository's main checkout, not yours: a path into it, also in your task, means the same relative path in your worktree.`;
 }
 
 export function newTaskSession(): TaskSession {
@@ -259,6 +272,71 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       return mapGaps(root, paths, { store, commit });
     },
   };
+}
+
+/**
+ * The steps of the round a coder run ended, not aborted: `stopReason` blocks it as it is (an agent error, the output
+ * limit); else the answer `answer` (the run's last text) to the open commit message ask `asked`, unless the coder
+ * changed files with it, else the round's pipeline. Answers its entries and, for a passed round, its commit message ask.
+ */
+export async function endRound(deps: OpsDeps, current: Snapshot, run: { stopReason: string | null; answer: string }, asked: CommitAsk | undefined): Promise<{ result: RoundResult; commitAsk?: CommitAsk }> {
+  const { round, task } = current;
+  const stopped = (reason: string): RoundResult => {
+    const entries: Draft[] = [stateDraft("blocked", round, reason)];
+    // A message queued meanwhile runs right after this run: it gets its round.
+    return deps.hasPendingMessages() ? { entries: [...entries, ...messageRoundDrafts(round)], continue: true } : { entries, continue: false };
+  };
+  if (run.stopReason !== null) return { result: stopped(run.stopReason) };
+  try {
+    const { runner } = deps.session;
+    if (asked && (await snapshotTree(runner.run, deps.cwd)) === asked.tree) {
+      // The coder's subject becomes the title of a task dropped in plain words; a follow-up run keeps the first title.
+      const subject = parseCommitMessage(run.answer)?.title;
+      // A title that cannot be written leaves the old one: the commit still lands.
+      if (subject !== undefined && !isConventionalTitle(task.title) && current.mergedCommit == null) {
+        await deps.retitle(subject).catch((error: unknown) => console.error(`factory: the commit subject did not become the task's title: ${errorText(error)}`));
+      }
+      return { result: commitAnswerDrafts(current, run.answer, asked.passedInto, deps.hasPendingMessages()) };
+    }
+    const result = await runRound(current, pipelineSteps(deps, task, await taskFiles(deps, task), false));
+    if (!result.commitAsk) return { result };
+    return { result, commitAsk: { passedInto: result.commitAsk, tree: await snapshotTree(runner.run, deps.cwd) } };
+  } catch (error) {
+    return { result: stopped(`pipeline_error: ${errorText(error)}`) };
+  }
+}
+
+/**
+ * Rests the task after its coder run ended for good: `ended` is the state the run's round steps left (undefined: none
+ * ran or a later entry moved it), `aborted` whether the run was aborted. True when the round passed and its merge is
+ * due: the caller starts `finishMerge`.
+ */
+export function settleRun(deps: OpsDeps, current: Snapshot, ended: State | undefined, aborted: boolean): boolean {
+  // `running`: no step ended the run. `merging`: the round passed and its merge is due. An aborted run keeps neither,
+  // and no wave review either: the abort may have come while the round's steps ran, which they cannot see.
+  const open = current.state === "running" || ended === "merging" || (ended === "reviewing" && aborted);
+  if (open && deps.session.runner.cancelled) endState(deps, current, "cancelled", "cancelled");
+  else if (open && aborted) endState(deps, current, "blocked", "stopped");
+  else if (ended === "merging") return true;
+  else if (current.state === "running") endState(deps, current, "blocked", "interrupted");
+  deps.setStatus(STATUS_KEY, undefined);
+  deps.session.runner.reset();
+  return false;
+}
+
+/** A `/factory` task verb (`args` without `/factory`): start, init, retry, cancel, reviewed. */
+export async function runTaskVerb(deps: OpsDeps, args: string): Promise<OpResult> {
+  const text = args.trim();
+  const verb = text.split(/\s+/, 1)[0];
+  const rest = text.slice(verb.length).trim();
+  if (verb === "start") return startTask(deps, rest);
+  if (verb === "init") return initConfig(deps);
+  const current = deps.session.snapshot;
+  if (!current) return { ok: false, error: "this session holds no task" };
+  if (verb === "retry") return retryTask(deps, current);
+  if (verb === "cancel") return cancelTask(deps, current);
+  if (verb === "reviewed") return applyReviewed(deps, current, rest);
+  return { ok: false, error: `unknown command "${verb}"` };
 }
 
 /**
