@@ -48,6 +48,18 @@ export interface Finding {
   /** The finding claims `file` is missing from the change or unchanged: checked by the factory against the change's paths. */
   unchanged?: true;
 }
+export const UI_CHECK_RESULTS = ["passed", "failed", "not_checked"] as const;
+export type UiCheckResult = (typeof UI_CHECK_RESULTS)[number];
+/** One check a reviewer ran (or could not run) in the task's running preview; it never rejects on its own. */
+export interface UiCheck {
+  /** What was exercised: a UI check the task's Tests name (its `proves`), or one the reviewer chose. */
+  check: string;
+  result: UiCheckResult;
+  /** Absolute path of the screenshot of a failing check: present exactly when `result` is `failed`. */
+  screenshot?: string;
+  /** What was seen, or why it was not checked. */
+  detail?: string;
+}
 /** A minor finding as stored (`TaskView.minors`, `WaveView.minors`): never starts a round, kept with its review's round. */
 export interface MinorFinding {
   round: number;
@@ -170,6 +182,8 @@ export type WaveReview = {
   verdict: "approved" | "rejected" | "failed";
   status: string;
   findings: Finding[];
+  /** The UI checks of the review; absent when it ran no UI review. */
+  uiChecks?: UiCheck[];
   usage: Usage;
   wallMs: number;
 };

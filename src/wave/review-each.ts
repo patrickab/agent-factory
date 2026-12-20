@@ -14,6 +14,8 @@
  * - A review the runner's stop cut short records nothing
  * - Each run is in a pi-slot of the wave at the reviewed commit (detached) with the wave's `.deps` links, released
  *   after the run
+ * - A task review whose change touches the commit's `review_preview.user_visible` runs inside its slot between the
+ *   preview's start and stop (`review-preview.ts`); the fit pass never gets a preview
  * - A due review records its round's `review_wait` span (contract run-facts): from the task's `reviewing` state entry
  *   to the review's start, before the reviewer waits for its slot (that wait is the reviewer's own `slot_wait`)
  */
@@ -44,6 +46,8 @@ import type { NewWaveEvent, WaveFold, WaveTaskReview } from "./wave-record.ts";
 import { waveReviewsDir, appendWaveEvents, waveSlotDependencies } from "./wave-store.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
+import type { PiSlot } from "../pool/pi-slots.ts";
+import { previewInstruction, recordedUiChecks, withTaskPreview, type PreviewState, type TaskPreviewRequest } from "./review-preview.ts";
 
 /** How often one runner process hands one verdict to its task before the wave blocks (`waves.retry` starts a new process). */
 const DELIVERIES = 3;
@@ -116,12 +120,16 @@ function fitHistory(fold: WaveFold): EarlierVerdict[] {
 /** A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. */
 export type WaveReviewerRun = ReviewerRun & { verdict: "approved" | "rejected" | "failed" };
 
+/** A task review's preview: the commit's declaration and this review's browser session and screenshot directory. */
+type ReviewPreviewInput = Pick<TaskPreviewRequest, "declaration" | "taskId" | "session" | "screenshots">;
+
 /**
  * Resumes the wave's reviewer session, in a pi-slot at `commit`, on the prompt `prompt` builds for the slot's folder,
  * with `diff` behind `read_diff`: the same directory, model and tools at every resume. `taskId` the task under review
- * (null: the wave's fit pass), its change from `base` on. Null when cut short.
+ * (null: the wave's fit pass), its change from `base` on; `preview` runs around a task review (`withTaskPreview`).
+ * Null when cut short.
  */
-async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promise<ComposedPrompt>, review: { diff: TaskDiff; changed: readonly string[]; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
+async function runWaveReviewer(fold: WaveFold, prompt: (folder: string, preview: PreviewState | null) => Promise<ComposedPrompt>, review: { diff: TaskDiff; changed: readonly string[]; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps, preview?: ReviewPreviewInput): Promise<(WaveReviewerRun & { preview: PreviewState | null }) | null> {
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
   const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
@@ -134,10 +142,15 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promi
   const agent = { tier, model: settings.models[tier], thinking: null };
   const { diff, changed, diffName, base } = review;
   const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, dependencies: waveSlotDependencies(fold), owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
-  const run = await withRoleSlot(slotRequest, async (slot, folder) => {
-    const composed = await prompt(folder);
-    return runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", handle: `reviewer:${fold.id}`, caller: { kind: "wave", id: fold.id }, agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
-  });
+  const reviewIn = async (slot: PiSlot, folder: string, previewState: PreviewState | null) => {
+    const composed = await prompt(folder, previewState);
+    const previewValues = previewState?.isReady ? previewState.values : {};
+    const run = await runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", handle: `reviewer:${fold.id}`, caller: { kind: "wave", id: fold.id }, agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values: { ...values, ...previewValues }, cancelled: deps.cancelled, log: deps.log });
+    return { ...run, preview: previewState };
+  };
+  const run = await withRoleSlot(slotRequest, (slot, folder) =>
+    preview === undefined ? reviewIn(slot, folder, null) : withTaskPreview({ ...preview, changed, folder }, deps, (previewState) => reviewIn(slot, folder, previewState)),
+  );
   if (run === null || run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }
@@ -171,8 +184,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const approved = reviews.find((review) => review.verdict === "approved" && review.change === change);
   if (approved !== undefined) {
     deps.log(`task ${key} round ${round}: its change is the one approved in round ${approved.round}`);
-    const { contracts, sessionId, agent, status, findings } = approved;
-    return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts, sessionId, agent, verdict: "approved", status, findings, usage: NO_USAGE, wallMs: 0 };
+    const { contracts, sessionId, agent, status, findings, uiChecks } = approved;
+    return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts, sessionId, agent, verdict: "approved", status, findings, uiChecks, usage: NO_USAGE, wallMs: 0 };
   }
   const previous = reviews.at(-1);
   const since = previous !== undefined && previous.base === base ? previous : null;
@@ -189,7 +202,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const earlier = isThread
     ? ["This review starts afresh: judge this task from read_diff and its files.", ...earlierVerdictLines(reviews.map((review) => ({ label: `Round ${review.round}`, ...review })))]
     : [`Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`];
-  const prompt = async (folder: string) => reviewerPrompt("reviewer", fold, folder, changed, {
+  const prompt = async (folder: string, preview: PreviewState | null) => reviewerPrompt("reviewer", fold, folder, changed, {
     contracts: text(contracts.lines),
     request: taskMarkdown(spec),
     followUps: followUps.map((message, index) => `### Message ${index + 1}\n\n${message}`).join("\n\n"),
@@ -199,14 +212,21 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
       `Review task ${key} "${spec.title}", round ${round}, of the wave "${fold.title}" (it merges into ${fold.branch}).`,
       `Its worktree is ${folder}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
       ...earlier,
+      ...previewInstruction(preview),
       `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${verdictEnding(isThread)}.`,
     ]),
   });
   deps.log(`review of task ${key}, round ${round}`);
-  const run = await runWaveReviewer(fold, prompt, { diff, changed, diffName: `${key}-round-${round}`, commit, base }, record.id, deps);
+  const reviewName = `${key}-round-${round}`;
+  const { config } = await loadTaskFiles(exec, fold.repo, commit);
+  const previewInput = { declaration: config.review_preview, taskId: record.id, session: `review-${record.id}-${round}`, screenshots: join(waveReviewsDir(fold.id), "screenshots", reviewName) };
+  const run = await runWaveReviewer(fold, prompt, { diff, changed, diffName: reviewName, commit, base }, record.id, deps, previewInput);
   if (run === null) return null;
   const { sessionId, agent, verdict, status, findings, usage, wallMs } = run;
-  return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, agent, verdict, status, findings, usage, wallMs };
+  const tests = "tests" in spec ? spec.tests : [];
+  const uiProves = tests.filter((test) => test.kind === "ui").map((test) => test.proves);
+  const uiChecks = recordedUiChecks(run.preview, uiProves, run.uiChecks);
+  return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, agent, verdict, status, findings, uiChecks, usage, wallMs };
 }
 
 /**
@@ -256,6 +276,7 @@ export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string 
     status: review.status as ReviewStatus,
     approved: review.verdict === "approved",
     findings: review.findings,
+    uiChecks: review.uiChecks,
     model: review.agent.model,
     sessionFile: sessionFilePath,
     usage: review.usage,

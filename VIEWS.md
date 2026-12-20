@@ -187,6 +187,6 @@ session and one disk state both show the same tree and agents.
 - `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, or a click on the row
 - Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, a wave reviewer's rejections); its facts line starts with the full name when opened from a row
 - Orchestrator: contracts, tasks and questions with answers it wrote
-- Reviewer: wave reviews with findings
+- Reviewer: wave reviews with findings and UI checks (result, the screenshot path of a failed one)
 - Architect: its turns with state and error, the last done turn's decisions with reasons and per specification the contracts it provides and consumes
 - j and k scroll, h and l step through the rows of the widget that have a detail, Esc closes

@@ -2,7 +2,7 @@
  * The repo's side of a factory task: `factory.yaml` and the role prompts `.factory/agents/<role>.md`, as the task's
  * base commit holds them. The working tree is the coder's to edit, so it is never the source of the rules the coder
  * is held to.
- * - `preview` belongs to the backend and is not read here
+ * - `preview` belongs to the backend and is not read here; `review_preview` is the factory's own (contract review-preview)
  * - Rendered map files (repo-map's `isRenderedPath`) are always protected: a render lands only as its own commit after a
  *   landing (`land-hook.ts`), never on a task branch
  */
@@ -41,7 +41,19 @@ export interface FactoryConfig {
    * its rounds ran `gates` and the wave runs `merge_gates` before it lands. A task outside a wave keeps both.
    */
   gates_at_task_merge: boolean;
+  /** How a reviewer's browser preview starts and stops, for tasks whose changed paths match `user_visible`; absent when undeclared. */
+  review_preview?: ReviewPreview;
 }
+
+export interface ReviewPreview {
+  start: string[];
+  stop: string[];
+  user_visible: string[];
+  ready_timeout_s: number;
+}
+
+const DEFAULT_PREVIEW_READY_TIMEOUT_S = 300;
+const REVIEW_PREVIEW_KEYS = ["start", "stop", "user_visible", "ready_timeout_s"];
 
 export const DEFAULT_PROTECTED = [".factory/**"];
 
@@ -72,7 +84,28 @@ async function afterCreateHooks(worktree: string): Promise<string[][]> {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "gates_at_task_merge", "preview"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "gates_at_task_merge", "preview", "review_preview"];
+
+function isArgv(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === "string" && part !== "");
+}
+
+function parseReviewPreview(value: unknown): ReviewPreview {
+  if (!isRecord(value)) throw new Error("factory.yaml: review_preview must be a mapping");
+  const unknownKeys = Object.keys(value).filter((key) => !REVIEW_PREVIEW_KEYS.includes(key));
+  if (unknownKeys.length > 0) {
+    throw new Error(`factory.yaml: review_preview unknown key ${unknownKeys.join(", ")} (known: ${REVIEW_PREVIEW_KEYS.join(", ")})`);
+  }
+  const { start, stop, user_visible: userVisible } = value;
+  if (!isArgv(start)) throw new Error("factory.yaml: review_preview.start must be a non-empty argv list of strings");
+  if (!isArgv(stop)) throw new Error("factory.yaml: review_preview.stop must be a non-empty argv list of strings");
+  if (!isArgv(userVisible)) throw new Error("factory.yaml: review_preview.user_visible must be a non-empty list of globs");
+  const timeout = value.ready_timeout_s ?? DEFAULT_PREVIEW_READY_TIMEOUT_S;
+  if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout <= 0) {
+    throw new Error("factory.yaml: review_preview.ready_timeout_s must be a positive integer");
+  }
+  return { start, stop, user_visible: userVisible, ready_timeout_s: timeout };
+}
 
 function argvList(value: unknown, key: string): string[][] {
   if (value === undefined || value === null) return [];
@@ -120,6 +153,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     push,
     render_map: renderMap,
     gates_at_task_merge: gatesAtTaskMerge,
+    ...(raw.review_preview === undefined ? {} : { review_preview: parseReviewPreview(raw.review_preview) }),
   };
 }
 

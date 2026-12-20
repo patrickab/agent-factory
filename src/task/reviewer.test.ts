@@ -5,9 +5,9 @@ import { caseDir, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.t
 import type { PiEvent } from "../pool/pi-slot-host.ts";
 import { acquireSlot, type PiSlot, type SlotOwner } from "../pool/pi-slots.ts";
 import { runRoleChild, withRoleSlot } from "../agents/role-child.ts";
-import { parseFindings, reviewPatch, readReviewerOutput, runReviewer, type ReviewerLaunch } from "./reviewer.ts";
+import { parseFindings, parseVerdict, reviewPatch, readReviewerOutput, runReviewer, type ReviewerLaunch } from "./reviewer.ts";
 import { lastSlotDir, sessionFolder } from "../base/session-move.ts";
-import type { Finding } from "../answers.ts";
+import type { Finding, UiCheck } from "../answers.ts";
 import { saveDeadTaskWork } from "./merge.ts";
 
 useCoreFixture();
@@ -56,6 +56,27 @@ describe("readReviewerOutput", () => {
     expect(readReviewerOutput([verdictEnd([finding]), verdictEnd([])]).findings).toEqual([]);
     expect(readReviewerOutput([verdictEnd([]), verdictEnd("nonsense")]).findings).toEqual([]);
     expect(readReviewerOutput([assistantEnd({})]).findings).toBeNull();
+  });
+});
+
+describe("a verdict's UI checks", () => {
+  const passed: UiCheck = { check: "the cart shows the total", result: "passed", detail: "12.50 shown" };
+  const failed: UiCheck = { check: "checkout opens", result: "failed", screenshot: "/reviews/screenshots/t1-round-1/1.jpg" };
+  const notChecked: UiCheck = { check: "login", result: "not_checked" };
+  const failedWithoutScreenshot = { check: "checkout opens", result: "failed", screenshot: " " };
+  const parsedChecks = [passed, failed, notChecked];
+  const verdict = { findings: [], ui_checks: parsedChecks };
+
+  test("reach the output from a Pi verdict call and from a thread handoff", () => {
+    const piCall: PiEvent = { type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: verdict } };
+    expect(readReviewerOutput([piCall]).uiChecks).toEqual(parsedChecks);
+    expect(parseVerdict(verdict)).toEqual({ findings: [], uiChecks: parsedChecks });
+  });
+
+  test("a failed check without a screenshot makes the verdict malformed", () => {
+    const malformed = { findings: [], ui_checks: [failedWithoutScreenshot] };
+    expect(typeof parseVerdict(malformed)).toBe("string");
+    expect(readReviewerOutput([{ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: malformed } }]).findings).toBeNull();
   });
 });
 

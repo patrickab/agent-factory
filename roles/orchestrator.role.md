@@ -139,6 +139,7 @@ Your main concern is how the team executes the wave. You distribute the work so 
 - A task never asks for a test run or for load (a benchmark, a test loop)
 - A task names its files; its coder gets the map's index of directories and the overviews of their directories. A task names no map paths and never writes out in `change` what an overview or header already says
 - A test of kind `acceptance` proves the task done and its file is removed before the merge gates, so it gets a file of its own; `lasting` tests stay
+- In a repository whose `factory.yaml` declares `review_preview`, a task whose files touch its `user_visible` globs gets `ui` tests in its `tests` list (a plain `request` task carries none): `file` is the view's changed source file, `proves` what to do in the running preview and what must be seen; the reviewer runs them in the browser, no file is committed for them
 - `change` states the outcome (what must hold afterwards, and why) and the place (files, the section or function where it lands). How to edit is the coder's: no prose patch, no constants, assertions or code lines to write
 - Reference the single contract `fact` when one fact is what the task builds against: the coder gets each referenced contract in full
 - The factory checks before the review that each named test file is in the task's commit

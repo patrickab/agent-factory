@@ -9,12 +9,13 @@
  * - `name`: the name of the row that opened it, in full, first on the facts line (a grid cuts long names)
  * - A wave's orchestrator (`orchestratorDetail`, an `OrchestratorView`): the contracts it wrote, the tasks it wrote,
  *   its questions with their answers, each in order of writing
- * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings;
+ * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings
+ *   and UI checks (result, screenshot path of a failed one, detail);
  *   its cost the review records' (`cost` of metrics.ts), which sum to its session's
  * - A plan's architect (`architectDetail`, its log): its turns, the last done turn's decisions and per specification its contracts
  */
 import type { TaskView, TimelineEntry } from "../task/task-views.ts";
-import type { AgentLaunch, Finding, OrchestratorView, TaskRole, WaveReview, WaveView } from "../answers.ts";
+import type { AgentLaunch, Finding, OrchestratorView, TaskRole, UiCheck, WaveReview, WaveView } from "../answers.ts";
 import type { ArchitectEvent } from "../plan/architect.ts";
 import type { WaveTaskReview } from "../wave/wave-record.ts";
 import { isFinal } from "../task/state.ts";
@@ -36,6 +37,12 @@ function field<T>(data: object, key: string): T | undefined {
 
 function findingLine(finding: Finding): string {
   return `- ${finding.severity} \`${finding.file}${finding.line === null ? "" : `:${finding.line}`}\` ${finding.text}`;
+}
+
+function uiCheckLine(check: UiCheck): string {
+  const screenshot = check.screenshot === undefined ? "" : ` · screenshot \`${check.screenshot}\``;
+  const detail = check.detail === undefined ? "" : `: ${check.detail}`;
+  return `- UI ${check.result} ${check.check}${screenshot}${detail}`;
 }
 
 function section(title: string, items: string[]): string[] {
@@ -103,7 +110,9 @@ export function orchestratorDetail(view: OrchestratorView): string {
 
 function reviewBlock(review: WaveReview, who: string): string {
   const findings = review.findings.map(findingLine);
-  return [`**${who}round ${review.round} · ${review.verdict}**${clock(review.at)}`, ...(findings.length > 0 ? [findings.join("\n")] : [])].join("\n\n");
+  const uiChecks = (review.uiChecks ?? []).map(uiCheckLine);
+  const lists = [findings, uiChecks].filter((lines) => lines.length > 0).map((lines) => lines.join("\n"));
+  return [`**${who}round ${review.round} · ${review.verdict}**${clock(review.at)}`, ...lists].join("\n\n");
 }
 
 export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskReviews: readonly WaveTaskReview[] }): string {

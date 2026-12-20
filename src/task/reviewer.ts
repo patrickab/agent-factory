@@ -4,6 +4,8 @@
  * review (`runReviewer`): a resume of the wave's Pi session, or a fresh thread revoked after its run. A Pi reviewer
  * that ends without a verdict gets one follow-up message in the same session; a thread whose handoff misses the
  * schema already ended `failed`.
+ * - A verdict may list the UI checks run in the preview; they never decide approval, and a failed check without a
+ *   screenshot path makes the whole verdict malformed
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
  * - It runs as a read-only role child (`agents/role-child.ts`): slot, rate-limit rerun and agent record are there
@@ -15,7 +17,7 @@ import type { PiEvent } from "../pool/pi-slot-host.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import { rateLimitError, runRoleChild, type RoleLaunch, type RoleRun } from "../agents/role-child.ts";
 import { connectEngine } from "../base/engine.ts";
-import type { AgentLaunch, Finding, Severity, Usage } from "../answers.ts";
+import { UI_CHECK_RESULTS, type AgentLaunch, type Finding, type Severity, type UiCheck, type UiCheckResult, type Usage } from "../answers.ts";
 import type { GateData, ReviewStatus } from "./state.ts";
 import { addUsage, isRecord, NO_USAGE, piUsage } from "../base/util.ts";
 
@@ -118,19 +120,59 @@ export function parseFindings(value: unknown): Finding[] | string {
   return findings;
 }
 
+/** The UI checks of a verdict, or a string that says what is wrong with `value`; a failed check needs a screenshot. */
+function parseUiChecks(value: unknown): UiCheck[] | string {
+  if (!Array.isArray(value)) return "ui_checks is not an array";
+  const checks: UiCheck[] = [];
+  for (const [index, raw] of value.entries()) {
+    const at = `ui_checks[${index}]`;
+    if (!isRecord(raw)) return `${at} is not an object`;
+    if (typeof raw.check !== "string" || raw.check === "") return `${at}.check is not a string`;
+    if (!UI_CHECK_RESULTS.includes(raw.result as UiCheckResult)) return `${at}.result is not one of ${UI_CHECK_RESULTS.join(", ")}`;
+    if (raw.screenshot !== undefined && typeof raw.screenshot !== "string") return `${at}.screenshot is not a string`;
+    if (raw.detail !== undefined && typeof raw.detail !== "string") return `${at}.detail is not a string`;
+    const result = raw.result as UiCheckResult;
+    const hasScreenshot = typeof raw.screenshot === "string" && raw.screenshot.trim() !== "";
+    if (result === "failed" && !hasScreenshot) return `${at} failed without a screenshot path`;
+    const check: UiCheck = { check: raw.check, result };
+    if (result === "failed") check.screenshot = raw.screenshot as string;
+    if (typeof raw.detail === "string" && raw.detail !== "") check.detail = raw.detail;
+    checks.push(check);
+  }
+  return checks;
+}
+
+/** A parsed verdict: `uiChecks` absent when the verdict lists none. */
+interface Verdict {
+  findings: Finding[];
+  uiChecks?: UiCheck[];
+}
+
+/** A verdict in `submit_verdict`'s parameters (a thread's handoff has the same), or a string that says what is wrong with it. */
+export function parseVerdict(value: unknown): Verdict | string {
+  if (!isRecord(value)) return "the verdict is not an object";
+  const findings = parseFindings(value.findings);
+  if (typeof findings === "string") return findings;
+  if (value.ui_checks === undefined) return { findings };
+  const uiChecks = parseUiChecks(value.ui_checks);
+  return typeof uiChecks === "string" ? uiChecks : { findings, uiChecks };
+}
+
 export interface ReviewerOutput {
   /** Findings of the last valid `submit_verdict` call, null without one. */
   findings: Finding[] | null;
+  /** UI checks of that call; absent when it lists none. */
+  uiChecks?: UiCheck[];
   usage: Usage;
 }
 
 /** Reads the reviewer's run: its last valid verdict call and the usage of every message. */
 export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput {
-  const output: ReviewerOutput = { findings: null, usage: NO_USAGE };
+  let output: ReviewerOutput = { findings: null, usage: NO_USAGE };
   for (const event of events as any[]) {
     if (event.type === "tool_execution_end" && event.toolName === VERDICT_TOOL && !event.isError) {
-      const findings = parseFindings(event.result?.details?.findings);
-      if (typeof findings !== "string") output.findings = findings;
+      const verdict = parseVerdict(event.result?.details);
+      if (typeof verdict !== "string") output = { ...output, findings: verdict.findings, uiChecks: verdict.uiChecks };
     }
     if (event.type === "message_end" && event.message?.role === "assistant") output.usage = addUsage(output.usage, piUsage(event.message.usage));
   }
@@ -141,8 +183,9 @@ export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput {
 function runOutput(run: RoleRun): ReviewerOutput {
   const output = readReviewerOutput(run.events);
   if (run.handoff === null) return output;
-  const findings = parseFindings(isRecord(run.handoff) ? run.handoff.findings : undefined);
-  return { ...output, findings: typeof findings === "string" ? null : findings };
+  const verdict = parseVerdict(run.handoff);
+  if (typeof verdict === "string") return { ...output, findings: null, uiChecks: undefined };
+  return { ...output, findings: verdict.findings, uiChecks: verdict.uiChecks };
 }
 
 /** How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool. */
@@ -161,6 +204,8 @@ export interface ReviewerRun {
   status: ReviewStatus;
   /** Empty unless `status` is `ok`. */
   findings: Finding[];
+  /** The verdict's UI checks; empty unless `status` is `ok`. */
+  uiChecks: UiCheck[];
   sessionId: string | null;
   sessionFile: string | null;
   /** The launch it ran with. */
@@ -204,6 +249,7 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
   return {
     status,
     findings: status === "ok" ? checkedClaims(output.findings ?? [], input.changed) : [],
+    uiChecks: status === "ok" ? (output.uiChecks ?? []) : [],
     sessionId: input.sessionId,
     sessionFile: await sessionFile({ dir: input.dir, id: input.sessionId }),
     agent: input.agent,
@@ -231,7 +277,7 @@ function isVerdictMissing(run: RoleRun, output: ReviewerOutput, input: ReviewerL
 }
 
 function abortedRun(agent: AgentLaunch): ReviewerRun {
-  return { status: "aborted", findings: [], sessionId: null, sessionFile: null, agent, usage: NO_USAGE, wallMs: 0, edited: [] };
+  return { status: "aborted", findings: [], uiChecks: [], sessionId: null, sessionFile: null, agent, usage: NO_USAGE, wallMs: 0, edited: [] };
 }
 
 /**

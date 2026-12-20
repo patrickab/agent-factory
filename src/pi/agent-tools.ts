@@ -11,19 +11,23 @@
  *   its wave. A Pi agent keeps `registerFactoryTool` (`tool.ts`): its role's own schema and cards
  * - `factory` and `scout` read their schema from the checkout's CLI on first use (getters): `agent-call.ts` loads the
  *   table for every call and never needs them
+ * - `browser` drives only the running preview of a review (`task/review-browser.ts` holds its limits); refused
+ *   without the review's preview URL value
  * - The turn-ending tools (`submit_verdict`, `orchestration_done`, `architect_done`) are never in the table: on a
  *   thread they are the role's typed handoff; their effects are exported by `reviewer-tool.ts`
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { arr, map, obj, opt, str, unknown, type Schema, type Static } from "@earendil-works/pi-schema";
+import { arr, map, obj, oneOf, opt, str, unknown, type Schema, type Static } from "@earendil-works/pi-schema";
 import { headCommit } from "repo-map";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_MAP_STORE_ENV, readScout } from "../agents/scouts.ts";
 import { AGENT_ROLE_ENV, ROLES, type ToolRole } from "../agents/agent-roles.ts";
 import { readThreadRecord } from "../agents/tool-server.ts";
 import { DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk } from "../base/decision-ask.ts";
 import { errorText, FactoryError, isRecord } from "../base/util.ts";
+import { runCommand } from "../base/run.ts";
 import { ARCHITECT_PLAN_ENV } from "../plan/architect.ts";
+import { BROWSER_COMMANDS, runReviewBrowser } from "../task/review-browser.ts";
 import { REVIEW_DIFF_ENV, readDiffText } from "../task/reviewer.ts";
 import { factoryToolError } from "../views/agent-view.ts";
 import { writePlanContract, writeWaveContract } from "../wave/contracts.ts";
@@ -165,6 +169,24 @@ const READ_DIFF_TOOL: AgentTool = {
     if (!diffFile) return { text: "read_diff: this agent reviews no diff", isError: true };
     return { text: readDiffText(readFileSync(diffFile, "utf8"), paths), isError: false };
   },
+};
+
+const BROWSER_PARAMS = obj({
+  command: oneOf(BROWSER_COMMANDS, { description: "One agent-browser command" }),
+  args: opt(arr(str(), { description: "Its arguments: open takes a URL or path of the preview; refs (@e1) and selectors as agent-browser takes them; no global flags" })),
+});
+const BROWSER_TOOL: AgentTool = {
+  name: "browser",
+  label: "Browser",
+  description: [
+    "One agent-browser command on the running preview of the change under review; refused when no preview runs.",
+    `- Commands: ${BROWSER_COMMANDS.join(", ")}`,
+    "- open: a URL of the preview's origin or a path resolved against the preview URL; no other origin",
+    "- snapshot is compact (add -i for interactive elements only); screenshot (optionally --full) answers the JPEG's path: look at it with read",
+  ].join("\n"),
+  promptSnippet: "Drive the running preview of the change under review",
+  parameters: BROWSER_PARAMS,
+  execute: (params: Static<typeof BROWSER_PARAMS>, { cwd }) => runReviewBrowser(params, agentValue, runCommand, cwd),
 };
 
 const NOTIFY_PARAMS = obj({ text: str({ description: "What the supervisor should know, short" }) });
@@ -336,6 +358,7 @@ export const AGENT_TOOLS: readonly AgentTool[] = [
   CONTRACT_WRITE_TOOL,
   ASK_SUPERVISOR_TOOL,
   READ_DIFF_TOOL,
+  BROWSER_TOOL,
   notifySupervisorTool(reviewerIds),
 ].map(guarded);
 

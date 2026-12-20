@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkTaskBody, type StructuredBody, type TaskTest, type TestKind, taskMarkdown, testFiles } from "./task-shape.ts";
+import { checkTaskBody, TEST_KINDS, type StructuredBody, type TaskTest, type TestKind, taskMarkdown, testFiles } from "./task-shape.ts";
 import { FactoryError } from "../base/util.ts";
 
 const aTest = (name: string, kind: TestKind): TaskTest => ({ file: `src/${name}.test.ts`, kind, proves: `${name} proves` });
@@ -16,6 +16,7 @@ describe("checkTaskBody", () => {
     ["text", { key: "k", title: "t", request: "do x" }, { request: "do x" }],
     ["minimal structured", { key: "k", title: "t", change: "c", tests: [] }, { change: "c", contracts: [], tests: [] }],
     ["full structured", { key: "k", title: "t", ...fullBody }, fullBody],
+    ["ui test", { change: "c", tests: [aTest("view", "ui")] }, { change: "c", contracts: [], tests: [aTest("view", "ui")] }],
   ])("accepts %s", (_name, raw, expected) => {
     expect(checkTaskBody(raw, "tasks[0]")).toEqual(expected);
   });
@@ -78,6 +79,8 @@ describe("testFiles", () => {
   test.each([
     ["every kind", twice, undefined, ["src/alpha.test.ts", "src/beta.test.ts", "src/gamma.test.ts"]],
     ["acceptance only", twice, ["acceptance"] as const, ["src/alpha.test.ts"]],
+    ["a ui test by default", { ...fullBody, tests: [aTest("view", "ui")] }, undefined, []],
+    ["a ui test asked for", { ...fullBody, tests: [aTest("view", "ui"), aTest("beta", "lasting")] }, TEST_KINDS, ["src/beta.test.ts"]],
     ["a text task", { request: "do x" }, undefined, []],
   ])("%s", (_name, task, kinds, expected) => {
     expect(testFiles(task, kinds)).toEqual(expected);

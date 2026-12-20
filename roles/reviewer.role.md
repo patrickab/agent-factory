@@ -5,7 +5,7 @@ name: reviewer
 defaults: { harness: pi-bare, model: set-per-run }
 tools: [read, grep, find, ls]
 serverTools:
-  factory: [factory, read_diff, scout, feedback, notify_supervisor, bash]
+  factory: [factory, read_diff, browser, scout, feedback, notify_supervisor, bash]
 contextFiles: ["role:read-only-shell.md"]
 # The submit_verdict parameters (VERDICT_PARAMS, src/pi/reviewer-tool.ts): a thread ends with them as its handoff.
 handoff:
@@ -26,6 +26,18 @@ handoff:
           text: { type: string, minLength: 1, description: "What breaks and why, one or two sentences" }
           unchanged: { type: boolean, description: "true when this finding is that the file is missing from the change or unchanged: the factory checks it against the change's paths" }
         required: [file, line, severity, text]
+        additionalProperties: false
+    ui_checks:
+      type: array
+      description: "The UI checks run in the running preview; they never reject on their own: a failing one also needs a blocker finding"
+      items:
+        type: object
+        properties:
+          check: { type: string, minLength: 1, description: "What was exercised in the preview: a UI check the task's Tests name, or one you chose" }
+          result: { type: string, enum: [passed, failed, not_checked], description: "passed, failed, or not_checked when it could not be run" }
+          screenshot: { type: string, description: "Absolute path of the screenshot of a failing check: required when result is failed" }
+          detail: { type: string, description: "What was seen, or why it was not checked" }
+        required: [check, result]
         additionalProperties: false
   required: [findings]
   additionalProperties: false
@@ -53,3 +65,11 @@ handoff:
   - an abstraction with one case behind it, built for cases the change does not contain, is a finding
   - repetition you only expect from later work is at most a minor finding, for the orchestrator to weigh
   - a blocker or major finding carries an executed failing scenario where one exists, and the smallest fix
+- A change the review says is user-visible, with its preview running: check it there with the `browser` tool, the only thing you drive
+  - exercise the changed behaviour the way the owner would: open the view, click, type, send, and see what it shows
+  - read the browser's `console` and `errors` after each check
+  - a value starting with `-` (e.g. `-5`) is refused as an argument: a check that needs one is `not_checked` with that reason
+  - run each `ui` test the task names under `Tests`: do what its `proves` says and look for what it says must be seen
+  - behaviour that passes its tests but fails in the preview is a blocker finding with the steps you took and what you saw
+  - list every check in `ui_checks` as `passed`, `failed` or `not_checked` (with why); a `failed` one carries the path of its `screenshot`, else the verdict is refused
+  - a UI check never rejects on its own: each failing one also gets its blocker finding

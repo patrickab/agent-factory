@@ -4,10 +4,12 @@
  * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values. A user's own
  * pi registers only `submit_verdict`.
  * - Every tool but `factory` and the turn-ending ones is a definition of the agent tool table (`agent-tools.ts`), which
- *   threads get too; the turn-ending tools' effects are the exported `verdictFindings`, `recordOrchestration` and
- *   `recordArchitecture`, which a thread's handoff runs instead of the tool
+ *   threads get too; the turn-ending tools' effects are the exported `recordOrchestration` and `recordArchitecture`,
+ *   which a thread's handoff runs instead of the tool; a verdict is checked by `parseVerdict` on both paths
+ * - `VERDICT_PARAMS` and the handoff schema of `roles/reviewer.role.md` stay identical
  * - `submit_verdict` is the reviewer's one way to answer (`terminate: true` ends the run); `read_diff` the one way the
- *   diff reaches it (`REVIEW_DIFF_ENV`)
+ *   diff reaches it (`REVIEW_DIFF_ENV`); `browser` is registered at every review so the session's tools stay the same,
+ *   and refuses when the review runs no preview
  * - A wave's reviewer session is resumed for every review: each tool result older than its assignment reaches the model
  *   as a `STUB_PREFIX` line through Pi's `context` hook; the same stubs at every request keep the cached prefix
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`),
@@ -26,13 +28,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { arr, bool, int, nullable, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { findWave } from "../wave/wave-store.ts";
 import { CONTRACT_DIR, contractKind, decisionsFactText, waveContractName, writeWaveContract, type WaveDecision } from "../wave/contracts.ts";
-import type { Finding, SpecificationContracts } from "../answers.ts";
+import { UI_CHECK_RESULTS, type SpecificationContracts } from "../answers.ts";
 import { ARCHITECT_DONE_TOOL } from "../plan/architect.ts";
 import { facts } from "../base/store.ts";
 import { ORCHESTRATION_DONE_TOOL, type OrchestrationClosing } from "../wave/orchestrator.ts";
 import type { OwnerNoteSection } from "../wave/wave-record.ts";
 import { factoryToolError } from "../views/agent-view.ts";
-import { parseFindings, STUB_PREFIX } from "../task/reviewer.ts";
+import { parseVerdict, STUB_PREFIX } from "../task/reviewer.ts";
 import { FactoryError, isRecord } from "../base/util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";
@@ -116,6 +118,17 @@ export const VERDICT_PARAMS = obj({
     }),
     { description: "Every problem found, an empty list when the change is fine" },
   ),
+  ui_checks: opt(
+    arr(
+      obj({
+        check: str({ description: "What was exercised in the preview: a UI check the task's Tests name, or one you chose" }),
+        result: oneOf([...UI_CHECK_RESULTS], { description: "passed, failed, or not_checked when it could not be run" }),
+        screenshot: opt(str({ description: "Absolute path of the screenshot of a failing check: required when result is failed" })),
+        detail: opt(str({ description: "What was seen, or why it was not checked" })),
+      }),
+      { description: "The UI checks run in the running preview; they never reject on their own: a failing one also needs a blocker finding" },
+    ),
+  ),
 });
 export type VerdictParams = Static<typeof VERDICT_PARAMS>;
 
@@ -135,13 +148,6 @@ function decisionEntries(decisions: WaveDecision[], tool: string): WaveDecision[
     if (missing.length > 0) throw new FactoryError("invalid", `${tool}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
   });
   return decisions;
-}
-
-/** `submit_verdict`'s effect: the findings, parsed; throws `invalid` naming the first malformed one. */
-export function verdictFindings(params: VerdictParams): Finding[] {
-  const findings = parseFindings(params.findings);
-  if (typeof findings === "string") throw new FactoryError("invalid", `submit_verdict: ${findings}`);
-  return findings;
 }
 
 /**
@@ -295,7 +301,7 @@ function registerReviewTools(pi: ExtensionAPI): void {
   const isFactory = isFactoryPi();
   stubEarlierToolResults(pi);
   if (isFactory) {
-    registerAgentTools(pi, ["read_diff"]);
+    registerAgentTools(pi, ["read_diff", "browser"]);
     registerFactoryTool(pi);
     // A warm pi serves the next agent: the factory tool's schema follows the assigned role.
     pi.on("session_start", () => registerFactoryTool(pi));
@@ -307,11 +313,10 @@ function registerReviewTools(pi: ExtensionAPI): void {
     promptSnippet: "Submit the final review verdict as a terminating tool call",
     parameters: VERDICT_PARAMS,
     async execute(_toolCallId, params: VerdictParams) {
-      try {
-        return { ...toolText("Verdict recorded.", { findings: verdictFindings(params) }), terminate: true };
-      } catch (error) {
-        return failed(error);
-      }
+      // The details keep the parameters' shape: the factory parses them with the thread's handoff (`parseVerdict`).
+      const verdict = parseVerdict(params);
+      if (typeof verdict === "string") return failed(new FactoryError("invalid", `submit_verdict: ${verdict}`));
+      return { ...toolText("Verdict recorded.", params), terminate: true };
     },
   });
   if (isFactory) registerReviewerTools(pi, reviewerIds);

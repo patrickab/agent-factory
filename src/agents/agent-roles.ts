@@ -86,7 +86,7 @@ const ORCHESTRATOR_TOOLS = {
 const ARCHITECT_TOOLS = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 const REVIEWER_TOOLS = {
   actions: ["waves.table", "insights"] as const,
-  factoryTools: ["factory", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
+  factoryTools: ["factory", "read_diff", "browser", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   otherTools: READING_AND_BASH_TOOLS,
 } satisfies RoleTools;
 

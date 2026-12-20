@@ -2,7 +2,8 @@
  * The body of a wave's task: one text, or the fields `change`, `contracts`, `tests`. No I/O.
  *
  * - Provides the types, `TEST_KINDS` (the one home of the test kinds) and `checkTaskBody`, the one validator of a body
- * - Provides `testFiles`, the one reader of the test files a task names
+ * - Provides `testFiles`, the one reader of the test files a task names; it never returns a `ui` test's file (a check
+ *   the reviewer runs in the preview, `file` = the view's source file)
  * - Provides `taskMarkdown`, the only code that turns a stored body into text
  * - Provides `TASK_BODY_PROPERTIES`, the pi-schema properties every writer of a task shares; `checkTaskBody` adds the
  *   rules across fields a schema does not hold (request or change, tests with change)
@@ -10,7 +11,7 @@
 import { arr, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { FactoryError, isRecord } from "../base/util.ts";
 
-export const TEST_KINDS = ["acceptance", "lasting"] as const;
+export const TEST_KINDS = ["acceptance", "lasting", "ui"] as const;
 export type TestKind = (typeof TEST_KINDS)[number];
 /** One test the task asks for. */
 export type TaskTest = { file: string; kind: TestKind; proves: string };
@@ -26,10 +27,14 @@ export type StructuredBody = {
 };
 export type TaskBody = TextBody | StructuredBody;
 
-/** The repository paths of the test files `task` names under `kinds`, each once; none for a text task. */
-export function testFiles(task: TaskBody, kinds: readonly TestKind[] = TEST_KINDS): string[] {
+/** The kinds whose file is a test file of the repository; a `ui` test's file is a view source file, checked in the preview. */
+const FILE_TEST_KINDS: readonly TestKind[] = ["acceptance", "lasting"];
+
+/** The repository paths of the test files `task` names under `kinds`, each once; none for a text task or a `ui` test. */
+export function testFiles(task: TaskBody, kinds: readonly TestKind[] = FILE_TEST_KINDS): string[] {
   if (!("change" in task)) return [];
-  const files = task.tests.filter((test) => kinds.includes(test.kind)).map((test) => test.file);
+  const files = task.tests
+    .filter((test) => FILE_TEST_KINDS.includes(test.kind) && kinds.includes(test.kind)).map((test) => test.file);
   return [...new Set(files)];
 }
 
@@ -129,7 +134,7 @@ export const TASK_BODY_PROPERTIES = {
   tests: opt(
     arr(obj({ file: NON_EMPTY_STRING, kind: oneOf(TEST_KINDS), proves: NON_EMPTY_STRING }), {
       description:
-        "Required with `change`: the tests the task writes or changes, `[]` = no test. `kind` acceptance: proves the task done, its file is removed before the merge; lasting: stays in the repository",
+        "Required with `change`: the tests the task writes or changes, `[]` = no test. `kind` acceptance: proves the task done, its file is removed before the merge; lasting: stays in the repository; ui: a check the reviewer runs in the preview, `file` = the changed source file of the view, `proves` = what to do and what must be seen, nothing is committed or removed for it",
     }),
   ),
 };

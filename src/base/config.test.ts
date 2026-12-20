@@ -3,9 +3,45 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_PROTECTED, loadTaskFiles, parseFactoryConfig, protectedPaths } from "./config.ts";
+import { DEFAULT_PROTECTED, loadTaskFiles, parseFactoryConfig, parseFactoryYaml, protectedPaths } from "./config.ts";
 import { initDraft } from "./draft.ts";
 import { CommandRunner } from "./run.ts";
+
+describe("review_preview", () => {
+  const declared = [
+    "preview:\n  url: x",
+    "review_preview:",
+    "  start: [bash, factory/preview.sh, start]",
+    "  stop: [bash, factory/preview.sh, stop]",
+    '  user_visible: ["src/frontend/**"]',
+    "  ready_timeout_s: 240",
+    "",
+  ].join("\n");
+
+  test("parses beside a preview key; absent without it; timeout defaults to 300", () => {
+    expect(parseFactoryYaml(declared).review_preview).toEqual({
+      start: ["bash", "factory/preview.sh", "start"],
+      stop: ["bash", "factory/preview.sh", "stop"],
+      user_visible: ["src/frontend/**"],
+      ready_timeout_s: 240,
+    });
+    expect(parseFactoryYaml("gates: []\n").review_preview).toBeUndefined();
+    const withoutTimeout = declared.replace("  ready_timeout_s: 240\n", "");
+    expect(parseFactoryYaml(withoutTimeout).review_preview?.ready_timeout_s).toBe(300);
+  });
+
+  test.each([
+    ["missing start", { stop: ["s"], user_visible: ["a"] }],
+    ["missing stop", { start: ["s"], user_visible: ["a"] }],
+    ["empty user_visible", { start: ["s"], stop: ["s"], user_visible: [] }],
+    ["non-integer timeout", { start: ["s"], stop: ["s"], user_visible: ["a"], ready_timeout_s: 1.5 }],
+    ["zero timeout", { start: ["s"], stop: ["s"], user_visible: ["a"], ready_timeout_s: 0 }],
+    ["unknown sub-key", { start: ["s"], stop: ["s"], user_visible: ["a"], url: "x" }],
+    ["not a mapping", "yes"],
+  ])("invalid shape (%s) throws", (_name, review_preview) => {
+    expect(() => parseFactoryConfig({ review_preview })).toThrow(/^factory\.yaml: review_preview/);
+  });
+});
 
 describe("parseFactoryConfig", () => {
   test("an unknown top-level key is an error (a misspelt task_gates), the backend's preview is not", () => {

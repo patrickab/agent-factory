@@ -9,7 +9,7 @@
 import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
-import type { AgentLaunch, DecisionAsk, Finding, MergeData, MinorFinding, NoteData, RoundTrigger, Settings, State, TaskRole, Timeout, Usage } from "../answers.ts";
+import type { AgentLaunch, DecisionAsk, Finding, MergeData, MinorFinding, NoteData, RoundTrigger, Settings, State, TaskRole, Timeout, UiCheck, Usage } from "../answers.ts";
 import type { CommandResult } from "../base/run.ts";
 import type { GateStep, TestSelection } from "./gates.ts";
 
@@ -80,6 +80,8 @@ export interface ReviewData {
   status: ReviewStatus;
   approved: boolean;
   findings: Finding[];
+  /** The review's UI checks; absent when it ran no UI review. */
+  uiChecks?: UiCheck[];
   model: string | null;
   sessionFile: string | null;
   usage: Usage;
