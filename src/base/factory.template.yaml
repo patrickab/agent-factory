@@ -64,7 +64,7 @@ task_gates: []
 # merge_gates: once per wave before its review. Every check and the whole suite(s).
 merge_gates: []
 # review_preview: optional. The reviewer of a task whose change touches a user_visible path checks the change live in
-# the running app with a browser; without the key, or when the preview does not come up, the UI checks are not_checked.
+# the running app with a browser; when the preview does not come up, the UI checks are not_checked.
 # review_preview:
 #   start: [bash, factory/preview.sh, start]  # argv, run in the reviewer's checkout of the reviewed commit with FACTORY_TASK_ID set; exit 0 once the app serves, the URL as the last stdout line; the browser reaches only that origin; write only git-ignored paths
 #   stop: [bash, factory/preview.sh, stop]    # argv, runs after every start (also a failed one); idempotent, frees what start took (processes, ports, databases)

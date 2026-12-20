@@ -181,6 +181,7 @@ const BROWSER_TOOL: AgentTool = {
   description: [
     "One agent-browser command on the running preview of the change under review; refused when no preview runs.",
     `- Commands: ${BROWSER_COMMANDS.join(", ")}`,
+    "- an argument starting with `-` (e.g. a value `-5`) is refused: record such a check as not_checked, do not retry",
     "- open: a URL of the preview's origin or a path resolved against the preview URL; no other origin",
     "- snapshot is compact (add -i for interactive elements only); screenshot (optionally --full) answers the JPEG's path: look at it with read",
   ].join("\n"),

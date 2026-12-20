@@ -121,7 +121,7 @@ export const VERDICT_PARAMS = obj({
   ui_checks: opt(
     arr(
       obj({
-        check: str({ description: "What was exercised in the preview: a UI check the task's Tests name, or one you chose" }),
+        check: str({ minLength: 1, description: "What was exercised in the preview: a UI check the task's Tests name, or one you chose" }),
         result: oneOf([...UI_CHECK_RESULTS], { description: "passed, failed, or not_checked when it could not be run" }),
         screenshot: opt(str({ description: "Absolute path of the screenshot of a failing check: required when result is failed" })),
         detail: opt(str({ description: "What was seen, or why it was not checked" })),
