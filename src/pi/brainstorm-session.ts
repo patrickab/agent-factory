@@ -13,6 +13,10 @@
  * restates the one supervisors got wrong: lines fields are arrays. Its help and `id`/`data` descriptions say how to read:
  * list is an index, list with id one full record, list with data {plan_name} one plan's index.
  * Write answers are memory-store's one line `<op> <id> seq <n>`; a plan's start outcome is appended as a second text.
+ * A thread bound as supervisor gets the same tool (`supervisorBrainstormTool`) from the supervisor's agent tool table
+ * (`agent-tools.ts`); its digest (`threadSupervisorDigest`) is built on `supervisorDiffs` without the thread's own
+ * writes (it sees their results), and the seqs told go to its supervisor binding's `seen` (the mark's baseline before).
+ * By `by` alone, another supervisor session's write to the thread's record is hidden too.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fenced } from "../views/cards.ts";
@@ -20,11 +24,12 @@ import { card, type FactoryCard } from "../base/card.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName } from "../answers.ts";
 import { brainstormSession, markBrainstormSession, openBrainstorm, sessionsOf, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
 import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-approval.ts";
-import { errorText } from "../base/util.ts";
+import { errorText, writeAtomic } from "../base/util.ts";
+import { readSupervisorBinding, supervisorBindingPath } from "../agents/tool-server.ts";
 import type { Action, Item, Schema } from "memory-store";
 
 export const BRAINSTORM_DIFF = "brainstorm-diff";
-const BRAINSTORM_TOOL = "brainstorm";
+export const BRAINSTORM_TOOL = "brainstorm";
 
 export type BranchEntry = { type: string; customType?: string; details?: unknown; message?: unknown };
 type LogRange = { from_seq: number; to_seq: number };
@@ -37,6 +42,8 @@ const READING_NOTE =
   'Reading: list answers an index (id, seq and one-line fields per item); list with id answers that one record in full; list with data {"plan_name": "<plan>"} narrows the index to one plan\'s items.';
 
 const DIFF_HEADING = "The changes to this session's brainstorm records since your last turn (the user's edits through the views; your own writes as one line each):";
+const THREAD_DIGEST_HEADING =
+  "The changes to this session's brainstorm records since your last factory or brainstorm call (the user's edits through the views):";
 const FACTORY_COUNTS_HEADING = "# the factory's writes per plan (read them with the brainstorm tool's list)";
 
 /** The `by` of actions shown one line each; every other `by` is the factory's, shown as counts. */
@@ -53,10 +60,15 @@ export async function registerBrainstormTools(pi: ExtensionAPI, origin: string):
   if (mark === null) return;
   registered.add(pi);
   const brainstorm = await openBrainstorm(mark.repo, origin);
-  pi.registerTool(withApproval(brainstorm, origin, brainstorm.role("supervisor").tool(BRAINSTORM_TOOL)) as never);
+  pi.registerTool(supervisorBrainstormTool(brainstorm, origin) as never);
 }
 
-type BrainstormTool = ReturnType<ReturnType<Brainstorm["role"]>["tool"]>;
+/** The supervisor's brainstorm tool of `brainstorm` for session `origin`, with its plan approval. */
+export function supervisorBrainstormTool(brainstorm: Brainstorm, origin: string): BrainstormTool {
+  return withApproval(brainstorm, origin, brainstorm.role("supervisor").tool(BRAINSTORM_TOOL));
+}
+
+export type BrainstormTool = ReturnType<ReturnType<Brainstorm["role"]>["tool"]>;
 type ToolParams = { record: string; op: string; id?: string; data?: Record<string, unknown> };
 
 /**
@@ -140,11 +152,13 @@ function diffMessage(repo: string, logs: Record<string, LogRange>, text: string)
 /**
  * The supervisor's view of each brainstorm log's changes since the seqs `seen` to the records of session `origin`, with
  * the seq range read per log; the range spans every action, so other records' changes are passed over for good.
+ * `showsOwnWrites`: the supervisor's writes as one line each, else not at all.
  */
-async function supervisorDiffs(
+export async function supervisorDiffs(
   brainstorm: Brainstorm,
   origin: string,
   seen: Record<string, number>,
+  showsOwnWrites: boolean,
 ): Promise<{ text: string; logs: Record<string, LogRange> }> {
   const logs: Record<string, LogRange> = {};
   const parts: string[] = [];
@@ -162,7 +176,7 @@ async function supervisorDiffs(
     logs[name] = { from_seq: fromSeq, to_seq: Math.max(fromSeq, ...changes.map((action) => action.seq)) };
     const actions = changes.filter(isSessionRecord);
     const shown = log.schema("supervisor");
-    const lineActions = actions.filter((action) => LINE_AUTHORS.has(action.by));
+    const lineActions = actions.filter((action) => LINE_AUTHORS.has(action.by) && (showsOwnWrites || action.by !== "supervisor"));
     const lines = lineActions.map((action) => (action.by === "supervisor" ? supervisorWriteLine(action) : userWriteLine(shown, action))).filter((line) => line !== "");
     if (lines.length > 0) parts.push(`# ${name}\n${lines.join("\n")}`);
     const factoryActions = actions.filter((action) => !LINE_AUTHORS.has(action.by));
@@ -198,7 +212,29 @@ export async function brainstormDiffMessage(origin: string, branch: Iterable<Bra
     return undefined;
   }
   const brainstorm = await openBrainstorm(mark.repo);
-  const diff = await supervisorDiffs(brainstorm, origin, seenSeqs(mark.repo, mark.seqs, branch));
+  const diff = await supervisorDiffs(brainstorm, origin, seenSeqs(mark.repo, mark.seqs, branch), true);
   if (diff.text === "") return undefined;
   return diffMessage(mark.repo, diff.logs, diff.text);
+}
+
+/**
+ * What changed in the brainstorm records of the bound supervisor thread `session` since it was last told; null when
+ * nothing did, or the session is unbound or opened no brainstorm. `tell` records the seqs read as the binding's `seen`.
+ */
+export async function threadSupervisorDigest(session: string): Promise<{ text: string; tell(): Promise<void> } | null> {
+  const binding = await readSupervisorBinding(session);
+  const mark = brainstormSession(session);
+  if (binding === null || mark === null) return null;
+  // A thread's mark is written by today's `brainstorm.open`, which always stores the baseline.
+  const diff = await supervisorDiffs(await openBrainstorm(mark.repo), session, binding.seen ?? mark.seqs!, false);
+  if (diff.text === "") return null;
+  const seen = Object.fromEntries(Object.entries(diff.logs).map(([log, range]) => [log, range.to_seq]));
+  return {
+    text: `${THREAD_DIGEST_HEADING}\n\n${diff.text}`,
+    async tell() {
+      // Re-read: a binding revoked meanwhile stays gone.
+      const current = await readSupervisorBinding(session);
+      if (current !== null) await writeAtomic(supervisorBindingPath(session), JSON.stringify({ ...current, seen }));
+    },
+  };
 }

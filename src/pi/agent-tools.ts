@@ -15,14 +15,20 @@
  *   without the review's preview URL value
  * - The turn-ending tools (`submit_verdict`, `orchestration_done`, `architect_done`) are never in the table: on a
  *   thread they are the role's typed handoff; their effects are exported by `reviewer-tool.ts`
+ * - `SUPERVISOR_AGENT_TOOLS`, the table of a thread bound as supervisor (its supervisor binding): `factory` with the
+ *   supervisor's schema, `brainstorm` as Pi's supervisor tool (`brainstorm-session.ts`) with its plan approval; both run
+ *   as the session's (`origin`), the brainstorm only once `brainstorm.open` marked it; each answer carries the
+ *   session's brainstorm digest at its head once (`threadSupervisorDigest`), told only when the tool did not throw
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { arr, map, obj, oneOf, opt, str, unknown, type Schema, type Static } from "@earendil-works/pi-schema";
 import { headCommit } from "repo-map";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_MAP_STORE_ENV, readScout } from "../agents/scouts.ts";
-import { AGENT_ROLE_ENV, ROLES, type ToolRole } from "../agents/agent-roles.ts";
+import { AGENT_ROLE_ENV, ROLES, SUPERVISOR_TOOLS, type ToolRole } from "../agents/agent-roles.ts";
 import { readThreadRecord } from "../agents/tool-server.ts";
+import { brainstormOf, brainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
+import { BRAINSTORM_TOOL, supervisorBrainstormTool, threadSupervisorDigest } from "./brainstorm-session.ts";
 import { DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk } from "../base/decision-ask.ts";
 import { errorText, FactoryError, isRecord } from "../base/util.ts";
 import { runCommand } from "../base/run.ts";
@@ -334,6 +340,48 @@ const THREAD_FACTORY_TOOL: AgentTool = {
   },
 };
 
+const supervisorFactorySpec = once(() => cliJsonSync<{ description: string; parameters: Schema }>(["--tool-spec"], { ...agentChildEnv(), [AGENT_ROLE_ENV]: "supervisor" }));
+const SUPERVISOR_FACTORY_TOOL: AgentTool = {
+  name: FACTORY_TOOL_NAME,
+  label: "Factory",
+  promptSnippet: THREAD_FACTORY_TOOL.promptSnippet,
+  get description() {
+    return supervisorFactorySpec().description;
+  },
+  get parameters() {
+    return supervisorFactorySpec().parameters;
+  },
+  async execute(params, { cwd, sessionId, signal }) {
+    try {
+      const { text } = await callFactoryToolChild({ params, role: "supervisor", cwd, origin: sessionId, signal });
+      return { text, isError: false };
+    } catch (error) {
+      return { text: toolFailureLine(error), isError: true };
+    }
+  },
+};
+
+// Schema and description are the same for every repository: read from a brainstorm of none, which touches no disk.
+const supervisorBrainstormSpec = once(() => supervisorBrainstormTool(brainstormOf("", null), ""));
+const SUPERVISOR_BRAINSTORM_TOOL: AgentTool = {
+  name: BRAINSTORM_TOOL,
+  label: "Brainstorm",
+  get description() {
+    return supervisorBrainstormSpec().description;
+  },
+  promptSnippet: "Read and write the brainstorm records of this session's repository",
+  get parameters() {
+    return supervisorBrainstormSpec().parameters as unknown as Schema;
+  },
+  async execute(params, { sessionId }) {
+    const mark = brainstormSession(sessionId);
+    if (mark === null) return { text: `${BRAINSTORM_TOOL}: this session opened no brainstorm: call ${FACTORY_TOOL_NAME} brainstorm.open first`, isError: true };
+    const tool = supervisorBrainstormTool(await openBrainstorm(mark.repo, sessionId), sessionId);
+    const answer = await tool.execute(sessionId, params);
+    return { text: answer.content.map((part) => part.text).join("\n"), isError: answer.isError === true };
+  },
+};
+
 /** A tool whose throw is an `isError` result naming it. */
 function guarded(tool: AgentTool): AgentTool {
   // Over a prototype, not a spread: a spread would run the lazy schema getters at import.
@@ -344,6 +392,19 @@ function guarded(tool: AgentTool): AgentTool {
     } catch (error) {
       return { text: `${tool.name}: ${errorText(error)}`, isError: true };
     }
+  };
+  return wrapped;
+}
+
+/** `tool` with the thread supervisor's brainstorm digest at the head of its answer. */
+function withBrainstormDigest(tool: AgentTool): AgentTool {
+  const wrapped: AgentTool = Object.create(tool);
+  wrapped.execute = async (params, call) => {
+    const digest = await threadSupervisorDigest(call.sessionId);
+    const answer = await tool.execute(params, call);
+    if (digest === null) return answer;
+    await digest.tell();
+    return { ...answer, text: `${digest.text}\n\n${answer.text}` };
   };
   return wrapped;
 }
@@ -363,10 +424,12 @@ export const AGENT_TOOLS: readonly AgentTool[] = [
   notifySupervisorTool(reviewerIds),
 ].map(guarded);
 
+export const SUPERVISOR_AGENT_TOOLS: readonly AgentTool[] = [SUPERVISOR_FACTORY_TOOL, SUPERVISOR_BRAINSTORM_TOOL].map(withBrainstormDigest).map(guarded);
+
 /** Whether `role`'s tool list (its factory tools and other tools) names `tool`; an unknown role names none. */
 export function isToolOfRole(role: string, tool: string): boolean {
-  if (!Object.hasOwn(ROLES, role)) return false;
-  const { factoryTools, otherTools } = ROLES[role as keyof typeof ROLES].tools;
+  if (role !== "supervisor" && !Object.hasOwn(ROLES, role)) return false;
+  const { factoryTools, otherTools } = role === "supervisor" ? SUPERVISOR_TOOLS : ROLES[role as keyof typeof ROLES].tools;
   return factoryTools.includes(tool) || (Array.isArray(otherTools) && otherTools.includes(tool));
 }
 

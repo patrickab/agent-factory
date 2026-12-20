@@ -270,7 +270,7 @@ const runDirectory = (repo: string): string => join(memoryStoreRoot(), brainstor
 
 const brainstorms = new Map<string, Brainstorm>();
 
-function brainstormOf(repo: string, origin: string | null): Brainstorm {
+export function brainstormOf(repo: string, origin: string | null): Brainstorm {
   const key = JSON.stringify([repo, origin]);
   const known = brainstorms.get(key);
   if (known) return known;
