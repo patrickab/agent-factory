@@ -3,10 +3,12 @@
  * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the snapshot of its caller's
  *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-map.ts`)
  * - Its main runs through `runJob` (`base/job.ts`): a thrown error records `failed`, the snapshot ref is deleted, then the job module gives the lock up
- * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
+ * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record; the
+ *   scout's fixed prompt is its system prompt (its role file, `roles/scout.role.md`)
  * - Its run facts carry its caller's wave (a task caller's: the task record's, null once the task is gone) and the
  *   declaration's plan
- * - `report.md` is the model's last text plus a MEMORY section built from the written log (`writtenLog`), not from the model
+ * - `report.md` is the report plus a MEMORY section built from the written log (`writtenLog`), not from the model; the
+ *   report is a thread's handoff `{ report }`, on Pi the model's last text
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -149,11 +151,12 @@ async function main(dir: string): Promise<void> {
     await recordScoutState(dir, "cancelled");
     return;
   }
-  if (run.end.kind !== "settled" || output.lastText === "") {
+  const report = run.handoff === null ? output.lastText : (run.handoff as { report: string }).report.trim();
+  if (run.end.kind !== "settled" || report === "") {
     await recordScoutState(dir, "failed", run.end.kind !== "settled" ? (run.end.error ?? `the scout's run ended ${run.end.kind}`) : "the scout ended without a report");
     return;
   }
-  await writeFile(join(dir, "report.md"), `${output.lastText}${await memorySection(dir)}\n`);
+  await writeFile(join(dir, "report.md"), `${report}${await memorySection(dir)}\n`);
   await recordScoutState(dir, "done");
 }
 

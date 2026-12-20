@@ -8,9 +8,10 @@
  *   changes, coders' handoffs: contract coder-handoffs)
  * - The wave reviews only once no background job runs and nothing is untold: its orchestrator may still add tasks
  * - An answer that reaches a coder records the coder's `answer_wait` span (contract run-facts) from its `waiting_answer` state on
- * The runner entry hands down the `factory` tool and the plan's document (actions/ and plan/ lie above wave).
+ * The runner entry hands down the `factory` tool, the plan's document and `orchestration_done`'s effect on a thread's
+ * closing (actions/, plan/ and pi/ lie above wave).
  */
-import { answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldTaskHandoffs, type OrchestratingSituation } from "./orchestrator.ts";
+import { answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldTaskHandoffs, type OrchestratingSituation, type RecordClosing, type TurnDeps } from "./orchestrator.ts";
 import { waveTaskViews } from "./wave-views.ts";
 import { afterLook } from "./wave-queue.ts";
 import { proofGate } from "./wave-proof-gate.ts";
@@ -41,7 +42,7 @@ type TurnJob = () => Promise<boolean>;
  * it to `building`); tasks that can never start while nothing else runs make the runner rest (the stage's detail names
  * them, once); an orchestrating wave that awaits the supervisor's answer rests until `waves.message` answers it.
  */
-export async function build(fold: WaveFold, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf): Promise<Next> {
+export async function build(fold: WaveFold, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf, recordClosing: RecordClosing): Promise<Next> {
   const { id, stage } = fold;
   const { states, views } = await waveTaskViews(fold);
   const move = async (to: WaveStage, reason: WaveReason | null, detail: string | null = null) => ((await moveStage(fold, stage, choice(to, reason, detail))) === null ? "again" : "rest");
@@ -61,7 +62,7 @@ export async function build(fold: WaveFold, callTool: FactoryToolCall, planDocum
   if (stopping) return "wait";
   const isStrandedCancelled = await stopStrandedTasks(fold, states, env);
   if (!isJobRunning("turn")) {
-    const turn = await dueOrchestratorTurn(fold, states, views, callTool, planDocumentOf);
+    const turn = await dueOrchestratorTurn(fold, states, views, callTool, planDocumentOf, recordClosing);
     if (turn !== null) runInBackground(id, "turn", turn);
   }
   if (!isJobRunning("review")) {
@@ -125,14 +126,15 @@ async function startTasks(fold: WaveFold): Promise<boolean | { reason: WaveReaso
   }
 }
 
-const turnDeps = (id: string) => ({ cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text: string) => log(id, text) });
+const turnDeps = (id: string, recordClosing: RecordClosing): TurnDeps => ({ cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text: string) => log(id, text), recordClosing });
 
 // DECISION GATE: Which orchestrator turn runs next (question, ruling, orchestrating, relay): factory, from the wave's fold and log
 /** The orchestrator turn due on an orchestrated wave, null when none is. */
-async function dueOrchestratorTurn(fold: WaveFold, states: TaskStates, views: ReadonlyMap<string, TaskView>, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf): Promise<TurnJob | null> {
+async function dueOrchestratorTurn(fold: WaveFold, states: TaskStates, views: ReadonlyMap<string, TaskView>, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf, recordClosing: RecordClosing): Promise<TurnJob | null> {
   if (fold.goal === undefined) return null;
   const { events } = await readWave(fold.id);
-  return questionTurn(fold, views, events, callTool) ?? rulingTurn(fold, views, events) ?? orchestratingTurn(fold, events, planDocumentOf) ?? (await relayTurn(fold, states, events));
+  const deps = turnDeps(fold.id, recordClosing);
+  return questionTurn(fold, views, events, callTool, deps) ?? rulingTurn(fold, views, events, recordClosing) ?? orchestratingTurn(fold, events, planDocumentOf, deps) ?? (await relayTurn(fold, states, events, deps));
 }
 
 /**
@@ -140,7 +142,7 @@ async function dueOrchestratorTurn(fold: WaveFold, states: TaskStates, views: Re
  * the task by key, a decision of the wave's session); a question it passes on, or leaves unanswered, waits for the
  * supervisor (an orchestrator note on the task since it asked).
  */
-function questionTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, events: readonly WaveEvent[], callTool: FactoryToolCall): TurnJob | null {
+function questionTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, events: readonly WaveEvent[], callTool: FactoryToolCall, deps: TurnDeps): TurnJob | null {
   const { plan } = fold;
   if (plan === null) return null;
   const isPassedOn = (task: TaskView) => events.some((event) => event.kind === "note" && event.by === "orchestrator" && event.taskId === task.id && event.at >= (task.at ?? ""));
@@ -151,7 +153,7 @@ function questionTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, even
   // SAFETY: a task waiting for an answer has a state, so the time of its state entry.
   const askedAt = task.at as string;
   return async () => {
-    const turn = await answerQuestion({ ...fold, plan }, question, turnDeps(fold.id));
+    const turn = await answerQuestion({ ...fold, plan }, question, deps);
     if (turn === null || turn.passedOn) return true;
     if (turn.answer === "" || turn.edited.length > 0) await noteToSupervisor(fold.id, `The orchestrator gave no answer to: ${question.question}`, task.id, "orchestrator");
     else {
@@ -163,7 +165,7 @@ function questionTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, even
 }
 
 /** The wave's first task blocked after its rounds that its orchestrator has not ruled on: one ruling turn. */
-function rulingTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, events: readonly WaveEvent[]): TurnJob | null {
+function rulingTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, events: readonly WaveEvent[], recordClosing: RecordClosing): TurnJob | null {
   const blocked = [...views].find(([key, task]) => isRoundsBlock(task) && awaitsRuling(events, key, task.at ?? ""));
   if (blocked === undefined) return null;
   const [key, task] = blocked;
@@ -171,16 +173,16 @@ function rulingTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, events
   const handoff = task.reason === OUTPUT_LIMIT_REASON ? (task.lastMessage ?? "") : "";
   const detail = [task.reason ?? "", task.failure ?? "", handoff, ...findings].filter((line) => line !== "").join("\n");
   return async () => {
-    await rule(fold, { id: task.id, key }, detail);
+    await rule(fold, { id: task.id, key }, detail, recordClosing);
     return true;
   };
 }
 
 /** The orchestrating turn of a wave `orchestrating`, unless it waits for the supervisor's answer. */
-function orchestratingTurn(fold: WaveFold, events: readonly WaveEvent[], planDocumentOf: PlanDocumentOf): TurnJob | null {
+function orchestratingTurn(fold: WaveFold, events: readonly WaveEvent[], planDocumentOf: PlanDocumentOf, deps: TurnDeps): TurnJob | null {
   if (fold.stage !== "orchestrating" || awaitsOrchestratorAnswer(fold, events)) return null;
   return async () => {
-    await orchestrate(fold, planDocumentOf);
+    await orchestrate(fold, planDocumentOf, deps);
     return true;
   };
 }
@@ -192,7 +194,7 @@ function orchestratingTurn(fold: WaveFold, events: readonly WaveEvent[], planDoc
  * A turn ending with `orchestration_done` and no task leaves the wave waiting on the orchestrator's open question (the
  * factory asks it from the turn's closing when the turn asked none); the runner rests until `waves.message` answers it.
  */
-async function orchestrate(fold: WaveFold, planDocumentOf: PlanDocumentOf): Promise<void> {
+async function orchestrate(fold: WaveFold, planDocumentOf: PlanDocumentOf, deps: TurnDeps): Promise<void> {
   const { id } = fold;
   const situation = await orchestratingSituation(fold);
   let planDocument: string | null;
@@ -204,7 +206,7 @@ async function orchestrate(fold: WaveFold, planDocumentOf: PlanDocumentOf): Prom
   }
   if (fold.goal === undefined) throw new Error(`Wave ${id} has no goal to orchestrate`);
   const { goal } = fold;
-  const run = await runOrchestrator({ ...fold, plan: fold.plan as string }, planDocument, turnDeps(id), situation);
+  const run = await runOrchestrator({ ...fold, plan: fold.plan as string }, planDocument, deps, situation);
   if (run === null) return;
   const blocked = (why: string) => choice("blocked", "infra", `the orchestrator ${why}; waves.retry runs its turn again`);
   let choose: Chooser;
@@ -248,7 +250,7 @@ async function orchestratingSituation(fold: WaveFold): Promise<OrchestratingSitu
  * A building wave's relay turn on the messages, contract changes and coders' handoffs its orchestrator was not told;
  * several at once go into one turn. A relay that fails blocks the wave.
  */
-async function relayTurn(fold: WaveFold, states: TaskStates, events: readonly WaveEvent[]): Promise<TurnJob | null> {
+async function relayTurn(fold: WaveFold, states: TaskStates, events: readonly WaveEvent[], deps: TurnDeps): Promise<TurnJob | null> {
   const { plan } = fold;
   if (plan === null || fold.stage !== "building") return null;
   const isChangeUntold = untoldMessages(events).length > 0 || untoldContractChanges(events, fold.id).length > 0;
@@ -256,7 +258,7 @@ async function relayTurn(fold: WaveFold, states: TaskStates, events: readonly Wa
   if (!isAnythingUntold) return null;
   const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
   return async () => {
-    const relayed = await relayChanges({ ...fold, plan }, tasks, turnDeps(fold.id));
+    const relayed = await relayChanges({ ...fold, plan }, tasks, deps);
     if (relayed === false) await moveStage(fold, "building", choice("blocked", "infra", "the orchestrator's turn passing on messages, contract changes and handoffs failed; waves.retry runs it again"));
     return true;
   };
@@ -300,8 +302,8 @@ async function stopStrandedTasks(fold: WaveFold, states: TaskStates, env: Runner
  * - Its `orchestration_done` closing goes in an `orchestrated` event before the `ruling`, so the plan report reads the closing
  *   as it stands after the ruling; a ruling without one leaves the earlier closing standing
  */
-export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string): Promise<void> {
-  const run = await ruleOn({ ...fold, plan: fold.plan as string }, task, detail, turnDeps(fold.id));
+export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string, recordClosing: RecordClosing): Promise<void> {
+  const run = await ruleOn({ ...fold, plan: fold.plan as string }, task, detail, turnDeps(fold.id, recordClosing));
   if (run === null) return;
   const orchestrated: NewWaveEvent[] = run.closing === null ? [] : [{ kind: "orchestrated", ...run.closing, goal: fold.goal as string }];
   await appendWaveEvents(fold.id, [...orchestrated, { kind: "ruling", key: task?.key ?? null }]);

@@ -4,6 +4,9 @@
  * - `compose` (`context-launcher.ts`) renders a row's context parts after the role's configured fragment files
  *   (`agentConfig().prompts`/`fastPrompts`); `pi/factory-agent.ts` loads its extension
  * - A row's key order is `AGENT_ROLES`' order
+ * - A read-only role's system prompt starts with its role file's text (`roles/`, read by `prompts.ts`) and then the
+ *   shell rules every read-only role file loads: a t3 thread gets exactly these from its role file, the rest of the
+ *   system parts in its first turn's briefing (`role-child.ts`)
  * - Imports only `node:`, `prompts.ts`, `settings.ts` (the agent configuration) and types: the scout
  *   runner, the coder's pi and the pi-slot host load it
  * - Tool names are literals: the modules registering them import the launchers, which import this module
@@ -22,7 +25,6 @@ import {
   PROMPT_READ_ONLY_SHELL,
   PROMPT_REVIEWER,
   PROMPT_SCOUT,
-  PROMPT_TASKS,
   SCOUT_BRIEF_INSTRUCTION,
 } from "./prompts.ts";
 import { agentConfig, factoryExtensions } from "../base/settings.ts";
@@ -142,10 +144,9 @@ export const ROLES = {
     planValue: REVIEW_PLAN_VALUE,
   },
   scout: {
-    system: [PROMPT_READ_ONLY_SHELL, REPOSITORY_RULES],
+    system: [PROMPT_SCOUT, PROMPT_READ_ONLY_SHELL, REPOSITORY_RULES],
     firstMessages: {
       scout: [
-        PROMPT_SCOUT,
         MAP_INDEX,
         TASK_MAP_VIEWS,
         MAP_READ_LINE,
@@ -162,7 +163,7 @@ export const ROLES = {
     planValue: "FACTORY_SCOUT_MAP_STORE",
   },
   orchestrator: {
-    system: [PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, MAP_INDEX, MAP_READ_LINE],
+    system: [PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES, MAP_INDEX, MAP_READ_LINE],
     firstMessages: {
       orchestrator: [
         { input: "planDocument", heading: "## The plan" },

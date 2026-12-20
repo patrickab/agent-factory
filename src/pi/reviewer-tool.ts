@@ -3,6 +3,9 @@
  * loads it). A factory pi registers every role's tools once (`registerVariants`); a call reads the current agent's values
  * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values. A user's own
  * pi registers only `submit_verdict`.
+ * - Every tool but `factory` and the turn-ending ones is a definition of the agent tool table (`agent-tools.ts`), which
+ *   threads get too; the turn-ending tools' effects are the exported `verdictFindings`, `recordOrchestration` and
+ *   `recordArchitecture`, which a thread's handoff runs instead of the tool
  * - `submit_verdict` is the reviewer's one way to answer (`terminate: true` ends the run); `read_diff` the one way the
  *   diff reaches it (`REVIEW_DIFF_ENV`)
  * - A wave's reviewer session is resumed for every review: each tool result older than its assignment reaches the model
@@ -11,47 +14,50 @@
  *   and in a factory pi `factory` for the actions its role row lists (`waves.table`)
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `factory` (its own wave's tasks, `factory-tool.ts`),
- *   `scout`, `feedback`, `contract_write`, `map_read` (the repository's map, `map-tools.ts`), `ask_supervisor`
- *   and `orchestration_done`; its earlier tool results stay in its context. Each closing entry but `breaking` carries an
- *   audience: the closing's lists hold every entry's text, its `owner_notes` only the owner's (contract owner-notes)
+ *   `scout`, `feedback`, `contract_write`, `map_read`, `ask_supervisor` and `orchestration_done`; its earlier tool
+ *   results stay in its context. Each closing entry but `breaking` carries an audience: the closing's lists hold every
+ *   entry's text, its `owner_notes` only the owner's (contract owner-notes)
  * - The orchestrator is told once per crossing of `ORCHESTRATOR_NOTICE_TOKENS` output tokens since its last result
  *   (`registerOutputNotice`); no stop
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
-import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { arr, bool, int, map, nullable, obj, oneOf, opt, str, unknown, type Static } from "@earendil-works/pi-schema";
-import { findWave, noteToSupervisor } from "../wave/wave-store.ts";
-import { waveContractName, writePlanContract, writeWaveContract } from "../wave/contracts.ts";
-import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from "../wave/contracts.ts";
-import type { SpecificationContracts } from "../answers.ts";
-import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV } from "../plan/architect.ts";
+import { arr, bool, int, nullable, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { findWave } from "../wave/wave-store.ts";
+import { CONTRACT_DIR, contractKind, decisionsFactText, waveContractName, writeWaveContract, type WaveDecision } from "../wave/contracts.ts";
+import type { Finding, SpecificationContracts } from "../answers.ts";
+import { ARCHITECT_DONE_TOOL } from "../plan/architect.ts";
 import { facts } from "../base/store.ts";
-import { mapToolContext, registerMapTools } from "./map-tools.ts";
-import { headCommit } from "repo-map";
-import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV, type OrchestrationClosing } from "../wave/orchestrator.ts";
+import { ORCHESTRATION_DONE_TOOL, type OrchestrationClosing } from "../wave/orchestrator.ts";
 import type { OwnerNoteSection } from "../wave/wave-record.ts";
 import { factoryToolError } from "../views/agent-view.ts";
-import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../task/reviewer.ts";
-import { errorText, FactoryError, isRecord } from "../base/util.ts";
-import { DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk } from "../base/decision-ask.ts";
+import { parseFindings, STUB_PREFIX } from "../task/reviewer.ts";
+import { FactoryError, isRecord } from "../base/util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { FACTORY_TOOL_NAME, registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { callsTool, outputSpan, type SessionEntry } from "../task/output-limits.ts";
-import { agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
+import { assignmentStartedAt, isFactoryPi } from "./agent-values.ts";
 import { registerVariants } from "./factory-agent.ts";
+import {
+  AGENT_TOOLS,
+  architectStore,
+  CHILD_ROLES,
+  childRole,
+  notifySupervisorTool,
+  orchestratorIds,
+  registerAgentTool,
+  registerAgentTools,
+  reviewerIds,
+  roleFeedbackContext,
+  type AgentTool,
+  type ChildRole,
+  type ReviewerIds,
+} from "./agent-tools.ts";
 
-export const NOTIFY_TOOL = "notify_supervisor";
-
-/** Whose reviewer this is: the wave, the task under review (null: none) and the plan store (null: none). */
-export interface ReviewerIds {
-  wave: string;
-  task: string | null;
-  plan: string | null;
-}
+export { NOTIFY_TOOL, type ReviewerIds } from "./agent-tools.ts";
 
 const failed = (error: unknown) => toolError(factoryToolError(error));
 const isBlank = (value: string) => value.trim() === "";
@@ -64,14 +70,6 @@ const OWNER_NOTE_SECTIONS = { owner_changes: "can_do", deviations: "differs", li
 const DECISION = obj({ decision: str(), reason: str() });
 const CONTRACT_NAMES = arr(str());
 
-const CONTRACT_WRITE_PARAMS = obj({
-  name: str({ description: "The contract's name (A-Z a-z 0-9 . _ -)" }),
-  op: map(unknown(), {
-    description:
-      "{op: add | update | retire | write_doc, path?, id?, description?, text?}: path names the fact inside a directory contract; id is needed for update/retire only when the path holds several facts; description is optional, a new fact path gets a default; write_doc takes only text",
-  }),
-});
-
 // A plain string, checked in `closingOf`: a refusal there names the field with a valid example.
 const AUDIENCE = str({
   description: "owner: the owner sees, uses or must decide it (it goes into the plan's owner notes); internal: how the factory or the code is built",
@@ -79,7 +77,7 @@ const AUDIENCE = str({
 const entries = (description: string, options: { maxItems?: number } = {}) =>
   opt(arr(obj({ text: str(), audience: AUDIENCE }), { ...options, description: `${description}; each {text, audience}` }));
 
-const ORCHESTRATION_DONE_PARAMS = obj({
+export const ORCHESTRATION_DONE_PARAMS = obj({
   summary: str({ description: "What the wave builds and why, short" }),
   decisions: arr(DECISION, { minItems: 1, description: "The wave's decisions, each with the reason a later reader needs not to undo it" }),
   deviations: entries("Each requirement not met or met differently, with its reason"),
@@ -88,7 +86,7 @@ const ORCHESTRATION_DONE_PARAMS = obj({
   follow_ups: entries("Work the goal leaves for later", { maxItems: 2 }),
   limits: entries("Limits and risks the owner meets in use"),
 });
-type OrchestrationDoneParams = Static<typeof ORCHESTRATION_DONE_PARAMS>;
+export type OrchestrationDoneParams = Static<typeof ORCHESTRATION_DONE_PARAMS>;
 
 /** The closing `params` give, without its summary; throws naming the first entry without a valid audience. */
 function closingOf(params: OrchestrationDoneParams): Omit<OrchestrationClosing, "summary"> {
@@ -96,7 +94,7 @@ function closingOf(params: OrchestrationDoneParams): Omit<OrchestrationClosing, 
     const given = params[name as keyof typeof OWNER_NOTE_SECTIONS] ?? [];
     given.forEach(({ audience }, index) => {
       if (AUDIENCES.includes(audience)) return;
-      throw new Error(`${ORCHESTRATION_DONE_TOOL}: ${name}[${index}].audience must be "owner" or "internal", e.g. {"text": "waves.retry now resumes a blocked wave", "audience": "owner"}`);
+      throw new FactoryError("invalid", `${ORCHESTRATION_DONE_TOOL}: ${name}[${index}].audience must be "owner" or "internal", e.g. {"text": "waves.retry now resumes a blocked wave", "audience": "owner"}`);
     });
     return { name, section, given: given.filter(({ text }) => !isBlank(text)) };
   });
@@ -105,14 +103,7 @@ function closingOf(params: OrchestrationDoneParams): Omit<OrchestrationClosing, 
   return { ...texts, breaking: stringList(params.breaking), owner_notes };
 }
 
-const QUESTION_PARAMS = obj({
-  question: str({ description: "The question, self-contained; one line in a structured ask" }),
-  ...DECISION_ASK_PARAMS,
-});
-const NOTIFY_PARAMS = obj({ text: str({ description: "What the supervisor should know, short" }) });
-const READ_DIFF_PARAMS = obj({ paths: opt(arr(str(), { description: "Only these files or directories" })) });
-
-const VERDICT_PARAMS = obj({
+export const VERDICT_PARAMS = obj({
   findings: arr(
     obj({
       file: str({ description: "Path relative to the repository root" }),
@@ -126,13 +117,60 @@ const VERDICT_PARAMS = obj({
     { description: "Every problem found, an empty list when the change is fine" },
   ),
 });
+export type VerdictParams = Static<typeof VERDICT_PARAMS>;
 
-const ARCHITECT_DONE_PARAMS = obj({
+export const ARCHITECT_DONE_PARAMS = obj({
   decisions: arr(DECISION, { minItems: 1, description: "Your decisions, each with the reason a later reader needs not to undo it" }),
   specifications: arr(obj({ specification: str(), provides: CONTRACT_NAMES, consumes: CONTRACT_NAMES }), {
     description: "Per specification: its id (`specification-<n>`) and the names of the contracts it provides and consumes",
   }),
 });
+export type ArchitectDoneParams = Static<typeof ARCHITECT_DONE_PARAMS>;
+
+/** `tool`'s decisions; throws naming the first incomplete one. */
+function decisionEntries(decisions: WaveDecision[], tool: string): WaveDecision[] {
+  if (decisions.length === 0) throw new FactoryError("invalid", `${tool}: decisions must list at least one {decision, reason}, both non-empty`);
+  decisions.forEach(({ decision, reason }, index) => {
+    const missing = [isBlank(decision) ? "decision" : "", isBlank(reason) ? "reason" : ""].filter(Boolean);
+    if (missing.length > 0) throw new FactoryError("invalid", `${tool}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
+  });
+  return decisions;
+}
+
+/** `submit_verdict`'s effect: the findings, parsed; throws `invalid` naming the first malformed one. */
+export function verdictFindings(params: VerdictParams): Finding[] {
+  const findings = parseFindings(params.findings);
+  if (typeof findings === "string") throw new FactoryError("invalid", `submit_verdict: ${findings}`);
+  return findings;
+}
+
+/**
+ * `orchestration_done`'s effect: checks the closing and adds its decisions as a fact of the wave's own contract; answers
+ * the closing. Throws `invalid` for a blank summary, an entry without a valid audience or an incomplete decision.
+ */
+export async function recordOrchestration(params: OrchestrationDoneParams, ids: { wave: string; plan: string }): Promise<OrchestrationClosing> {
+  const { summary } = params;
+  if (isBlank(summary)) throw new FactoryError("invalid", `${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
+  const closing = closingOf(params);
+  const decisions = decisionEntries(params.decisions, ORCHESTRATION_DONE_TOOL);
+  const { tag } = (await findWave(ids.wave)).declaration;
+  const name = waveContractName(tag);
+  const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
+  const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};
+  await writeWaveContract(ids.wave, ids.plan, name, { op: "add", path: "decisions", ...description, text: decisionsFactText(decisions) });
+  return { summary, ...closing };
+}
+
+/** `architect_done`'s effect: checks the decisions and that the plan's store `store` holds every contract named. */
+export async function recordArchitecture(store: string, params: ArchitectDoneParams): Promise<{ decisions: WaveDecision[]; specifications: SpecificationContracts[] }> {
+  const decisions = decisionEntries(params.decisions, ARCHITECT_DONE_TOOL);
+  for (const { provides, consumes } of params.specifications) {
+    for (const name of [...provides, ...consumes]) {
+      if ((await contractKind(store, name)) === null) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: the store ${store} has no contract ${name}; write it with contract_write first`);
+    }
+  }
+  return { decisions, specifications: params.specifications };
+}
 
 /** Replaces each tool result `stubOf` names a text for by that text after `STUB_PREFIX`, through Pi's `context` hook. */
 function stubEarlierToolResults(pi: ExtensionAPI): void {
@@ -158,41 +196,12 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** `tool`'s decisions; throws naming the first incomplete one. */
-function decisionEntries(decisions: WaveDecision[], tool: string): WaveDecision[] {
-  if (decisions.length === 0) throw new Error(`${tool}: decisions must list at least one {decision, reason}, both non-empty`);
-  decisions.forEach(({ decision, reason }, index) => {
-    const missing = [isBlank(decision) ? "decision" : "", isBlank(reason) ? "reason" : ""].filter(Boolean);
-    if (missing.length > 0) throw new Error(`${tool}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
-  });
-  return decisions;
-}
-
-/** `contract_write`: one fact op on a contract of the plan through `write`; the orchestrator's and the architect's differ only in it. */
-function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<typeof inBlockOrder>, write: (name: string, op: unknown) => Promise<unknown>): void {
-  pi.registerTool({
-    name: "contract_write",
-    label: "Contract write",
-    description: [
-      "One memory-store op on a contract of the plan (the contract is created when new):",
-      "- add, update or retire one fact of a directory contract",
-      "- write_doc: the text of a document contract; a new name creates it, a later call replaces its text",
-      "- The waves listing the contract work by it from then on; pending tasks read it at their start",
-    ].join("\n"),
-    promptSnippet: "Write a contract of the plan",
-    parameters: CONTRACT_WRITE_PARAMS,
-    execute: (_toolCallId, params: Static<typeof CONTRACT_WRITE_PARAMS>) => serialized(async () => {
-      const name = params.name.replace(/\.md$/, "");
-      if (isBlank(name)) return toolError("contract_write: name must not be empty");
-      try {
-        const result = await write(name, params.op);
-        const fact = isRecord(result) && isRecord(result.fact) ? result.fact : undefined;
-        return toolText(fact === undefined ? `Contract ${name} written.` : `Contract ${name} written: ${String(fact.path)}, fact id ${String(fact.id)}.`, result);
-      } catch (error) {
-        return failed(error);
-      }
-    }),
-  });
+/** Registers the table's `contract_write` so that its calls run in block order through `serialized`. */
+function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<typeof inBlockOrder>): void {
+  const tool = AGENT_TOOLS.find(({ name }) => name === "contract_write")!;
+  const inOrder: AgentTool = Object.create(tool);
+  inOrder.execute = (params, call) => serialized(() => tool.execute(params, call));
+  registerAgentTool(pi, inOrder);
 }
 
 export const ORCHESTRATOR_NOTICE_TOKENS = 40_000;
@@ -216,14 +225,14 @@ export function registerOutputNotice(pi: ExtensionAPI): void {
 }
 
 /** The plan's orchestrator's tools; `orchestration_done` ends its turn. */
-function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
+function registerOrchestratorTools(pi: ExtensionAPI): void {
   const serialized = inBlockOrder();
   registerOutputNotice(pi);
   registerFactoryTool(pi);
   // A warm pi serves the next agent: the factory tool's schema follows the assigned role.
   pi.on("session_start", () => registerFactoryTool(pi));
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
-  registerFeedbackTool(pi, { role: "orchestrator", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
+  registerFeedbackTool(pi, { role: "orchestrator", context: async () => roleFeedbackContext("orchestrator") });
   pi.registerTool({
     name: ORCHESTRATION_DONE_TOOL,
     label: "Orchestration done",
@@ -237,57 +246,16 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: ORCHESTRATION_DONE_PARAMS,
     execute: (_toolCallId, params: OrchestrationDoneParams) => serialized(async () => {
-      const { summary } = params;
-      if (isBlank(summary)) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
-      let closing;
       try {
-        closing = closingOf(params);
-      } catch (error) {
-        return toolError(errorText(error));
-      }
-      try {
-        const entries = decisionEntries(params.decisions, ORCHESTRATION_DONE_TOOL);
-        const { tag } = (await findWave(ids.wave)).declaration;
-        const name = waveContractName(tag);
-        const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
-        const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};
-        await writeWaveContract(ids.wave, ids.plan, name, { op: "add", path: "decisions", ...description, text: decisionsFactText(entries) });
+        const closing = await recordOrchestration(params, orchestratorIds);
+        return { ...toolText("Orchestration recorded.", closing), terminate: true };
       } catch (error) {
         return failed(error);
       }
-      return { ...toolText("Orchestration recorded.", { summary, ...closing }), terminate: true };
     }),
   });
-  registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));
-  registerMapTools(pi, ["map_read"], async (ctx) => {
-    const worktree = requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator");
-    const agent = { role: "orchestrator" as const, author: { role: "orchestrator", id: ids.wave }, plan: ids.plan, session: ctx.sessionManager.getSessionId() };
-    return mapToolContext(worktree, await headCommit(worktree), agent);
-  });
-  pi.registerTool({
-    name: "ask_supervisor",
-    label: "Ask supervisor",
-    description:
-      "Ask the supervisor what your brief and contracts do not settle; never the owner. It returns at once; the answer reaches you at the start of your next turn on the wave. In a turn on a coder's question it passes that question on: the supervisor answers the coder.\n- A decision: fill `problem`, `implications` and `options` (each with its implications, exactly one `recommended`), and `default` when an option is safe to take unanswered\n- `question` alone: a free-text ask",
-    promptSnippet: "Ask the supervisor what your brief and contracts do not settle",
-    parameters: QUESTION_PARAMS,
-    async execute(_toolCallId, params: Static<typeof QUESTION_PARAMS>) {
-      let ask;
-      try {
-        ask = decisionAsk(params);
-      } catch (error) {
-        return toolError(`ask_supervisor: ${errorText(error)}`);
-      }
-      const text = ask ? renderDecisionAsk(ask) : params.question;
-      try {
-        // In a turn on a coder's question, that coder waits for the supervisor's answer.
-        await noteToSupervisor(ids.wave, text, agentValue(ORCHESTRATOR_QUESTION_TASK_ENV) ?? null, "orchestrator", undefined, ask ?? undefined);
-        return toolText("The supervisor gets the question. Go on with what does not depend on it.");
-      } catch (error) {
-        return failed(error);
-      }
-    },
-  });
+  registerContractWriteTool(pi, serialized);
+  registerAgentTools(pi, ["map_read", "ask_supervisor"]);
 }
 
 /** `scout`, `feedback` and `notify_supervisor` of a wave's reviewer; none ends the review. */
@@ -297,44 +265,24 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
     role: "reviewer",
     context: async () => ({ task: ids.task, wave: ids.wave, plan: ids.plan }),
   });
-  pi.registerTool({
-    name: NOTIFY_TOOL,
-    label: "Notify supervisor",
-    description:
-      "Tell the supervisor something about the plan while the wave can still be changed (a contract that does not fit, a task the wave lacks). One notice, as information; it returns at once and the review goes on.",
-    promptSnippet: "Tell the supervisor something about the plan; the review goes on",
-    parameters: NOTIFY_PARAMS,
-    async execute(_toolCallId, { text }: Static<typeof NOTIFY_PARAMS>) {
-      if (isBlank(text)) return toolError(`${NOTIFY_TOOL}: text must not be empty`);
-      try {
-        await noteToSupervisor(ids.wave, text, ids.task);
-        return toolText("The supervisor gets the notice. Go on with the review.");
-      } catch (error) {
-        return failed(error);
-      }
-    },
-  });
+  registerAgentTool(pi, notifySupervisorTool(ids));
 }
 
 /** The architect's tools; a successful `architect_done` ends its turn with its decisions and specifications as details. */
-function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
+function registerArchitectTools(pi: ExtensionAPI): void {
   const serialized = inBlockOrder();
-  registerMapTools(pi, ["map_read"], async (ctx) => {
-    const agent = { role: "architect" as const, author: { role: "architect", id: store() }, plan: store(), session: ctx.sessionManager.getSessionId() };
-    return mapToolContext(process.cwd(), await headCommit(process.cwd()), agent);
-  });
-  registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store(), name, op));
+  registerAgentTools(pi, ["map_read"]);
+  registerContractWriteTool(pi, serialized);
   pi.registerTool({
     name: ARCHITECT_DONE_TOOL,
     label: "Architect done",
     description: "End your turn: your decisions with their reasons, and per specification the contracts it provides and consumes. Refused for a contract the plan's store lacks: write it with contract_write first.",
     promptSnippet: "Store the architect's decisions and each specification's contracts, ending the turn",
     parameters: ARCHITECT_DONE_PARAMS,
-    execute: (_toolCallId, params: Static<typeof ARCHITECT_DONE_PARAMS>) => serialized(async () => {
+    execute: (_toolCallId, params: ArchitectDoneParams) => serialized(async () => {
       try {
-        const decisions = decisionEntries(params.decisions, ARCHITECT_DONE_TOOL);
-        const specifications = await architectSpecifications(store(), params.specifications);
-        return { ...toolText(`Architecture recorded for ${specifications.length} specifications.`, { decisions, specifications }), terminate: true };
+        const architecture = await recordArchitecture(architectStore(), params);
+        return { ...toolText(`Architecture recorded for ${architecture.specifications.length} specifications.`, architecture), terminate: true };
       } catch (error) {
         return failed(error);
       }
@@ -342,71 +290,12 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   });
 }
 
-/** `architect_done`'s specifications, checked: contract names the store holds. */
-async function architectSpecifications(store: string, specifications: SpecificationContracts[]): Promise<SpecificationContracts[]> {
-  for (const { provides, consumes } of specifications) {
-    for (const name of [...provides, ...consumes]) {
-      if ((await contractKind(store, name)) === null) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: the store ${store} has no contract ${name}; write it with contract_write first`);
-    }
-  }
-  return specifications;
-}
-
-/** The value `name` of the current agent; refused when the agent is not one that has it. */
-function requiredValue(name: string, role: string): string {
-  const value = agentValue(name);
-  if (!value) throw new FactoryError("refused", `only the ${role} has this tool (no ${name})`);
-  return value;
-}
-
-// Read at each use: a warm pi runs another agent at its next assignment.
-const orchestratorIds = {
-  get wave() {
-    return requiredValue(ORCHESTRATOR_WAVE_ENV, "orchestrator");
-  },
-  get plan() {
-    return requiredValue(ORCHESTRATOR_PLAN_ENV, "orchestrator");
-  },
-};
-const reviewerIds: ReviewerIds = {
-  get wave() {
-    return requiredValue(REVIEW_WAVE_ENV, "reviewer of a wave");
-  },
-  get task() {
-    return agentValue(REVIEW_TASK_ENV) || null;
-  },
-  get plan() {
-    return agentValue(REVIEW_PLAN_ENV) || null;
-  },
-};
-
-const CHILD_ROLES = ["reviewer", "orchestrator", "architect"] as const;
-type ChildRole = (typeof CHILD_ROLES)[number];
-
-/** Which role child the current values name. */
-function childRole(): ChildRole {
-  if (agentValue(ORCHESTRATOR_PLAN_ENV) && agentValue(ORCHESTRATOR_WAVE_ENV)) return "orchestrator";
-  if (agentValue(ARCHITECT_PLAN_ENV)) return "architect";
-  return "reviewer";
-}
-
 /** The reviewer's tools; outside a factory pi only `submit_verdict`. */
 function registerReviewTools(pi: ExtensionAPI): void {
   const isFactory = isFactoryPi();
   stubEarlierToolResults(pi);
   if (isFactory) {
-    pi.registerTool({
-      name: "read_diff",
-      label: "Read diff",
-      description: "The diff under review: every changed path first, then the patch (lockfiles last). paths: only these files or directories.",
-      promptSnippet: "Read the diff under review",
-      parameters: READ_DIFF_PARAMS,
-      async execute(_toolCallId, { paths }: Static<typeof READ_DIFF_PARAMS>) {
-        const diffFile = agentValue(REVIEW_DIFF_ENV);
-        if (!diffFile) return toolError("read_diff: this agent reviews no diff");
-        return toolText(readDiffText(readFileSync(diffFile, "utf8"), paths), {});
-      },
-    });
+    registerAgentTools(pi, ["read_diff"]);
     registerFactoryTool(pi);
     // A warm pi serves the next agent: the factory tool's schema follows the assigned role.
     pi.on("session_start", () => registerFactoryTool(pi));
@@ -417,8 +306,12 @@ function registerReviewTools(pi: ExtensionAPI): void {
     description: "Submit the final review verdict: every finding, an empty list when the change is fine. Call it exactly once, as your last action.",
     promptSnippet: "Submit the final review verdict as a terminating tool call",
     parameters: VERDICT_PARAMS,
-    async execute(_toolCallId, { findings }: Static<typeof VERDICT_PARAMS>) {
-      return { ...toolText("Verdict recorded.", { findings }), terminate: true };
+    async execute(_toolCallId, params: VerdictParams) {
+      try {
+        return { ...toolText("Verdict recorded.", { findings: verdictFindings(params) }), terminate: true };
+      } catch (error) {
+        return failed(error);
+      }
     },
   });
   if (isFactory) registerReviewerTools(pi, reviewerIds);
@@ -426,8 +319,8 @@ function registerReviewTools(pi: ExtensionAPI): void {
 
 const REGISTER_CHILD_ROLE: Record<ChildRole, (pi: ExtensionAPI) => void> = {
   reviewer: registerReviewTools,
-  orchestrator: (pi) => registerOrchestratorTools(pi, orchestratorIds),
-  architect: (pi) => registerArchitectTools(pi, () => requiredValue(ARCHITECT_PLAN_ENV, "architect")),
+  orchestrator: registerOrchestratorTools,
+  architect: registerArchitectTools,
 };
 
 export default function (pi: ExtensionAPI) {

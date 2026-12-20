@@ -6,7 +6,8 @@
  *   scope (another scope's, a removed one, `by`) are dropped before the scope's validator runs
  * - One YAML file per repository, named after its URI-encoded path, is also its registration (`registeredRepos`)
  * - `models` and `roles` resolve over `defaults.yaml`, merged per name; `roleModel` alone picks a role's model
- * - `agentConfig`: the agent configuration (extensions, reading and hidden tools, prompt fragments), the `agents` key
+ * - `agentConfig`: the agent configuration (extensions, reading and hidden tools, prompt fragments, the machine's t3
+ *   engine), the `agents` key
  *   of `defaults.yaml` with each key `<factoryHome>/agents.yaml` sets replaced whole; read on every call, so a test's
  *   agent dir and a changed file reach the next launch. A wrong key fails naming the file and the key
  * - `factoryExtensions` resolves and checks the configured extensions: a missing one fails the launch, never pi's install
@@ -116,6 +117,7 @@ export function agentDir(): string {
  * - `readingTools`: loaded tools every role with an `otherTools` list sees beside it
  * - `hiddenTools`: tools no role sees
  * - `prompts`, `fastPrompts`: per role the fragment files leading its (fast-lane) system prompt
+ * - `engine`: the machine's t3 engine (`base/engine.ts`); absent: agents run on Pi
  */
 export interface AgentConfig {
   extensions: string[];
@@ -123,9 +125,14 @@ export interface AgentConfig {
   hiddenTools: string[];
   prompts: Record<string, string[]>;
   fastPrompts: Record<string, string[]>;
+  engine?: EngineConfig;
 }
 
-const AGENT_CONFIG_KEYS: readonly (keyof AgentConfig)[] = ["extensions", "readingTools", "hiddenTools", "prompts", "fastPrompts"];
+export type EngineConfig = { url: string; token: string };
+
+/** The keys the shipped defaults must set; `engine` is the machine's own. */
+const SHIPPED_AGENT_KEYS: readonly (keyof AgentConfig)[] = ["extensions", "readingTools", "hiddenTools", "prompts", "fastPrompts"];
+const AGENT_CONFIG_KEYS: readonly (keyof AgentConfig)[] = [...SHIPPED_AGENT_KEYS, "engine"];
 // The entry goes first so its `before_agent_start` runs before another extension's edit-tool swap.
 const FACTORY_ENTRY = join(import.meta.dirname, "..", "pi", "factory-agent.ts");
 
@@ -136,7 +143,7 @@ export function agentConfigPath(): string {
 /** The shipped `agents` with each key the machine file sets replaced; `~/` expanded in every path. */
 export function agentConfig(): AgentConfig {
   const shipped = readAgentKeys(DEFAULTS_PATH, (parsed) => (isRecord(parsed) ? parsed.agents : undefined), "agents.");
-  const missing = AGENT_CONFIG_KEYS.filter((key) => shipped[key] === undefined);
+  const missing = SHIPPED_AGENT_KEYS.filter((key) => shipped[key] === undefined);
   if (missing.length > 0) throw new Error(`the factory's defaults ${DEFAULTS_PATH}: ${missing.map((key) => `agents.${key}`).join(", ")} missing`);
   const machine = existsSync(agentConfigPath()) ? readAgentKeys(agentConfigPath(), (parsed) => parsed, "") : {};
   return { ...(shipped as AgentConfig), ...machine };
@@ -160,6 +167,7 @@ function checkAgentKeys(raw: unknown, prefix: string): Partial<AgentConfig> {
     if (key === "extensions") checked.extensions = stringList(value, name).map((source) => extensionSource(source, name));
     else if (key === "readingTools" || key === "hiddenTools") checked[key] = stringList(value, name);
     else if (key === "prompts" || key === "fastPrompts") checked[key] = fragmentFiles(value, name);
+    else if (key === "engine") checked.engine = engineConfig(value, name);
     else throw new Error(`${name} is no agent key; the keys are ${AGENT_CONFIG_KEYS.join(", ")}`);
   }
   return checked;
@@ -169,6 +177,12 @@ function stringList(value: unknown, name: string): string[] {
   const isStringList = Array.isArray(value) && value.every((item) => typeof item === "string");
   if (!isStringList) throw new Error(`${name} must be a list of strings`);
   return value;
+}
+
+function engineConfig(value: unknown, name: string): EngineConfig {
+  const isEngineConfig = isRecord(value) && typeof value.url === "string" && typeof value.token === "string";
+  if (!isEngineConfig) throw new Error(`${name} must be a map of url and token, both strings`);
+  return { url: value.url as string, token: value.token as string };
 }
 
 function fragmentFiles(value: unknown, name: string): Record<string, string[]> {

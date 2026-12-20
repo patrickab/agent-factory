@@ -1,7 +1,6 @@
 # agent-factory
 
-Background coding for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi) works in rounds, gates check them, and a passed round lands on the target branch. A
-**wave** is a planned set of tasks on a branch of its own: each task is reviewed, then how they fit together, and the
+Background coding for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi) works in rounds, gates check them, and a passed round lands on the target branch. A **wave** is a planned set of tasks on a branch of its own: each task is reviewed, then how they fit together, and the
 wave lands on its target as a whole. Agents and hosts reach one core (`src/core.ts`) through the CLI `factory` and the Pi extension. State is plain files; no daemon.
 
 ## Concepts
@@ -12,15 +11,16 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 | **round** | A coder turn; in a wave, then gates and the reviewer; a failed round returns to the coder, up to `maxRounds`; `outputReportTokens` asks a report, `outputStopTokens` ends it `blocked` (`output limit`) |
 | **gates** | The target's `factory.yaml` commands that must pass on exactly the tree that lands |
 | **wave** | Tasks on the branch `<target>-<tag with / as ->`, started by `after`, reviewed and landed by the runner as one commit, task commits under `refs/factory/waves/<tag>-<id>`; a `goal` wave gets an orchestrator writing its tasks |
-| **plan, specification** | A plan is approved in the brainstorm; each specification is one wave's goal. Its waves build on the plan's central branch. A plan over several repositories lands once every specification is merged, in builds-on order; a failure stops the rest with a notice; landing never rebases the plan's commits |
-| **dependency** | A wave's cross-repository dependency is a (repository, merged commit) pair, provided read-only at `.deps/<repo dir name>` in every directory of the wave (never committed), shared under `<home>/deps/<plan name>/`, removed once the plan landed. Pushed plan branch only serves git-URL pinning |
+| **plan, specification** | A plan is approved in the brainstorm; each specification is one wave's goal. Its waves build on the plan's central branch. A plan over several repositories lands once every specification is merged, in builds-on order; a failure stops the rest with a notice |
+| **dependency** | A wave's cross-repository dependency is a (repository, merged commit) pair, provided read-only at `.deps/<repo dir name>` in every directory of the wave (never committed), shared under `<home>/deps/<plan name>/`, removed once the plan landed. |
 | **point** | Something a reviewer or coder noted that no round acted on (minor finding, note, handover to an ended task), `open` or `closed`, kept in the brainstorm |
 | **contract** | Facts a wave's tasks work by, in the plan's store; architect and orchestrators write them, the supervisor changes them, a change reaches each wave listing it |
 | **map** | The repository's directory overviews and per-file notes, each unexplored, stale, check or current. Scouts, coders and documenters write notes; agents read it with `map_read`, launch contexts by role |
 | **scout** | A read-only agent answering a concern from the map and the code |
 | **card** | The readable form of an event (`VIEWS.md`) |
-| **release** | The factory's code as one landed commit, packages installed; the CLI and runners run from it; only `bun run promote` moves the current one, a landing never does; `bun run rollback` returns to the previous, `bun run release-status` lists waiting ones |
-| **pi-slot** | A worktree with one warm pi; each agent runs in one (`short` cache retention) |
+| **release** | The factory's code as one landed commit, packages installed; the CLI and runners run from it; only `bun run promote` moves the current one, a landing never does; `bun run rollback` returns to the previous |
+| **pi-slot** | A worktree with one warm pi; a Pi agent runs in one (`short` cache retention) |
+| **thread** | A read-only role child (scout, reviewer, orchestrator, architect) run in the t3 engine by harness-bridge's `runRole`; coder and documenter tasks stay on Pi |
 
 ## Invariants every step keeps
 
@@ -29,12 +29,9 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 - A task that changed a file with a stale note goes back to its coder
 - Whoever approves a change did not write it; a reviewer never edits
 - A wave never waits silently: what needs the supervisor is a resting stage saying why
-- Every notice is delivered once per key, across restarts; a changed state is a new key
-- A notice starts the supervisor's turn only when a plan is done, something failed or an agent addresses it; else one quiet line
-- Sessions on a repository hear each other's merges, settings and contract changes as peer notes
+- Every notice is delivered once per key, across restarts; a changed state is a new key; it starts the supervisor's turn only when a plan is done, something failed or an agent addresses it
 - Interrupted work is retried once by its session; a second time it goes to the supervisor
 - A gate proof, land hook, scout or architect runs detached; `src/base/job.ts` tells its state
-- An agent writing nothing for 20 minutes is a notice needing an answer; nothing is stopped
 - A step hitting a limit records a timeout; an agent's cost is stored with its cause
 
 ## Lifecycles
@@ -55,9 +52,8 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 
 ## Numbers
 
-- Every cost, time and count: `src/agents/metrics.ts`
-- Costs are unrounded dollars; a card's `cost` is cents
-- What cannot be known (an agent's session file is gone) is `null`, never 0: left out of sums, named in `unknown`
+- Every cost, time and count: `src/agents/metrics.ts`; costs are unrounded dollars, a card's `cost` cents
+- What cannot be known is `null`, never 0: left out of sums, named in `unknown`
 
 ## The supervisor's loop
 
@@ -87,7 +83,7 @@ The repository's contract with the factory, read from a target-branch commit, no
 Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails;
 a failed step reruns once; passing then is `flaky`.
 
-Task gate runs (`gates` in a round or at a task's merge, `task_gates`) get `FACTORY_BASE` (the commit the change is measured against) and `FACTORY_CHANGED` (a file of the changed paths); both or neither. `merge_gates`, gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides a landing.
+Task gate runs (`gates` in a round or at a task's merge, `task_gates`) get `FACTORY_BASE` (the commit measured against) and `FACTORY_CHANGED` (a file of changed paths); both or neither. Every other gate run gets neither and runs the whole suite: a reduced run never decides a landing.
 
 ## Install
 
@@ -101,6 +97,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
+- Engine: with `engine: { url, token }` in `<home>/agents.yaml` the read-only role children run as t3 threads; without it, or if it is unreachable (one logged line), on Pi in pi-slot hosts. The factory never starts the engine
 - The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set models first with `factory models.set`
 
 ## Where state lives
@@ -109,42 +106,40 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 
 | Where | What |
 |---|---|
-| `<home>/tasks/` | per task `<id>.json` (record), `.log` (runner output), `.lock`, `.inbox` |
+| `<home>/tasks/` | per task record, runner log, lock, inbox |
 | `<home>/sessions/<repo>/` | Pi sessions of tasks outside a wave |
-| `<home>/waves/` | per wave a link to its home, `<id>.lock`, `.log`, `.changed`, `.poke`; `index/<repo>.json` |
-| `<home>/homes/<tag>/<id 8>/` | a wave's home without a plan store (same layout) |
-| `<home>/architects/<store>/` | the architect's lock, turn log and sessions |
-| `<home>/scouts/<caller>/<id>/` | a scout's brief, session and report; `queue.lock` per caller |
-| `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log`, `.runner.lock` |
-| `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit`, `.runner.lock` |
-| `<home>/deps/<plan>/` | shared read-only checkouts of a plan's dependencies, `<repo>/<commit>` |
-| `<home>/landings/` | plan landing logs |
+| `<home>/waves/` | per wave a link to its home, lock, log; `index/<repo>.json` |
+| `<home>/architects/<store>/` | the architect's lock, log, sessions |
+| `<home>/scouts/<caller>/<id>/` | a scout's brief, session and report |
+| `<home>/threads/<engine session id>.json` | a thread's record (role, prompt, agent values, workspace), written before each run |
+| `<home>/tool-server/` | the factory tool server: lock, control socket, bound-token state, `port`, log |
+| `<home>/proofs/` | gate proofs |
+| `<home>/land-hooks/` | `after_land` runs |
+| `<home>/deps/<plan>/` | shared read-only dependency checkouts |
 | `<home>/notified.jsonl` | every notice delivered |
-| `<home>/tool-failures.jsonl` | failed tool calls of planless agents |
-| `<home>/cache/sessions/` | a cache only |
-| `<home>/decisions/<origin>.jsonl` | the decisions recorded per origin session |
-| `<home>/brainstorm-sessions/<session id>.json` | marks a Pi session as a factory session |
 | `<home>/agents/<caller>.jsonl` | per agent launch (handle, role, session), per task, wave, plan store or session |
 | `<home>/agents.yaml` | per-machine `agents` override (below) |
 | `<home>/repos/<path>.yaml`, `models.yaml` | a repository's settings, factory models |
-| `<home>/locks/`, `contracts.lock` | plan, approval, report and contracts locks |
-| `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state |
+| `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | pool state |
 | `<home>/releases/<commit>/`, `releases/current` | releases; current and previous |
 | `<root>/<repo>/` (map store) | its map |
-| `<root>/<repo>/brainstorm/run/` | brainstorm logs |
-| `<root>/<repo>/<plan>/owner-notes.md` | owner notes: four sections (can do, differs, limits, open), a line per `owner`-marked orchestrator entry, appended at landing once per wave; the supervisor edits by hand, the factory never rewrites a line |
+| `<root>/<repo>/<plan>/owner-notes.md` | owner notes: four sections (can do, differs, limits, open), a line per `owner`-marked orchestrator entry, appended at landing once per wave; the factory never rewrites a line |
 | `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan.fold`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
-| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs, plans' central branches (`agent-worktree` places a plan's if on PATH) |
+| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs, plans' central branches |
 
-`defaults.yaml`'s `agents` sets the extensions every factory pi loads, the reading roles' extension tools, hidden tools and prompt fragments per role; `<home>/agents.yaml` replaces each key it sets whole. A missing extension or fragment file fails the launch.
+`defaults.yaml`'s `agents` sets the extensions every factory pi loads, the reading roles' extension tools, hidden tools and prompt fragments per role; `<home>/agents.yaml` replaces each key it sets whole. A missing file fails the launch.
+
+Role files `roles/<role>.role.md` (scout, reviewer, orchestrator, architect) hold the fixed prompt (Pi and threads share it), the built-in tools (`read`, `grep`, `find`, `ls` only: the tool list is the read-only guard), the `factory` tools served and the `handoff` schema, the typed result a thread ends with (verdict, orchestration, architecture, scout report).
+
+The **tool server** is one per machine, started on demand by the first thread run, on a loopback port fixed in `<home>/tool-server/port`. A token sees only the tools its run was granted; each tool call is a child `src/agent-call.ts <tool> --session <id>`, reading the thread record's values as a Pi agent reads its own. Orchestrator threads resume across a wave's turns; the others end revoked with their record dropped.
 
 An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl`.
 
 ## Run facts
 
-`src/base/run-facts.ts` records, append only, the facts the insights read: `wave`, `launch` (with `launch_parts`, `prices`), `span`, `gate`, `provider_event`, `merge`, `spec_inputs`, `context_change`. Layout and fields: that file's header. Texts are stored once per hash. A failed write is logged as a tool failure, never failing the work.
+`src/base/run-facts.ts` records, append only, the facts the insights read. Layout and fields: that file's header. A failed write is logged as a tool failure, never failing the work.
 
 ## Read more
 

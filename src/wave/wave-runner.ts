@@ -5,7 +5,8 @@
  *   stage (`step`: `build` for orchestrating and building, `review`, `merge`)
  * - Resumable from the log: a stopping runner records no stage change, the next one runs that step again from its start
  * - Never rests while a background job (an orchestrator turn, a task review) runs, and awaits them before it ends
- * - The process's composition root: it hands its stages what lies above wave (`callFactoryTool`, the plan's steps)
+ * - The process's composition root: it hands its stages what lies above wave (`callFactoryTool`, the plan's steps,
+ *   `orchestration_done`'s effect on an orchestrator thread's closing)
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -24,6 +25,11 @@ import { landFinishedPlan, wavePlanDocument } from "../plan/plan-stage.ts";
 import { recordWavePoints } from "../plan/plan-points.ts";
 import { writePlanReport } from "../stats/plan-report.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
+import { recordOrchestration, type OrchestrationDoneParams } from "../pi/reviewer-tool.ts";
+import type { RecordClosing } from "./orchestrator.ts";
+
+/** The handoff was checked against the role file's schema, the parameters of `orchestration_done`. */
+const recordClosing: RecordClosing = (handoff, ids) => recordOrchestration(handoff as OrchestrationDoneParams, ids);
 
 /**
  * How long a building wave waits for a poke before it looks at its tasks again. `FACTORY_WAVE_POLL_MS` (tests only)
@@ -91,11 +97,11 @@ async function step(id: string): Promise<Next> {
   if (awaitsWaveRuling(fold.stage, fold.goal !== undefined, events)) {
     const findings = (fold.reviews.at(-1)?.findings ?? []).map(findingLine);
     const detail = fold.reason === "rejected" ? [fold.detail ?? "", ...findings].join("\n") : await suiteRulingDetail(fold);
-    await rule(fold, null, detail);
+    await rule(fold, null, detail, recordClosing);
     return "again";
   }
   if (waveRests(fold.stage)) return "rest";
-  if (fold.stage === "orchestrating" || fold.stage === "building") return build(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool));
+  if (fold.stage === "orchestrating" || fold.stage === "building") return build(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool), recordClosing);
   const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold, recordWavePoints);
   const chosen = await moveStage(fold, fold.stage, choose);
   if (chosen?.to === "merged") await rewritePlanReport(id);

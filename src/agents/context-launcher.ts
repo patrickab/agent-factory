@@ -6,6 +6,8 @@
  *   prompt; a missing file or a key naming no role fails the compose, never an empty part
  * - The map inputs come from `context-map.ts`
  * - `factParts`: each part's `ContextPartKind` for the run facts (contract run-facts), by its name and stability
+ * - `threadBriefing`: the system parts a t3 thread does not get from its role file (fragments, the repository's rules
+ *   and role prompt, the map), sent in its first turn instead, so a role's system prompt is the same in every repository
  * - Imports only `node:`, plain modules, `settings.ts` and packages: the scout runner and the coder's Pi load it
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -122,6 +124,14 @@ function partKind(part: ContextPartRecord): ContextPartKind {
 /** Recorded context parts as run-fact parts, each in exactly one kind. */
 export function factParts(parts: readonly ContextPartRecord[]): PromptPartInput[] {
   return parts.map((part) => ({ name: part.name, kind: partKind(part), text: part.text }));
+}
+
+/** The texts of the read-only role files (`roles/`), which a thread gets as its system prompt. */
+const ROLE_FILE_TEXTS: ReadonlySet<string> = new Set([prompts.PROMPT_SCOUT, prompts.PROMPT_REVIEWER, prompts.PROMPT_ORCHESTRATOR, prompts.PROMPT_ARCHITECT, prompts.PROMPT_READ_ONLY_SHELL]);
+
+/** The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none. */
+export function threadBriefing(parts: readonly ContextPartRecord[]): string {
+  return joinTexts(parts.filter((part) => part.stable && !ROLE_FILE_TEXTS.has(part.text)));
 }
 
 /** The `role`'s system prompt and first message from `inputs`, and their parts. */

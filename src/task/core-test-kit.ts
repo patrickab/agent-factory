@@ -154,12 +154,12 @@ const playScout = async (prompt, values, session) => {
   message(report + reads, plan.cost ?? 0.25);
 };
 
-const playArchitect = async (prompt, values) => {
+const playArchitect = async (prompt, values, session) => {
   note("architecting", { prompt });
   if (values.FAKE_ARCHITECT !== undefined) {
     const { contract_write, architect_done } = await loadTools();
     const architect = JSON.parse(values.FAKE_ARCHITECT);
-    for (const contract of architect.contracts) await contract_write.execute("call", contract);
+    for (const contract of architect.contracts) await contract_write.execute("call", contract, undefined, undefined, { sessionManager: { getSessionId: () => session.id } });
     const result = await architect_done.execute("call", architect.done);
     emit({ type: "tool_execution_end", toolName: "architect_done", isError: result.isError === true, result });
   }
@@ -247,7 +247,7 @@ const playRole = async (role, prompt, values, session) => {
   if (CODER_ROLES.includes(role)) return playCoder(prompt, values, session);
   if (playRateLimit(role, values, session)) return;
   if (role === "scout") return playScout(prompt, values, session);
-  if (role === "architect") return playArchitect(prompt, values);
+  if (role === "architect") return playArchitect(prompt, values, session);
   return playReviewer(prompt, values, role, session);
 };
 

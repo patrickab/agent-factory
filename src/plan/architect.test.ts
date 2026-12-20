@@ -13,7 +13,7 @@ import { listWaves } from "../wave/wave-store.ts";
 import { readPlanState } from "./plan-state.ts";
 import { lockHeld } from "../base/lock.ts";
 import { loadSettings, resolveSettings } from "../base/settings.ts";
-import defaultExtension from "../pi/reviewer-tool.ts";
+import defaultExtension, { recordArchitecture } from "../pi/reviewer-tool.ts";
 
 useCoreFixture();
 const test = caseTests();
@@ -44,7 +44,7 @@ async function plannedPlan(): Promise<Plan> {
 
 async function architect(plan: Plan): Promise<string | null> {
   const record = (await readPlanState(plan.store))!;
-  return runArchitect({ plan: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {});
+  return runArchitect({ plan: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {}, recordArchitecture);
 }
 
 const ends = async (plan: Plan) => (await readArchitectLog(plan.store)).filter((event) => event.kind === "end");

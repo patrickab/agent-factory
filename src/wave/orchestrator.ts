@@ -13,6 +13,10 @@
  *   now (free pi-slots, the started tasks of the open waves on its target), the plan's scouts
  * - Its turn ends with `orchestration_done {summary, deviations, owner_changes, breaking, follow_ups, limits}`, the entries
  *   marked owner also as `owner_notes`; the wave runner (`wave-build.ts`) moves the stage
+ * - With a t3 engine the session is one thread per wave (`runRoleChild`), resumed for every turn: the closing is its
+ *   typed handoff (the role file's), recorded by `TurnDeps.recordClosing` (`orchestration_done`'s effect, which lives
+ *   in pi/ and is handed down by the runner entry); an answer turn sends `ANSWER_HANDOFF` instead. How a thread's turn
+ *   ends is told by the turn's last prompt line (`ThreadHandoff.ending`), never by the role text Pi shares
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
  * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
@@ -50,11 +54,13 @@ import { sessionSummary } from "../task/task-views.ts";
 import { tasksById } from "../task/tasks.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
-import { short } from "../base/util.ts";
+import { FactoryError, short } from "../base/util.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import { untoldContractChanges, untoldHandoffs, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type OwnerNote, type WaveEvent, type WaveFold } from "./wave-record.ts";
 import { waveDir, appendWaveEvent, readWave, waveSlotDependencies } from "./wave-store.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
+import type { Json, JsonSchema } from "harness-bridge";
+import { connectEngine } from "../base/engine.ts";
 
 export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
 export const ORCHESTRATOR_PLAN_ENV = ROLES.orchestrator.planValue;
@@ -79,6 +85,9 @@ export type OrchestrationClosing = {
   limits: string[];
   owner_notes: OwnerNote[];
 };
+
+/** `orchestration_done`'s effect on a thread's closing handoff: checks it, stores its decisions in the wave's contract, answers the closing. */
+export type RecordClosing = (handoff: Json, ids: { wave: string; plan: string }) => Promise<OrchestrationClosing>;
 
 /** What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it edited. */
 export type OrchestratorRun = { closing: OrchestrationClosing | null; edited: string[] };
@@ -278,7 +287,44 @@ const TURN_THINKING = {
 } satisfies Record<string, (wave: ThinkingLevel) => ThinkingLevel>;
 type TurnKind = keyof typeof TURN_THINKING;
 
-type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
+export type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void; recordClosing: RecordClosing };
+
+/** How a thread's turn ends: its output schema (null: the role file's handoff) and the prompt's last line that says so. */
+type ThreadHandoff = { schema: JsonSchema | null; ending: string };
+
+const CLOSING_HANDOFF: ThreadHandoff = {
+  schema: null,
+  ending: `On this run ${ORCHESTRATION_DONE_TOOL} is no tool: end the turn with its parameters as your final structured answer.`,
+};
+
+/** A thread's handoff for an answer to a coder's question; a Pi turn answers with its last message. */
+const ANSWER_HANDOFF: ThreadHandoff = {
+  schema: {
+    type: "object",
+    properties: { answer: { type: "string", description: "Your answer, as the coder gets it; empty when you passed the question on with ask_supervisor" } },
+    required: ["answer"],
+    additionalProperties: false,
+  },
+  ending: "On this run end the turn with your answer as the answer field of your final structured answer, empty when you passed the question on.",
+};
+
+/** What a turn that was not cut short produced; `events` empty and `handoff` null unless it settled. */
+type TurnRun = { events: PiEvent[]; handoff: Json | null; edited: string[]; isSettled: boolean };
+
+/**
+ * The closing a turn ended with: a thread's handoff, recorded; on Pi the last `orchestration_done` in its events. Null
+ * when it ended without one, or `recordClosing` refused the handoff (logged; the turn counts as unclosed).
+ */
+async function turnClosing(fold: WaveFold & { plan: string }, run: TurnRun, deps: TurnDeps): Promise<OrchestrationClosing | null> {
+  if (run.handoff === null) return orchestrationClosing(run.events);
+  try {
+    return await deps.recordClosing(run.handoff, { wave: fold.id, plan: fold.plan });
+  } catch (error) {
+    if (!(error instanceof FactoryError)) throw error;
+    deps.log(`the orchestrator's closing was refused: ${error.message}`);
+    return null;
+  }
+}
 
 /** The launch of an orchestrator turn: the repo's `orchestrator` role tier now. */
 async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise<AgentLaunch> {
@@ -290,9 +336,13 @@ async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise
 /**
  * One turn of the wave's orchestrator in its session, in a pi-slot at the wave branch's tip; `prompt` gets the session's
  * folder and the map of the goal at the wave's base; `questionTask`: the task whose coder's question it answers; `subject`:
- * what it works on, recorded in its `orchestrator_launch`. Null when cut short; `events` empty unless it settled.
+ * what it works on, recorded in its `orchestrator_launch`; `handoff`: how it ends on a thread, absent: with the closing.
+ * Null when cut short.
  */
-async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; subject: OrchestratorTurn; prompt: (folder: string, map: MapContext) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null }, deps: TurnDeps): Promise<{ events: PiEvent[]; edited: string[]; isSettled: boolean } | null> {
+async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; subject: OrchestratorTurn; prompt: (folder: string, map: MapContext) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null; handoff?: ThreadHandoff }, deps: TurnDeps): Promise<TurnRun | null> {
+  const handoff = turn.handoff ?? CLOSING_HANDOFF;
+  const isThread = (await connectEngine(deps.log)) !== null;
+  const endingSection = isThread ? ["", handoff.ending] : [];
   const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
   return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
@@ -315,10 +365,10 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
       const map = await goalMap(folder, fold.goal ?? "", fold.base);
       const turnPrompt = await turn.prompt(folder, map);
-      const prompt = [turnPrompt.text, ...messageSection, ...contractSection, ...handoffSection].join("\n");
+      const prompt = [turnPrompt.text, ...messageSection, ...contractSection, ...handoffSection, ...endingSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const systemMap = { mapIndex: map.inputs.mapIndex };
-      const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, handle: `orchestrator:${fold.id}`, caller: { kind: "wave" as const, id: fold.id }, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
+      const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, handle: `orchestrator:${fold.id}`, caller: { kind: "wave" as const, id: fold.id }, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled, ...(handoff.schema === null ? {} : { outputSchema: handoff.schema }) };
       const run = await runRoleChild("orchestrator", launch);
       // The index in the system prompt delivers no directory; only an orchestrating turn's brief holds the goal's views.
       const briefViews = turn.kind === "orchestrate" ? map.delivered : [];
@@ -330,7 +380,7 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const isToldAnything = messages.length > 0 || contractChanges.length > 0 || handoffs.length > 0;
     const toldHandoffs = handoffs.length === 0 ? {} : { handoffs: handoffs.map(({ key }) => key) };
     if (isSettled && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length, ...toldHandoffs });
-    return { events: isSettled ? run.events : [], edited: run.edited, isSettled };
+    return { events: isSettled ? run.events : [], handoff: isSettled ? run.handoff : null, edited: run.edited, isSettled };
   }, deps.signal);
 }
 
@@ -348,7 +398,7 @@ export async function runOrchestrator(fold: WaveFold & { plan: string }, planDoc
     return { text: `${opening}: its brief is in ${briefFile}, read it with the read tool.`, parts: brief.parts };
   };
   const run = await orchestratorTurn(fold, { kind: "orchestrate", subject: "orchestrating", prompt, questionTask: null }, deps);
-  return run === null ? null : { closing: orchestrationClosing(run.events), edited: run.edited };
+  return run === null ? null : { closing: await turnClosing(fold, run, deps), edited: run.edited };
 }
 
 /** The text of the orchestrator's last assistant message in its events, empty when there is none. */
@@ -372,10 +422,11 @@ export async function answerQuestion(fold: WaveFold & { plan: string }, task: { 
     "",
     `Answer from the code and the contracts; your last message reaches the coder as the answer. A question your code and the contracts do not settle: pass it on to the supervisor (never the owner) with ask_supervisor, as a structured ask (question, problem, implications, options with one recommended, a default when one is safe), then the coder waits for the supervisor.`,
   ].join("\n");
-  const run = await orchestratorTurn(fold, { kind: "answer", subject: { task: task.key, question: task.question }, prompt: async () => ({ text: prompt }), questionTask: task.id }, deps);
+  const run = await orchestratorTurn(fold, { kind: "answer", subject: { task: task.key, question: task.question }, prompt: async () => ({ text: prompt }), questionTask: task.id, handoff: ANSWER_HANDOFF }, deps);
   if (run === null) return null;
   const passedOn = (run.events as OrchestratorEvent[]).some((event) => event.type === "tool_execution_end" && event.toolName === "ask_supervisor" && !event.isError);
-  return { answer: passedOn ? "" : lastAnswer(run.events), passedOn, edited: run.edited };
+  const answer = run.handoff === null ? lastAnswer(run.events) : (run.handoff as { answer: string }).answer.trim();
+  return { answer: passedOn ? "" : answer, passedOn, edited: run.edited };
 }
 
 /**
@@ -399,7 +450,7 @@ export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: stri
     closing,
   ].join("\n");
   const run = await orchestratorTurn(fold, { kind: task === null ? "rule_on_rejection" : "rule_on_block", subject: "ruling", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
-  return run === null ? null : { closing: orchestrationClosing(run.events) };
+  return run === null ? null : { closing: await turnClosing(fold, run, deps) };
 }
 
 /**
@@ -419,7 +470,7 @@ export async function relayChanges(fold: WaveFold & { plan: string }, tasks: Orc
   ].join("\n");
   const run = await orchestratorTurn(fold, { kind: "relay", subject: "relaying", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
   if (run === null) return null;
-  const closing = orchestrationClosing(run.events);
+  const closing = await turnClosing(fold, run, deps);
   if (closing !== null) await appendWaveEvent(fold.id, { kind: "orchestrated", ...closing, goal: fold.goal as string });
   return run.isSettled;
 }

@@ -6,6 +6,8 @@
  * - One report per scout: a waited call (`notices.claim`) and the notifier (`notices.pending`) claim the same key in
  *   the core, and the notifier skips the scouts a call waits for
  * - Scouts are started and read through the CLI child (`callFactoryToolChild`, `factoryCall`), in the caller's cwd
+ * - A factory agent's variant (`REVIEW_SCOUT`, `reviewScoutCall`) is Pi-free: the agent tool table (`agent-tools.ts`)
+ *   builds a thread's `scout` from it, `registerScoutTool` the Pi agent's
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -33,10 +35,13 @@ const POLL_MS = 1_000;
 const WAIT_MS = 15 * 60_000;
 const getScout = async (id: string, cwd: string) => (await factoryCall("scouts.get", { id }, { cwd })).scout;
 /** Whether this call claimed the scout's report notice: false when the notifier delivered it already. */
-const claimReport = async (id: string, ctx: ExtensionContext) => {
-  const origin = ctx.sessionManager.getSessionId();
-  return (await factoryCall("notices.claim", { origin, scout: id }, { cwd: ctx.cwd, origin })).claimed;
-};
+const claimReport = async (id: string, { cwd, origin }: ScoutCaller) => (await factoryCall("notices.claim", { origin, scout: id }, { cwd, origin })).claimed;
+
+/** Who calls `scout`: the cwd the scout explores and the session its notices and joins are recorded for. */
+export type ScoutCaller = { cwd: string; origin: string };
+const callerOf = (ctx: ExtensionContext): ScoutCaller => ({ cwd: ctx.cwd, origin: ctx.sessionManager.getSessionId() });
+
+type ScoutCallAnswer = { text: string; result: { scout: ScoutView; timedOut: boolean; joined: boolean } };
 
 export interface ScoutToolOptions {
   /** Whether the session is a coder's: a task's own session. */
@@ -47,7 +52,9 @@ export interface ScoutToolOptions {
 
 export interface ScoutTracker {
   /** One scout call, `{concern, questions?, writes?, length?, wait?, repo?}`: the answer as text and the full view. */
-  call(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<{ text: string; result: { scout: ScoutView; timedOut: boolean; joined: boolean } }>;
+  call(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<ScoutCallAnswer>;
+  /** `call` for a caller without Pi's context. */
+  callAs(params: unknown, signal: AbortSignal | undefined, caller: ScoutCaller): Promise<ScoutCallAnswer>;
   /** Waits until every scout owed to the coder ended (or `stop` says so) and answers their reports, each once. */
   held(stop: () => boolean): Promise<ScoutReportDraft[]>;
   /** The scouts a supervisor's call waits for now: the notifier leaves them to the call. */
@@ -83,38 +90,41 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
     }
   };
 
+  const callAs = async (params: unknown, signal: AbortSignal | undefined, caller: ScoutCaller): Promise<ScoutCallAnswer> => {
+    const { cwd } = caller;
+    const coder = options.isCoder();
+    const started = await callFactoryToolChild({
+      params: { ...(isRecord(params) ? params : {}), action: "scouts.start", wait: false },
+      role: "supervisor",
+      cwd,
+      origin: caller.origin,
+      signal,
+    });
+    const { scout, joined } = started.result as { scout: ScoutView; joined: boolean };
+    const holds = coder && (options.holds?.() ?? true);
+    const later = holds ? "its report arrives as a message before your turn ends" : coder ? "read its report with scouts.get" : "its report arrives as a factory report";
+    if (holds) owed.set(scout.id, cwd);
+    if (!isRecord(params) || params.wait !== true) return { text: `${await answerText(scout, false, joined, cwd)}\n${later}`, result: { scout, timedOut: false, joined } };
+    if (!coder) waiting.add(scout.id);
+    let view: ScoutView;
+    try {
+      view = await waitFor(scout.id, cwd, signal);
+    } finally {
+      waiting.delete(scout.id);
+    }
+    if (!scoutEnded(view)) return { text: `${await answerText(view, true, joined, cwd)}\n${later}`, result: { scout: view, timedOut: true, joined } };
+    if (coder) owed.delete(view.id);
+    // The notifier may have claimed it before this call waited for it: then it was delivered there.
+    else if (!(await claimReport(view.id, caller))) {
+      return { text: `scout ${short(view.id)} ${view.state}: its report arrived as a factory report`, result: { scout: view, timedOut: false, joined } };
+    }
+    return { text: await answerText(view, false, joined, cwd), result: { scout: view, timedOut: false, joined } };
+  };
+
   return {
     waiting,
-
-    async call(params, signal, ctx) {
-      const coder = options.isCoder();
-      const started = await callFactoryToolChild({
-        params: { ...(isRecord(params) ? params : {}), action: "scouts.start", wait: false },
-        role: "supervisor",
-        cwd: ctx.cwd,
-        origin: ctx.sessionManager.getSessionId(),
-        signal,
-      });
-      const { scout, joined } = started.result as { scout: ScoutView; joined: boolean };
-      const holds = coder && (options.holds?.() ?? true);
-      const later = holds ? "its report arrives as a message before your turn ends" : coder ? "read its report with scouts.get" : "its report arrives as a factory report";
-      if (holds) owed.set(scout.id, ctx.cwd);
-      if (!isRecord(params) || params.wait !== true) return { text: `${await answerText(scout, false, joined, ctx.cwd)}\n${later}`, result: { scout, timedOut: false, joined } };
-      if (!coder) waiting.add(scout.id);
-      let view: ScoutView;
-      try {
-        view = await waitFor(scout.id, ctx.cwd, signal);
-      } finally {
-        waiting.delete(scout.id);
-      }
-      if (!scoutEnded(view)) return { text: `${await answerText(view, true, joined, ctx.cwd)}\n${later}`, result: { scout: view, timedOut: true, joined } };
-      if (coder) owed.delete(view.id);
-      // The notifier may have claimed it before this call waited for it: then it was delivered there.
-      else if (!(await claimReport(view.id, ctx))) {
-        return { text: `scout ${short(view.id)} ${view.state}: its report arrived as a factory report`, result: { scout: view, timedOut: false, joined } };
-      }
-      return { text: await answerText(view, false, joined, ctx.cwd), result: { scout: view, timedOut: false, joined } };
-    },
+    callAs,
+    call: (params, signal, ctx) => callAs(params, signal, callerOf(ctx)),
 
     async held(stop) {
       const drafts: ScoutReportDraft[] = [];
@@ -133,39 +143,59 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
   };
 }
 
+type StartSchema = { properties: Record<string, Record<string, unknown>> };
+
+/** The `scouts.start` action's own schema (closed, its required keys), read from the checkout's CLI. */
+const scoutStartSchema = () => cliJsonSync<{ params: StartSchema }>(["actions", "scouts.start", "--json"], agentChildEnv()).params;
+
+/** A factory agent's scout: it always waits and explores the agent's own folder (its pi-slot or thread workspace). */
+export const REVIEW_SCOUT = {
+  name: SCOUT_TOOL_NAME,
+  label: "Scout",
+  description:
+    "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes the notes of the files it reads, may write the overviews of the directories you give it (writes) and reports RESULT (the answer) / ANSWERS (one per question), then MISSING / DECISIONS / KEY FACTS / FILES / MEMORY (the map entries it wrote or confirmed); length: brief, normal (default) or full (complete, untruncated). The call waits for the report, 15 minutes at the latest.",
+  promptSnippet: "Ask a read-only scout about the code and wait for its report",
+  /** The start schema without `wait`, `repo` and `tier`: a factory agent's scout runs on the scout role's tier. */
+  parameters(): StartSchema {
+    const startSchema = scoutStartSchema();
+    const { wait: _wait, repo: _repo, tier: _tier, ...properties } = startSchema.properties;
+    return { ...startSchema, properties };
+  },
+};
+
+// Instead of where its report would arrive: a factory agent cannot read it later.
+const LATE_REPORT = "its report did not arrive in time: go on without it";
+
+/** A factory agent's `scout` call through `tracker`: it waits, and a report that is late is given up. */
+export async function reviewScoutCall(tracker: ScoutTracker, params: unknown, signal: AbortSignal | undefined, caller: ScoutCaller): Promise<ScoutCallAnswer> {
+  const answer = await tracker.callAs({ ...(isRecord(params) ? params : {}), wait: true }, signal, caller);
+  const { scout, timedOut, joined } = answer.result;
+  if (!timedOut) return answer;
+  return { text: `${await answerText(scout, true, joined, caller.cwd)}\n${LATE_REPORT}`, result: answer.result };
+}
+
 /**
  * Registers `scout`; answers the tracker the extension holds the turn end with.
- * `isReview`: a factory agent's scout, which always waits and explores the agent's own folder (its pi-slot).
+ * `isReview`: a factory agent's scout (`REVIEW_SCOUT`).
  */
 export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isReview = false): void {
-  // The action's own schema (closed, its required keys) with the properties this variant offers.
-  const { params: startSchema } = cliJsonSync<{ params: { properties: Record<string, Record<string, unknown>> } }>(["actions", "scouts.start", "--json"], agentChildEnv());
-  const { properties } = startSchema;
-  // A factory agent's scout runs on the scout role's tier: it picks none.
-  const { wait: _wait, repo: _repo, tier: _tier, ...reviewProperties } = properties;
-  const variant =
-    !isReview
-      ? { description: SCOUT_TOOL_DESCRIPTION, promptSnippet: "Ask a read-only scout about the code; wait for its report or let it follow", properties, params: async (params: unknown) => params, late: undefined }
-      : {
-          description:
-            "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes the notes of the files it reads, may write the overviews of the directories you give it (writes) and reports RESULT (the answer) / ANSWERS (one per question), then MISSING / DECISIONS / KEY FACTS / FILES / MEMORY (the map entries it wrote or confirmed); length: brief, normal (default) or full (complete, untruncated). The call waits for the report, 15 minutes at the latest.",
-          promptSnippet: "Ask a read-only scout about the code and wait for its report",
-          properties: reviewProperties,
-          params: async (params: unknown) => ({ ...(isRecord(params) ? params : {}), wait: true }),
-          // Instead of where its report would arrive: a reviewer cannot read it later.
-          late: "its report did not arrive in time: go on without it",
-        };
+  const variant = isReview
+    ? { ...REVIEW_SCOUT, parameters: REVIEW_SCOUT.parameters(), call: (params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext) => reviewScoutCall(tracker, params, signal, callerOf(ctx)) }
+    : {
+        name: SCOUT_TOOL_NAME,
+        label: "Scout",
+        description: SCOUT_TOOL_DESCRIPTION,
+        promptSnippet: "Ask a read-only scout about the code; wait for its report or let it follow",
+        parameters: scoutStartSchema(),
+        call: tracker.call,
+      };
+  const { call, ...definition } = variant;
   pi.registerTool({
-    name: SCOUT_TOOL_NAME,
-    label: "Scout",
-    description: variant.description,
-    promptSnippet: variant.promptSnippet,
-    parameters: { ...startSchema, properties: variant.properties },
+    ...definition,
     async execute(_toolCallId, params: unknown, signal, _onUpdate, ctx) {
       if (isScoutPi()) return toolError("a scout starts no scout");
       try {
-        const { text, result } = await tracker.call(await variant.params(params), signal, ctx);
-        if (result.timedOut && variant.late !== undefined) return toolText(`${await answerText(result.scout, true, result.joined, ctx.cwd)}\n${variant.late}`, result);
+        const { text, result } = await call(params, signal, ctx);
         return toolText(text, result);
       } catch (error) {
         return toolError(toolFailureLine(error));

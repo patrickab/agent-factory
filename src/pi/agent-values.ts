@@ -1,7 +1,8 @@
 /**
- * The values an agent's tools and hooks read: only from the assignment file of a slot's host pi.
- * Without `ASSIGNMENT_ENV` (a user's own Pi session) there are no agent values.
- * Consumes: the assignment file the pi-slot host writes (`ASSIGNMENT_ENV`). Provides: `agentValue` and friends.
+ * The values an agent's tools and hooks read: only from the assignment file of a slot's host pi, or, for a t3 thread's
+ * tool call (`agent-call.ts`), from the thread record (`agents/tool-server.ts`), which has the same shape plus
+ * its role and workspace. Without `ASSIGNMENT_ENV` (a user's own Pi session) there are no agent values.
+ * Consumes: the file `ASSIGNMENT_ENV` names. Provides: `agentValue` and friends.
  */
 import { readFileSync } from "node:fs";
 import { ARCHITECT_PLAN_ENV } from "../plan/architect.ts";
@@ -12,7 +13,7 @@ import { TASK_SESSION_ENV } from "../task/session-inbox.ts";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_MAP_STORE_ENV } from "../agents/scouts.ts";
 import { TASK_WAVE_ENV } from "../task/launch.ts";
 
-/** Set only in the environment of a host's pi: the absolute path of the assignment file. */
+/** Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file. */
 export const ASSIGNMENT_ENV = "FACTORY_PI_SLOT_ASSIGNMENT";
 
 /** A wave reviewer's wave, task and plan store (`reviewer-tool.ts`). */

@@ -1,8 +1,10 @@
 /**
- * The architect of a plan store: a read-only Pi child (`runRoleChild`, role `architect`) that reads the plan, the map and
+ * The architect of a plan store: a read-only child (`runRoleChild`, role `architect`) that reads the plan, the map and
  * the store's contracts, writes the contracts between the specifications (`contract_write`) and ends with
  * `architect_done`: its decisions and per specification the contracts it provides and consumes (`pi/reviewer-tool.ts`,
  * switched by `ARCHITECT_PLAN_ENV`).
+ * - On Pi the tool checks and answers them in its details; on a t3 thread they are the turn's typed handoff (the role
+ *   file's schema), checked here by the `recordArchitecture` the runner entry passes in (this tier may not import `pi/`)
  * - Asked by the plan record's `architect: yes` (`architectPending`); `startArchitect` starts its detached runner
  *   (`architect-runner.ts`) as a job of `src/base/job.ts` (`architectJob`, id: the store, the origin a runner argument),
  *   which holds `<architectDir>/lock`; a job is ended when its latest turn has an `end`
@@ -36,6 +38,8 @@ export const ARCHITECT_DONE_TOOL = "architect_done";
 
 type Decision = { decision: string; reason: string };
 type ArchitectDone = { decisions: Decision[]; specifications: SpecificationContracts[] };
+/** `architect_done`'s check of a thread's handoff against the plan's store; throws why it is refused. */
+export type RecordArchitecture = (store: string, done: ArchitectDone) => Promise<ArchitectDone>;
 export type ArchitectEvent =
   | { at: string; kind: "launch"; id: string; agent: AgentLaunch }
   | { at: string; kind: "turn"; id: string; origin: string | null }
@@ -145,7 +149,7 @@ function architectDone(events: readonly PiEvent[]): ArchitectDone | null {
 type ArchitectInput = { plan: string; repo: string; branch: string; planDocument: string; origin: string | null };
 
 /** One turn: its directory, pi-slot and child; the done call's details, or why it failed. */
-async function architectTurnResult(input: ArchitectInput, turn: string, log: (text: string) => void): Promise<ArchitectDone | string> {
+async function architectTurnResult(input: ArchitectInput, turn: string, log: (text: string) => void, recordArchitecture: RecordArchitecture): Promise<ArchitectDone | string> {
   const dir = join(architectDir(input.plan), turn);
   await mkdir(dir, { recursive: true });
   const tip = await git(runCommand, input.repo, ["rev-parse", `${input.branch}^{commit}`]);
@@ -168,14 +172,16 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
   if (run === null) return "the architect got no agent slot";
   if (run.end.kind !== "settled") return `the architect's run ended ${run.end.kind}: ${run.end.error}`;
   if (run.edited.length > 0) return `the architect changed its worktree (${run.edited.join(", ")})`;
+  // The thread's handoff is already valid against the role file's schema, which mirrors the tool's parameters.
+  if (run.handoff !== null) return await recordArchitecture(input.plan, run.handoff as ArchitectDone);
   return architectDone(run.events) ?? `the architect ended without ${ARCHITECT_DONE_TOOL}`;
 }
 
 /** Runs one architect turn between its `turn` and `end` events; answers why it failed, null when done. */
-export async function runArchitect(input: ArchitectInput, log: (text: string) => void): Promise<string | null> {
+export async function runArchitect(input: ArchitectInput, log: (text: string) => void, recordArchitecture: RecordArchitecture): Promise<string | null> {
   const id = crypto.randomUUID();
   await appendArchitectEvent(input.plan, { kind: "turn", id, origin: input.origin });
-  const result = await architectTurnResult(input, id, log).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+  const result = await architectTurnResult(input, id, log, recordArchitecture).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
   if (typeof result === "string") {
     await appendArchitectEvent(input.plan, { kind: "end", id, state: "failed", error: result });
     return result;

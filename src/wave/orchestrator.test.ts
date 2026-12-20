@@ -1,18 +1,30 @@
-/** The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
+/**
+ * The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the
+ * brief. The last test runs a turn as a t3 thread (harness-bridge's rig and fake Pi): a connected engine stays cached
+ * per process, so it must stay last.
+ */
 import { beforeEach, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
 import { caseDir, caseTests, git, makeRepo, noted, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { writeTask } from "../task/tasks.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { writeStore } from "../base/store-test-kit.ts";
-import { lockFile } from "../base/lock.ts";
+import { lockFile, lockHeld } from "../base/lock.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { callAction } from "../core.ts";
 import type { State, ThinkingLevel } from "../answers.ts";
 import type { NewWaveEvent, WaveEvent } from "./wave-record.ts";
 import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
+import { fakePiPrompt, reply, writeFakePiLauncher } from "../../node_modules/harness-bridge/test/support/fakePi.ts";
+import { startT3Server } from "../../node_modules/harness-bridge/test/support/t3Server.ts";
+import { recordOrchestration, type OrchestrationDoneParams } from "../pi/reviewer-tool.ts";
+import { agentConfigPath, resolveSettings, roleTier, saveSettings } from "../base/settings.ts";
+import { stopProcesses } from "../base/spawn.ts";
+import { facts } from "../base/store.ts";
+import { toolServerPaths } from "../agents/tool-server.ts";
+import { CONTRACT_DIR, waveContractName } from "./contracts.ts";
 
 useCoreFixture();
 beforeEach(() => {
@@ -20,7 +32,7 @@ beforeEach(() => {
 });
 
 const test = caseTests();
-const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {} };
+const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {}, recordClosing: (handoff: unknown, ids: { wave: string; plan: string }) => recordOrchestration(handoff as OrchestrationDoneParams, ids) };
 
 /** A wave of the plan `plan` (default: its own) with goal `goal`, `events` in its log, declared `after` those waves; its worktree a fresh repo. */
 async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[], thinking?: ThinkingLevel, tag = "plan/w1") {
@@ -277,3 +289,40 @@ test("orchestrationClosing answers the last successful orchestration_done, missi
   expect(orchestrationClosing([done({ summary: "s0", deviations: ["old"] }), done(full), done({ summary: "bad" }, true)] as never)).toEqual(full);
   expect(orchestrationClosing([done({ summary: "s" })] as never)).toEqual({ summary: "s", deviations: [], owner_changes: [], breaking: [], follow_ups: [], limits: [], owner_notes: [] });
 });
+
+/** A model the fake Pi harness offers. */
+const FAKE_PI_MODEL_ID = "fake/echo";
+
+async function stopToolServer(): Promise<void> {
+  const { lock } = toolServerPaths();
+  const pid = Number(readFileSync(lock, "utf8").split(" ")[0]);
+  await stopProcesses(async () => ((await lockHeld(lock)) ? [pid] : []), "the tool server");
+}
+
+// Last in the file: from here on this process's engine stays connected (see the header).
+test("an orchestrating turn as a thread ends with its closing handoff, its decisions in the wave contract", async () => {
+  const t3 = await startT3Server({ providerConfig: { "pi-bare": { binaryPath: await writeFakePiLauncher(mkdtempSync(join(caseDir, "fake-pi-"))) } } });
+  try {
+    writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n`);
+    const handoff = {
+      summary: "THREAD-SUMMARY",
+      decisions: [{ decision: "THREAD-DECISION", reason: "THREAD-REASON" }],
+      limits: [{ text: "OWNER-LIMIT", audience: "owner" }],
+      deviations: [{ text: "INTERNAL-DEVIATION", audience: "internal" }],
+    };
+    // A supervisor's message reaches the turn's prompt, so it carries the fake harness's script.
+    const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "message", text: fakePiPrompt(reply(JSON.stringify(handoff))) }]);
+    const { fold } = await readWave(id);
+    // A plan's store, as `plans` declares it: its contracts live under run/.
+    writeStore(join(caseDir, "stores"), fold.plan as string, { memories: {}, docs: {}, dirs: ["run"] });
+    await saveSettings(repo, { models: { [roleTier(resolveSettings([]), "orchestrator")]: FAKE_PI_MODEL_ID } });
+    const run = await orchestrate(id, repo);
+
+    expect(run?.closing).toEqual({ summary: "THREAD-SUMMARY", deviations: ["INTERNAL-DEVIATION"], owner_changes: [], breaking: [], follow_ups: [], limits: ["OWNER-LIMIT"], owner_notes: [{ section: "limits", text: "OWNER-LIMIT" }] });
+    const decisions = await facts(fold.plan as string, `${CONTRACT_DIR}/${waveContractName(fold.tag)}/decisions`);
+    expect(decisions.map((fact) => fact.text).join("\n")).toContain("THREAD-DECISION");
+  } finally {
+    await stopToolServer();
+    await t3.stop();
+  }
+}, 180_000);

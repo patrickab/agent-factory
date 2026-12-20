@@ -3,10 +3,10 @@
  * - Only read-only subcommands; `branch` only as a listing, `tag` only with `--list`, `remote` only bare or `-v`, `worktree` only as `worktree list`
  * - Refused as well: options that write a file or start a program, and shell metacharacters (no shell runs them,
  *   but a model that writes them expects chaining or redirection it does not get)
+ * - A definition of the agent tool table (`agent-tools.ts`): it runs in the call's `cwd`, on Pi and on a thread
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { arr, obj, str, type Static } from "@earendil-works/pi-schema";
-import { toolError, toolText } from "./tool.ts";
+import type { AgentTool, AgentToolResult } from "./agent-tools.ts";
 import { agentChildEnv } from "./agent-values.ts";
 
 const READ_ONLY_SUBCOMMANDS = ["log", "show", "diff", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "branch", "tag", "worktree", "status", "remote", "for-each-ref", "ls-remote"];
@@ -65,24 +65,28 @@ export function gitRefusal(args: readonly string[]): string | null {
   return null;
 }
 
+/** A command's output for the model: `(no output)` when empty, cut at `MAX_OUTPUT_CHARACTERS`. */
+export function limitedOutput(output: string): string {
+  if (output.length === 0) return "(no output)";
+  if (output.length <= MAX_OUTPUT_CHARACTERS) return output;
+  return `${output.slice(0, MAX_OUTPUT_CHARACTERS)}\n[truncated at ${MAX_OUTPUT_CHARACTERS} characters: narrow the command]`;
+}
+
 const GIT_PARAMS = obj({ args: arr(str(), { description: "The arguments after `git`, the subcommand first" }) });
 
-export function registerGitTool(pi: ExtensionAPI): void {
-  pi.registerTool({
-    name: "git",
-    label: "Git",
-    description: `Run one read-only git command in the repository, e.g. args ["log", "--oneline", "-5", "--", "src/a.ts"]. No shell; ${ALLOWED_TEXT}.`,
-    promptSnippet: "Read the git history: log, show, diff, blame, grep and other read-only git commands",
-    parameters: GIT_PARAMS,
-    async execute(_toolCallId, { args }: Static<typeof GIT_PARAMS>) {
-      const refusal = gitRefusal(args);
-      if (refusal !== null) return toolError(`git: refused, nothing ran: ${refusal}`);
-      // GIT_OPTIONAL_LOCKS=0: `git status` does not refresh the index.
-      const child = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: { ...agentChildEnv(), GIT_OPTIONAL_LOCKS: "0" } });
-      const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-      if (exitCode !== 0) return toolError(`git ${args[0]} exited with ${exitCode}: ${stderr.trim()}`);
-      if (stdout.length <= MAX_OUTPUT_CHARACTERS) return toolText(stdout || "(no output)");
-      return toolText(`${stdout.slice(0, MAX_OUTPUT_CHARACTERS)}\n[truncated at ${MAX_OUTPUT_CHARACTERS} characters: narrow the command]`);
-    },
-  });
-}
+export const GIT_TOOL: AgentTool = {
+  name: "git",
+  label: "Git",
+  description: `Run one read-only git command in the repository, e.g. args ["log", "--oneline", "-5", "--", "src/a.ts"]. No shell; ${ALLOWED_TEXT}.`,
+  promptSnippet: "Read the git history: log, show, diff, blame, grep and other read-only git commands",
+  parameters: GIT_PARAMS,
+  async execute({ args }: Static<typeof GIT_PARAMS>, { cwd, signal }): Promise<AgentToolResult> {
+    const refusal = gitRefusal(args);
+    if (refusal !== null) return { text: `git: refused, nothing ran: ${refusal}`, isError: true };
+    // GIT_OPTIONAL_LOCKS=0: `git status` does not refresh the index.
+    const child = Bun.spawn(["git", ...args], { cwd, signal, stdout: "pipe", stderr: "pipe", stdin: "ignore", env: { ...agentChildEnv(), GIT_OPTIONAL_LOCKS: "0" } });
+    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    if (exitCode !== 0) return { text: `git ${args[0]} exited with ${exitCode}: ${stderr.trim()}`, isError: true };
+    return { text: limitedOutput(stdout), isError: false };
+  },
+};

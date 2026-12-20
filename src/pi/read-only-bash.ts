@@ -5,9 +5,14 @@
  * - Reads, searches, tests and type checks pass; they may write caches
  * - A guard against a slip, not a sandbox: an odd read-only command may be refused, and the worktree check after a
  *   reviewer's or orchestrator's run is what holds the rule
+ * - On Pi the guard blocks Pi's own `bash`; a thread of a read-only role has no built-in bash and gets
+ *   `READ_ONLY_BASH_TOOL` of the agent tool table (`agent-tools.ts`) instead: the same check, then the command in `cwd`
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { gitRefusal } from "./git-tool.ts";
+import { obj, str, type Static } from "@earendil-works/pi-schema";
+import type { AgentTool, AgentToolResult } from "./agent-tools.ts";
+import { agentChildEnv } from "./agent-values.ts";
+import { gitRefusal, limitedOutput } from "./git-tool.ts";
 
 /** `>` or `>>` to anything but `/dev/null` or a descriptor (`2>&1`); not the `>` of `=>`, `->` or `<>`. */
 const WRITING_REDIRECTION = /(?<![=\-<>])>>?(?!>)(?!\s*(?:&|\/dev\/null\b))/;
@@ -119,6 +124,28 @@ export function guardReadOnlyBash(pi: ExtensionAPI): void {
     if (event.toolName !== "bash") return undefined;
     const refusal = bashRefusal(String((event.input as { command?: unknown }).command));
     if (refusal === null) return undefined;
-    return { block: true, reason: `Refused by the read-only guard, nothing ran: ${refusal}. Never edit or create a file: your shell is for reading and checking.` };
+    return { block: true, reason: refusalText(refusal) };
   });
 }
+
+const refusalText = (refusal: string) =>
+  `Refused by the read-only guard, nothing ran: ${refusal}. Never edit or create a file: your shell is for reading and checking.`;
+
+const BASH_PARAMS = obj({ command: str({ description: "The command line, run by bash in the workspace" }) });
+
+export const READ_ONLY_BASH_TOOL: AgentTool = {
+  name: "bash",
+  label: "Bash",
+  description: "Run one bash command line in the workspace to read and check: a command that writes is refused before it runs. Answers stdout, then stderr.",
+  promptSnippet: "Run a read-only shell command: read, search, test and type check",
+  parameters: BASH_PARAMS,
+  async execute({ command }: Static<typeof BASH_PARAMS>, { cwd, signal }): Promise<AgentToolResult> {
+    const refusal = bashRefusal(command);
+    if (refusal !== null) return { text: refusalText(refusal), isError: true };
+    const child = Bun.spawn(["bash", "-c", command], { cwd, signal, stdout: "pipe", stderr: "pipe", stdin: "ignore", env: agentChildEnv() });
+    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const output = limitedOutput(stdout + stderr);
+    if (exitCode !== 0) return { text: `${output}\n[exit code ${exitCode}]`, isError: true };
+    return { text: output, isError: false };
+  },
+};

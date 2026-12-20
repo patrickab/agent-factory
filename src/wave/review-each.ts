@@ -6,8 +6,12 @@
  *   task applies a verdict only while it rests `reviewing` in that round, so a second hand-over changes nothing
  * - An approval is held until every task it is stacked on merged: a stacked task's merge rebases its own commits
  *   without its stack commit, so it must never land before them
- * - One reviewer session per wave (session id = the wave's id): model, prompt and tools stay the same at every
- *   resume, so the cached prefix holds. A review the runner's stop cut short records nothing
+ * - On Pi one reviewer session per wave (session id = the wave's id): model, prompt and tools stay the same at every
+ *   resume, so the cached prefix holds; earlier tool results reach it as stubs and it calls the verdict tool
+ * - With a t3 engine each review is a fresh thread (revoked after its run), so no earlier diff stays in its context:
+ *   the prompt carries earlier verdicts and findings as text (`earlierVerdictLines`) and the contracts in full, and
+ *   the thread answers with its handoff (`verdictEnding`)
+ * - A review the runner's stop cut short records nothing
  * - Each run is in a pi-slot of the wave at the reviewed commit (detached) with the wave's `.deps` links, released
  *   after the run
  * - A due review records its round's `review_wait` span (contract run-facts): from the task's `reviewing` state entry
@@ -24,7 +28,8 @@ import { proofView } from "./gates-prove.ts";
 import { changeId, git, taskBase, treeDiff, type TaskDiff } from "../base/git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "../task/launch.ts";
 import { composedPrompt, withRoleSlot, type ComposedPrompt } from "../agents/role-child.ts";
-import { gatesSection, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "../task/reviewer.ts";
+import { gatesSection, runReviewer, STUB_PREFIX, verdictEnding, type ReviewerRun } from "../task/reviewer.ts";
+import { connectEngine } from "../base/engine.ts";
 import type { Exec } from "../base/run.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import { sessionEntries } from "../task/session-inbox.ts";
@@ -62,10 +67,10 @@ async function proofFlakySection(fold: WaveFold): Promise<string[]> {
 }
 
 /**
- * The wave's contracts as prompt lines (none without contracts, a pointer when their text is unchanged since the
- * last review) and the hash of their text (null: none).
+ * The wave's contracts as prompt lines (none without contracts; a pointer in a resumed Pi session when their text is
+ * unchanged since the last review) and the hash of their text (null: none).
  */
-async function contractsSection(fold: WaveFold): Promise<{ lines: string[]; hash: string | null }> {
+async function contractsSection(fold: WaveFold, isThread: boolean): Promise<{ lines: string[]; hash: string | null }> {
   const names = fold.contracts ?? [];
   if (fold.plan === null || names.length === 0) return { lines: [], hash: null };
   const all: ContractFacts = new Map();
@@ -79,8 +84,33 @@ async function contractsSection(fold: WaveFold): Promise<{ lines: string[]; hash
   }
   const hash = stampOf(all).hash;
   const reviews = fold.taskReviews;
-  if (reviews.length > 0 && reviews.at(-1)?.contracts === hash) return { lines: ["", "## The wave's contracts", "", "Unchanged since your last review: they are above."], hash };
+  if (!isThread && reviews.length > 0 && reviews.at(-1)?.contracts === hash) return { lines: ["", "## The wave's contracts", "", "Unchanged since your last review: they are above."], hash };
   return { lines: ["", "## The wave's contracts (they win over the request)", "", blocks.join("\n")], hash };
+}
+
+type EarlierVerdict = { label: string; verdict: string; findings: readonly Finding[] };
+
+/**
+ * A fresh reviewer thread's view of earlier reviews, as text: each one's verdict and findings, never a diff (a
+ * reviewer's context holds no diff of an earlier round).
+ */
+function earlierVerdictLines(reviews: readonly EarlierVerdict[]): string[] {
+  if (reviews.length === 0) return [];
+  return ["", "## Your earlier verdicts", "", ...reviews.flatMap(({ label, verdict, findings }) => [
+    `### ${label}: ${verdict}`,
+    ...findings.map((finding) => `- [${finding.severity}] ${finding.file}${finding.line === null ? "" : `:${finding.line}`}: ${finding.text}`),
+    "",
+  ])];
+}
+
+/** The fit pass's earlier reviews: each started task's last verdict, then the wave's earlier fit rounds. */
+function fitHistory(fold: WaveFold): EarlierVerdict[] {
+  const lastPerTask = fold.tasks.filter((task) => task.started).flatMap((task) => {
+    const last = fold.taskReviews.filter((review) => review.key === task.key).at(-1);
+    return last === undefined ? [] : [{ label: `Task ${task.key}, round ${last.round}`, ...last }];
+  });
+  const fitRounds = fold.reviews.map((review) => ({ label: `Wave review round ${review.round}`, ...review }));
+  return [...lastPerTask, ...fitRounds];
 }
 
 /** A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. */
@@ -149,12 +179,16 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const diff = await treeDiff(exec, fold.repo, since?.tree ?? base, tree);
   // A finding's `unchanged` claim is checked against the task's whole change, not the incremental diff.
   const changed = since === null ? diff.paths : (await git(exec, fold.repo, ["diff", "--name-only", base, tree])).split("\n").filter((path) => path !== "");
-  const contracts = await contractsSection(fold);
+  const isThread = (await connectEngine(deps.log)) !== null;
+  const contracts = await contractsSection(fold, isThread);
   const followUps = followUpMessages(entries);
   // The gates of the task's last gated round: the state under review passed them.
   const gates = entries.filter((entry) => entry.customType === "factory-gate").map((entry) => entry.data!);
   const lastGates = gates.filter((gate) => gate.round === gates.at(-1)?.round);
   const text = (lines: string[]): string => lines.join("\n").trim();
+  const earlier = isThread
+    ? ["This review starts afresh: judge this task from read_diff and its files.", ...earlierVerdictLines(reviews.map((review) => ({ label: `Round ${review.round}`, ...review })))]
+    : [`Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`];
   const prompt = async (folder: string) => reviewerPrompt("reviewer", fold, folder, changed, {
     contracts: text(contracts.lines),
     request: taskMarkdown(spec),
@@ -164,8 +198,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
     instruction: text([
       `Review task ${key} "${spec.title}", round ${round}, of the wave "${fold.title}" (it merges into ${fold.branch}).`,
       `Its worktree is ${folder}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
-      `Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`,
-      `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${VERDICT_TOOL}.`,
+      ...earlier,
+      `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${verdictEnding(isThread)}.`,
     ]),
   });
   deps.log(`review of task ${key}, round ${round}`);
@@ -180,8 +214,12 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
  * whole change (`diff`, against the target) behind `read_diff`. Null when cut short.
  */
 export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
-  const contracts = await contractsSection(fold);
+  const isThread = (await connectEngine(deps.log)) !== null;
+  const contracts = await contractsSection(fold, isThread);
   const text = (lines: string[]): string => lines.join("\n").trim();
+  const earlier = isThread
+    ? ["You judged each task on its own in reviews before this one; their last verdicts and the earlier wave review rounds follow.", ...earlierVerdictLines(fitHistory(fold))]
+    : [`You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}).`];
   const prompt = async (folder: string) => reviewerPrompt("reviewer-fit", fold, folder, input.diff.paths, {
     contracts: text(contracts.lines),
     goal: fold.goal,
@@ -192,8 +230,9 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
     instruction: text([
       `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
       `Its review folder is ${folder}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
-      `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the goal or request no task covered.`,
-      `Only blocker and major findings count; the factory turns them into one fix: task of the wave. Finish with ${VERDICT_TOOL}.`,
+      ...earlier,
+      `Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the goal or request no task covered.`,
+      `Only blocker and major findings count; the factory turns them into one fix: task of the wave. Finish with ${verdictEnding(isThread)}.`,
     ]),
   });
   deps.log(`fit pass, wave review round ${input.round}`);

@@ -14,6 +14,7 @@
  *   nothing) and a line per write, also a refused one
  * - A scout's accepted writes (`scoutDir` in the context) are appended to its written log
  * - With `writes` in the context `map_write` refuses every other directory's overview; notes are not limited by it
+ * - `MAP_TOOL_SPECS`: the same tools without Pi, which the agent tool table (`agent-tools.ts`) serves to a scout
  */
 import type { ExtensionAPI, ExtensionContext, ToolExposure } from "@earendil-works/pi-coding-agent";
 import { arr, bool, obj, oneOf, opt, str, union, type Schema, type Static } from "@earendil-works/pi-schema";
@@ -71,9 +72,9 @@ function renderOverview(directory: string, commit: string, overview: Overview): 
   return renderPage({ directory, commit, overview, files: [], children: [] });
 }
 
-type MapToolResult = ReturnType<typeof toolText>;
+type MapToolResult = ReturnType<typeof toolText> & { isError?: boolean };
 type MapToolDefinition<Params> = { label: string; description: string; promptSnippet: string; parameters: Schema<Params> };
-type MapTool<Params, Context> = MapToolDefinition<Params> & { run: (params: Params, context: Context) => Promise<MapToolResult> };
+export type MapTool<Params, Context> = MapToolDefinition<Params> & { run: (params: Params, context: Context) => Promise<MapToolResult> };
 type MapContextOf<Context = MapToolContext> = (ctx: ExtensionContext) => Promise<Context>;
 /** Registers one map tool under `name`; `context` is asked at every call; `exposure` defaults to direct. */
 type MapToolRegistration<Context = MapToolContext> = (
@@ -323,9 +324,10 @@ ${NOTE_READER_GUIDANCE}`,
   parameters: READ_PARAMS,
 };
 
-const TOOLS: Record<MapToolName, MapToolRegistration> = {
-  map_read: mapTool({ ...MAP_READ, run: (params, context: MapToolContext) => readMap(params, context, context) }),
-  map_write: mapTool({
+/** The map tools on a full context, Pi-free: the agent tool table (`agent-tools.ts`) serves them too. */
+export const MAP_TOOL_SPECS = {
+  map_read: { ...MAP_READ, run: (params, context) => readMap(params, context, context) } satisfies MapTool<ReadParams, MapToolContext>,
+  map_write: {
     label: "Map write",
     description: `Write the repository's map, in exactly one mode; a refused call writes nothing.
 - Overview {directory, base?, summary, description?, boundaries?}: the directory's overview, written whole
@@ -343,7 +345,12 @@ ${NOTE_WRITER_GUIDANCE}`,
     promptSnippet: "Write or confirm a directory's overview or a file's note in the repository's map",
     parameters: WRITE_PARAMS,
     run: writeMap,
-  }),
+  } satisfies MapTool<WriteParams, MapToolContext>,
+};
+
+const TOOLS: Record<MapToolName, MapToolRegistration> = {
+  map_read: mapTool(MAP_TOOL_SPECS.map_read),
+  map_write: mapTool(MAP_TOOL_SPECS.map_write),
 };
 
 /** Registers the map tools `names`; `context` is asked at every call. */

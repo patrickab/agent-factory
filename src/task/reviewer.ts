@@ -1,7 +1,9 @@
 /**
- * The reviewer child: a Pi that sees the diff through `read_diff` and answers only through `submit_verdict`. One
- * launch per review of a wave's reviewer session (`runReviewer`); a reviewer that ends without a verdict call gets
- * one follow-up message in the same session.
+ * The reviewer child: an agent that sees the diff through `read_diff` and answers only with its verdict, on Pi through
+ * `submit_verdict`, on a t3 thread as its typed handoff (the role file's schema, the same parameters). One launch per
+ * review (`runReviewer`): a resume of the wave's Pi session, or a fresh thread revoked after its run. A Pi reviewer
+ * that ends without a verdict gets one follow-up message in the same session; a thread whose handoff misses the
+ * schema already ended `failed`.
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
  * - It runs as a read-only role child (`agents/role-child.ts`): slot, rate-limit rerun and agent record are there
@@ -12,9 +14,10 @@ import type { TaskDiff } from "../base/git.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import { rateLimitError, runRoleChild, type RoleLaunch, type RoleRun } from "../agents/role-child.ts";
+import { connectEngine } from "../base/engine.ts";
 import type { AgentLaunch, Finding, Severity, Usage } from "../answers.ts";
 import type { GateData, ReviewStatus } from "./state.ts";
-import { addUsage, NO_USAGE, piUsage } from "../base/util.ts";
+import { addUsage, isRecord, NO_USAGE, piUsage } from "../base/util.ts";
 
 export const VERDICT_TOOL = "submit_verdict";
 export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
@@ -134,6 +137,19 @@ export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput {
   return output;
 }
 
+/** A run's verdict (a thread's handoff, else its last valid `submit_verdict` call) and the usage of every message. */
+function runOutput(run: RoleRun): ReviewerOutput {
+  const output = readReviewerOutput(run.events);
+  if (run.handoff === null) return output;
+  const findings = parseFindings(isRecord(run.handoff) ? run.handoff.findings : undefined);
+  return { ...output, findings: typeof findings === "string" ? null : findings };
+}
+
+/** How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool. */
+export function verdictEnding(isThread: boolean): string {
+  return isThread ? "your verdict as your final answer: the findings object your output schema asks for" : VERDICT_TOOL;
+}
+
 /** When a reviewer last wrote a session file in `dir` (epoch ms), null before any. */
 export async function lastReviewerWrite(dir: string): Promise<number | null> {
   const names = (await readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith(".jsonl"));
@@ -173,11 +189,13 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
   const values = { ...input.values, [REVIEW_DIFF_ENV]: diffFile, FACTORY_BASE: input.base };
   const first = await runRoleChild("reviewer", { ...input, values });
   if (first === null) return abortedRun(input.agent);
-  const firstOutput = readReviewerOutput(first.events);
-  const isFollowUpDue = isVerdictMissing(first, firstOutput, input);
+  const firstOutput = runOutput(first);
+  // A thread is gone after its run, and its turn already failed when its handoff missed the schema.
+  const isThread = (await connectEngine(input.log)) !== null;
+  const isFollowUpDue = !isThread && isVerdictMissing(first, firstOutput, input);
   const last = isFollowUpDue ? await runRoleChild("reviewer", { ...input, values, prompt: VERDICT_FOLLOW_UP, promptParts: undefined }) : first;
   if (last === null) return abortedRun(input.agent);
-  const output = isFollowUpDue ? readReviewerOutput(last.events) : firstOutput;
+  const output = isFollowUpDue ? runOutput(last) : firstOutput;
   // A cancelled or failed run never yields a verdict, even when a verdict call is already in the stream.
   let status: ReviewStatus = "ok";
   if (last.end.kind === "cancelled" || input.cancelled()) status = "aborted";
@@ -206,7 +224,7 @@ function checkedClaims(findings: readonly Finding[], changed: readonly string[])
 
 const VERDICT_FOLLOW_UP = `You ended without calling \`${VERDICT_TOOL}\`. Call it now with your findings: a verdict written as text does not count, and an empty findings list approves.`;
 
-/** A run that ended cleanly, edited nothing, did not end on a rate limit and gave no valid verdict call. */
+/** A run that ended cleanly, edited nothing, did not end on a rate limit and gave no valid verdict. */
 function isVerdictMissing(run: RoleRun, output: ReviewerOutput, input: ReviewerLaunch): boolean {
   const isCleanEnd = run.end.kind === "settled" && !input.cancelled() && run.edited.length === 0 && rateLimitError(run.events) === null;
   return isCleanEnd && output.findings === null;
