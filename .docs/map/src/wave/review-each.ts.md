@@ -20,6 +20,7 @@ Provides:
 
 Invariants:
 - task_review is recorded before the hand-over so a dead runner re-hands it; the task applies a verdict only while resting `reviewing` in that round
+- A task_review carries the run's uiChecks only when non-empty (absent = no UI review); a re-approval of an unchanged change copies the approved review's; reviewedCommand hands them to the task
 - A review cut short by the runner stop records nothing
 - At most DELIVERIES (3) hand-overs per task round per process before the wave blocks; `busy` uses no try
 - An approved task stacked on unmerged tasks is held, not delivered

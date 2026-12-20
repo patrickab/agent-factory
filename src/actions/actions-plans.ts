@@ -152,16 +152,17 @@ export const PLANS = namespace({
         "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost (its waves' known costs summed) and waves (tags naming it, oldest first); a wave serving several counts whole in each",
         "  - costs in dollars, unrounded, null when unknown; unknown: {kind, id, why}[] each agent whose usage is unknown",
         "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its agents' runs, its orchestrator included; a final wave's from its kept record), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
+        "- The text holds the stage, one line per specification (id, title, cost, its waves with their stages) and the waves serving no specification; `full: true` adds the whole plan document: each specification as written with its waves' tasks",
       ].join("\n"),
-      params: { plan: PLAN },
+      params: { plan: PLAN, full: opt(bool({ description: "true: the text adds every specification's whole document and its waves' tasks. Default: one line per specification" })) },
       mutates: false,
       run: (params) => planAnswer(params.plan),
-      view: (state) => {
+      view: (state, params) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
         const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, ${dollars(wave.cost)}, serves no specification` }));
         const stageRow = { label: "stage", text: planStageText(state) };
         const specificationRows = state.specifications.map((specification) => specificationRow(specification, stages));
-        return card("action", "quiet", `plan ${state.plan}`, { rows: [stageRow, ...specificationRows, ...unserved], text: planMarkdown(state) });
+        return card("action", "quiet", `plan ${state.plan}`, { rows: [stageRow, ...specificationRows, ...unserved], ...(params.full === true ? { text: planMarkdown(state) } : {}) });
       },
     }),
     "plans.report": action({

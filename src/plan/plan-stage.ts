@@ -122,10 +122,10 @@ async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<bool
   return (after?.minorsWaves.length ?? 0) > plan.minorsWaves.length;
 }
 
-/** The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. */
+/** The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record. */
 export async function wavePlanDocument(fold: WaveFold, callTool: FactoryToolCall): Promise<string | null> {
   try {
-    const { card } = await callTool({ action: "plans.get", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
+    const { card } = await callTool({ action: "plans.get", plan: fold.plan, full: true }, "supervisor", { origin: fold.origin ?? undefined });
     return card.text as string;
   } catch (error) {
     if (error instanceof FactoryError && error.code === "not_found") return null;

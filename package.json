@@ -29,12 +29,12 @@
     "extensions": ["./src/pi/index.ts"]
   },
   "overrides": {
-    "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425"
+    "memory-store": "github:patrickab/memory-store#fbb9210e5f1fa94f8f095c8eceb555ff279a4559"
   },
   "dependencies": {
     "@earendil-works/pi-schema": "1.10.0",
     "harness-bridge": "git+ssh://git@github.com/patrickab/harness-bridge.git#815d52432bcb79b18f68e74b65f841ecdaf23697",
-    "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
+    "memory-store": "github:patrickab/memory-store#fbb9210e5f1fa94f8f095c8eceb555ff279a4559",
     "repo-map": "github:patrickab/repo-map#0ac8de53159717e30792a3a4f594bb5ef7f6c203"
   }
 }

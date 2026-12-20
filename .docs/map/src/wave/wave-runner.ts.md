@@ -2,12 +2,13 @@
 
 Detached process driving one wave to rest: lock, poke loop, stage dispatch; the runner's composition root.
 
-`bun wave-runner.ts <id>` takes (or is handed) the wave's lock and loops: clear poke marker, read the log, run `step` for the stage (queued start, plan landing, rulings, orchestrate, build, review, merge), then continue, wait for a poke or rest. Resumable from the log. It is the composition root: it passes `callFactoryTool`, the plan document, `recordWavePoints` and `recordOrchestration` (as the orchestrator's `recordClosing`) down to the wave stage modules.
+`bun wave-runner.ts <id>` takes (or is handed) the wave's lock and loops: clear poke marker, read the log, run `step` for the stage (queued start, plan landing, target sync, rulings, orchestrate, build, review, merge), then continue, wait for a poke or rest. Resumable from the log. It is the composition root: it passes `callFactoryTool`, the plan document, `recordWavePoints` and `recordOrchestration` (as the orchestrator's `recordClosing`) down to the wave stage modules.
 
 Consumes:
 - wave-build, wave-review, wave-process stage modules
 - wave-queue (startQueuedWave, afterLook, pokeQueuedAfter), wave-cancel cancelWaveWork
 - plan/plan-stage landFinishedPlan, wavePlanDocument; plan/plan-points; stats/plan-report; actions/factory-tool
+- plan/target-sync syncTarget; plan/plan-state for the repository target of a plan's wave
 - pi/reviewer-tool recordOrchestration: the closing handoff of an orchestrator thread
 - wave-store lock/poke/log helpers
 
@@ -17,12 +18,14 @@ Provides:
 Invariants:
 - One runner per wave (lock); a poke that left its marker while the lock was held makes the runner look again after unlocking
 - A started wave stacked on a cancelled wave is cancelled (work first, then stage)
+- Every step of a started, non-final wave runs syncTarget for its repository target (its plan's target, else its own); a sync failure is only logged and never fails the step
 - `whileAt` kills a running review's commands when the wave leaves the stage, then they rerun unless stopping
 - A stopping runner records no stage change (moveStage)
 - A removed wave (not_found) ends the drive; other step errors are logged and wait for a poke
+- A final wave whose plan landing waits on the target checkout's uncommitted files waits (polls) instead of resting: nothing pokes it
 
 Facts:
-- FACTORY_WAVE_POLL_MS (tests only) sets the building-wave poll; default 10s
+- FACTORY_WAVE_POLL_MS (tests only) sets the poll of a building wave and of a waiting landing; default 10s
 - Marked DECISION GATE: which stage runs next
 - Importing pi/reviewer-tool.ts loads Pi's runtime once per runner process (about half a second)
 

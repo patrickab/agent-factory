@@ -2,7 +2,7 @@
 
 Wave record: event union, WaveFold, the pure fold (`applyWaveEvent`), stage table and readers of events.
 
-Pure, no I/O. Defines every wave event kind, the stage table (rests/final/attention/closed/keepsReview/tasksMerged), the active-stage list views show, `initialFold`, `applyWaveEvent`, and event readers (untold messages, contract changes and task handoffs, open orchestrator question, rulings, orchestrator turn at a time). `wave-store.ts` keeps the log and folds it with this.
+Pure, no I/O. Defines every wave event kind, the stage table (rests/final/attention/closed/keepsReview/tasksMerged), the active-stage list views show, `initialFold`, `applyWaveEvent`, and event readers (untold messages, contract changes, task handoffs and sync messages, open orchestrator question, rulings, orchestrator turn at a time). `wave-store.ts` keeps the log and folds it with this.
 
 Consumes:
 - answers.ts wave types, DecisionAsk
@@ -14,7 +14,7 @@ Provides:
 - OwnerNote, OwnerNoteSection (can_do, differs, limits, open; contract owner-notes)
 - applyWaveEvent, initialFold, waveRests/Final/Attention/Closed/TasksMerged, activeStages
 - awaitsWaveRuling, awaitsRuling, awaitsOrchestratorAnswer, isRoundsBlock
-- untoldMessages, untoldContractChanges, untoldHandoffs, openOrchestratorQuestionIndex, orchestratorTurnAt, orchestratedGoal
+- untoldMessages, untoldContractChanges, untoldHandoffs, untoldSyncMessages, openOrchestratorQuestionIndex, orchestratorTurnAt, orchestratedGoal
 - DEFAULT_THINKING (medium), gateStepPassed
 
 Invariants:
@@ -23,7 +23,8 @@ Invariants:
 - An `update` with `after` re-queues the wave (started=false) — only legal before any task started
 - Entering building/orchestrating clears reviewBegan; entering a stage without keepsReview sets it
 - Orchestrator rulings are capped at 2 per task (or wave rejection) before the supervisor rules
-- `told` counts messages and contract events by number, handoffs by task key (optional `handoffs`, absent: none)
+- `told` counts messages and contract events by number, handoffs by task key (optional `handoffs`), non-null sync messages by number (optional `syncs`); absent: none
+- Syncs are never wave events: untoldSyncMessages takes the syncs read from their own file
 - An `orchestrated` event's string lists hold every entry's text (owner and internal); its optional `limits` and `owner_notes` are additive, and an event without `owner_notes` holds no owner entry
 - A task `update` with `message` queues it in FoldedTask.messages (field `message` shown as updated); one with `delivered` drops that many from the front and records no update entry; both fields are additive
 

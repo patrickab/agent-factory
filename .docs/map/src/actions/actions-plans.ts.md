@@ -10,6 +10,7 @@ Consumes:
 - planCard from src/views/plan-card.ts
 - planReport, writePlanReport, coldResumeText, toolFailureText from src/stats/plan-report.ts
 - closePoints, Point from src/plan/plan-points.ts
+- specificationMarkdown from src/plan/plan-store.ts
 - LandHookEnd from src/task/land-hook.ts
 
 Provides:
@@ -17,8 +18,11 @@ Provides:
 - Notice builder for LandHookEnd items
 
 Invariants:
-- plans.get shape is a published answer (version in ANSWER_VERSIONS)
+- plans.get shape is a published answer (version in ANSWER_VERSIONS); the full param changes only its card, never the JSON answer
+- plans.get's card by default holds only rows (stage, one per specification, unserved waves) and no text, keeping the agent's text short; the whole plan document is the card text only with full: true
+- Callers reading plans.get's card.text as the plan document must pass full: true
 - plans.report writes nothing
+- plans.finish's view has one card per answer kind: fix wave, proof, checkout collision (attention, files and commit), landed
 
 ## Directory
 
@@ -49,11 +53,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`PLANS`](#interface-PLANS) | constant | ×1 | ×1 |  | `src/actions/actions-plans.ts:88-223` |
+| [`PLANS`](#interface-PLANS) | constant | ×1 | ×1 |  | `src/actions/actions-plans.ts:88-224` |
 
 <a id="interface-PLANS"></a>
 
-**`PLANS`** · `src/actions/actions-plans.ts:88-223` · constant · ×1 files · ×1 uses
+**`PLANS`** · `src/actions/actions-plans.ts:88-224` · constant · ×1 files · ×1 uses
 
 ```ts
 export const PLANS

@@ -8,7 +8,7 @@
 .
 ├── .gitignore                       Git ignore list: node_modules/ and .runs/.
 ├── AGENTS.md                        Rules every change keeps: design, safety, formats, simplicity, decision gates, tests, directory/tier layout.
-├── README.md                        Concepts, invariants, lifecycles, factory.yaml keys, install, state layout and run facts of the agent factory.
+├── README.md                        Concepts, invariants, lifecycles, target sync, factory.yaml keys, install, state layout and run facts of the factory.
 ├── VIEWS.md                         The view contract: agent text, FactoryCard shape, notices, wave table, Pi card/widget/tree/agents-table grid, details.
 ├── bun.lock                         ?
 ├── bunfig.toml                      Bun config: preloads src/test-preload.ts before every test file.
@@ -112,7 +112,7 @@
 │   │   ├── scout-tool.ts            The `scout` tool and scout tracker: starts scouts via the CLI child, waits, and holds a coder's turn for reports.
 │   │   ├── supervisor-session.ts    The supervisor (task-less) session part of the extension: notifier, waves widget, brainstorm tools, commands.
 │   │   ├── task-detail-tui.ts       Scrollable framed TUI window for a task, orchestrator, reviewer or architect detail.
-│   │   ├── task-session.ts          A factory task's own Pi session: round pipeline hooks, output limits, worktree guard, task tools and task verbs.
+│   │   ├── task-session.ts          A factory task's own Pi session: round pipeline, output limits, worktree guard, target sync, task tools and verbs.
 │   │   └── tool.ts                  The `factory` tool in Pi and `factoryCall`: every action runs in a CLI child of the checkout on disk.
 │   ├── plan/                        ?
 │   │   ├── architect-runner.ts      Detached runner entry for the architect job: one turn, then the plan's approval again.
@@ -126,7 +126,7 @@
 │   │   ├── plan-points.ts           A plan's list of points (minors, handovers, risks, contract changes) kept as brainstorm `point` records.
 │   │   ├── plan-stage.ts            The wave runner's plan stage: the plan's approval after each final wave, landing a finished plan, the plan document.
 │   │   ├── plan-state.ts            A plan store's own event log and kept fold: declared, landed, landing failed, minors waves declared.
-│   │   ├── plan-store.ts            A plan's store: central branch and worktree, specifications, store landing order and the sync with its target.
+│   │   ├── plan-store.ts            A plan's store: central branch and worktree, specifications, landing order and the sync of a branch with its source.
 │   │   └── plan-views.ts            A plan's own agents (architect turns, plan scouts) as client views, built from job and agent records.
 │   ├── pool/                        ?
 │   │   ├── pi-slot-host-runner.ts   Process hosting one warm `pi --mode rpc` per pi-slot, serving one assignment at a time over host.sock.

@@ -58,6 +58,21 @@ test("a session's turn diff holds the changes of its own records only: its tool'
   for (const diff of [diffOfA, diffOfB]) expect(diff).not.toContain(ownerless.id);
 });
 
+test("a supervisor write without a brainstorm tool result shows as one line; a user's long edit as a bounded one-line excerpt", async () => {
+  const idea = await sessionA.logs.idea.add({ title: "by codemode", text: "supervisor text" }, "supervisor");
+  const longText = Array.from({ length: 40 }, (_, line) => `line ${line} of the owner's long text`).join("\n");
+  await viewEdit(SESSION_A, idea, { text: longText });
+
+  const lines = (await turnDiff(SESSION_A)).split("\n");
+  const supervisorLine = lines.find((line) => line.includes(`add ${idea.id}`));
+  const userLine = lines.find((line) => line.includes(`edit ${idea.id}`));
+  expect(supervisorLine).toContain("by you");
+  expect(supervisorLine).not.toContain("supervisor text");
+  expect(userLine).toContain("text: line 0");
+  expect(userLine!.length).toBeLessThan(400);
+  expect(lines.some((line) => line.startsWith("line 1 "))).toBe(false);
+});
+
 test("a view's edit or purge of another session's record is refused and writes nothing", async () => {
   const ideaOfA = await sessionA.logs.idea.add({ title: "of a", text: "" }, "supervisor");
   await expect(viewEdit(SESSION_B, ideaOfA, { text: "by b" })).rejects.toMatchObject({ code: "refused" });

@@ -10,6 +10,7 @@ Provides:
 - RoundTrigger/ROUND_TRIGGERS, the one list of round triggers
 - WaveDependency and the optional WaveDeclaration.dependencies (contract dependency-checkouts): a cross-repository dependency (repo, full commit sha), fixed at declaration
 - DecisionOption, DecisionAsk (contract decision-ask): the structured fields of an ask to the supervisor; no listing publishes asks
+- UiCheck, UI_CHECK_RESULTS/UiCheckResult (contract review-ui-checks) and the optional WaveReview.uiChecks: a review's UI checks in the preview; absent = no UI review ran
 - WaveTable and its row, figures and flow types (contract agent-table)
 - WavesListAnswer, BrainstormAnswer, PlanAnswer
 - Insights and its parts (FiveNumbers, InsightTask, RoleInsight, InsightOutlier, InsightLane, TrendPoint) (contract insights-answer)
@@ -23,6 +24,7 @@ Invariants:
 - A removed or retyped key path of a published answer raises its version and regenerates answer-shapes.json
 - GraphTokens' four counts never overlap: `input` is the uncached input
 - A DecisionAsk has exactly one option with recommended: true; `default`, when set, is one option's label
+- A UiCheck has a screenshot exactly when its result is failed
 
 Facts:
 - SessionFigures.waitingMs is time waited on another party (scout results, supervisor answers, a coder's waiting_answer time), never model latency
@@ -162,7 +164,7 @@ Facts:
 | [`WaveTable`](#interface-WaveTable) | interface | ×6 | ×10 |  | `src/answers.ts:466-478` |
 | [`ANSWER_VERSIONS`](#interface-ANSWER_VERSIONS) | constant | ×5 | ×7 | The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. | `src/answers.ts:11` |
 | [`BrainstormLook`](#interface-BrainstormLook) | type | ×5 | ×11 |  | `src/answers.ts:334` |
-| [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×17 |  | `src/answers.ts:332` |
+| [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×16 |  | `src/answers.ts:332` |
 | [`DecisionAsk`](#interface-DecisionAsk) | type | ×5 | ×7 | The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers. | `src/answers.ts:114` |
 | [`PlanSpecification`](#interface-PlanSpecification) | interface | ×5 | ×13 | One brainstorm specification of the plan, as stored on its record; ids `specification-&lt;n>`. | `src/answers.ts:308-319` |
 | [`PlanView`](#interface-PlanView) | interface | ×5 | ×17 | A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.… | `src/answers.ts:282-289` |
@@ -463,7 +465,7 @@ export type BrainstormLook
 
 <a id="interface-BrainstormRecordName"></a>
 
-**`BrainstormRecordName`** · `src/answers.ts:332` · type · ×5 files · ×17 uses
+**`BrainstormRecordName`** · `src/answers.ts:332` · type · ×5 files · ×16 uses
 
 ```ts
 export type BrainstormRecordName

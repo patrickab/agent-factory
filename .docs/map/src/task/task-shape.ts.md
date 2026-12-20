@@ -10,11 +10,13 @@ Consumes:
 
 Provides:
 - checkTaskBody, taskMarkdown, testFiles, TASK_BODY_PROPERTIES
-- TEST_KINDS (acceptance, lasting), TaskBody, TextBody, StructuredBody, TaskTest, ContractRef
+- TEST_KINDS (acceptance, lasting, ui), TaskBody, TextBody, StructuredBody, TaskTest, ContractRef
 
 Invariants:
 - TEST_KINDS is the one home of the test kinds
 - acceptance tests are removed before the merge; lasting tests stay
+- a ui test is a check the reviewer runs in the preview (file = the view's source file): testFiles never returns it, by default or for any kinds asked, so nothing is committed or removed for it
+- a ui test reaches the reviewer through taskMarkdown like every test
 
 ## Directory
 

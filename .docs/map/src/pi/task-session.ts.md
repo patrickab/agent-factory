@@ -1,19 +1,21 @@
 # `src/pi/task-session.ts`
 
-A factory task's own Pi session: round pipeline hooks, output limits, worktree guard, task tools and task verbs.
+A factory task's own Pi session: round pipeline, output limits, worktree guard, target sync, task tools and verbs.
 
-After each coder turn (`agent_before_settle`) runs the round pipeline (gates, protected paths, review) and commit-message ask; the merge starts in `agent_settled` (not awaited, since Pi defers every prompt until handlers return). Enforces the agent's output limits: at a turn end it tells the agent to report or, at the round's stop limit, to write its handoff; after the stop tool calls are refused and the round ends blocked without its pipeline. Keeps the agent's writes in its worktree: a system prompt section names the worktree and the main checkout, and file-writing tools are refused paths outside the worktree. Handles user messages in resting/waiting states, resume after interruption, holds a coder's turn for its scouts, and registers the task tools once the session holds a task.
+After each coder turn (`agent_before_settle`) runs the round pipeline (gates, protected paths, review) and commit-message ask; the merge starts in `agent_settled` (not awaited, since Pi defers every prompt until handlers return). Enforces the agent's output limits: at a turn end it tells the agent to report or, at the round's stop limit, to write its handoff; after the stop tool calls are refused and the round ends blocked without its pipeline. Keeps the agent's writes in its worktree: a system prompt section names the worktree and the main checkout, and file-writing tools are refused paths outside the worktree. At a running coder's turn_end and before_agent_start it merges the mainBranch's tip into the worktree (target sync). Handles user messages in resting/waiting states, resume after interruption, holds a coder's turn for its scouts, and registers the task tools once the session holds a task.
 
 Consumes:
 - task/ops.ts, task/pipeline.ts, task/state.ts, task/tasks.ts
 - task/output-limits.ts dueTelling, isOutputStopped, tellingDraft, OUTPUT_LIMIT_REASON
+- task/worktree-sync.ts syncWorktree (the merge into the worktree)
+- plan/sync-facts.ts targetGate, changedFiles, touchedFiles, affectedFiles, syncMessage
 - base/decision-ask.ts DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk (the coder's structured ask)
 - wave/wave-store.ts, wave-update.ts handOver, contracts.ts withContractsLock
-- base/git.ts primaryCheckout/snapshotCommit/snapshotTree, run.ts
+- base/git.ts git/isAncestor/primaryCheckout/snapshotCommit/snapshotTree, run.ts
 - scout-tool.ts, feedback-tool.ts, map-tools.ts, agent-values.ts
 
 Provides:
-- TaskSession (incl. turnEnd and toolCall(event, ctx) hooks), createTaskSession(pi, onTask)
+- TaskSession (incl. async turnEnd and toolCall(event, ctx) hooks), createTaskSession(pi, onTask)
 - sessionWave(sessionId): the task's wave id, merge refusal, test files, and its key in the wave (null when not listed) and the wave's plan, which name its gate runs and merge in the run facts
 - retitleSessionTask(sessionId, title)
 
@@ -24,10 +26,13 @@ Invariants:
 - factory_ask_supervisor refuses an ask decisionAsk rejects; an accepted one is recorded with text = the rendered ask (or the free question) and the structured ask beside it
 - An answer to an open question passes to the coder unchanged (no option-letter mapping)
 - An aborted run is classified in agent_settled, not in agent_before_settle
-- Output-limit state is read from the session branch, never kept in memory: a report is told only when the agent goes on (tool results), the stop always gets one handoff turn
+- Output-limit state is read from the session branch, never kept in memory: a report is told only when the agent goes on (tool results or a sync message), the stop always gets one handoff turn
 - After the stop every tool call is blocked with terminate, and agent_before_settle ends the round blocked with reason `output limit`, skipping scouts, gates and review
 - While the session holds a task, `write`, `edit` and `hashline_edit` (its `[PATH#TAG]` headers and `MV` targets) are blocked for a path that resolves (with `@`/`~` prefixes and symlinks, the cwd's `.cwd` link included) outside the real worktree; reads and bash are not guarded
 - Every turn's system prompt gets section `factory_worktree` naming the unresolved session folder (ctx.cwd) and the main checkout, never the pi-slot path: a slot path there makes a resume in another slot rewrite the session file
+- Target sync runs only for a running coder at turn_end (completed, not output-stopped) and before_agent_start, never in tool_call; a task with no wave record merges its mainBranch tip only when targetGate is green
+- The coder gets one `factory-sync` custom_message only on conflict, or for a task outside a wave when affectedFiles (worktree imports, commit null) is non-empty; otherwise no entry and no continue
+- A failing sync is logged and leaves the turn as it is
 
 State:
 - session: snapshot of task state, runner (CommandRunner), disposed flag

@@ -14,6 +14,7 @@ Consumes:
 
 Provides:
 - mergeTask, MergeInput, MergeResult, MergeOutcome, FailedGateRun
+- MergeResult failed.checkoutCollides: the files of the target checkout's uncommitted changes that refused the move (CHECKOUT_RESET_EXIT); a plan landing waits on it, other callers ignore it
 - MergeRecord: a gate record plus taskId; required on every MergeInput
 - MergeInput.keepCommits: set by a plan's landing so a moved target is merged in, never rebased onto, and the map render is a child commit, keeping every branch commit reachable from the target
 - MergeInput.renderFailed: set by a landing on the repository's target (plan landing, task outside a wave) to render the module map into the landing; called with why a render failed

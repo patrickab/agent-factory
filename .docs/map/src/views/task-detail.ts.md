@@ -2,12 +2,12 @@
 
 Markdown detail views of a task, a wave's orchestrator and reviewer and a plan's architect.
 
-`taskDetail` renders a TaskView and its timeline: facts line (with the latest gate's test selection), brief, final message, open question and the messages in order (user messages to the coder, its questions and turn-ending messages, each failed gate with its last 15 output lines, each rejecting review). `orchestratorDetail`, `reviewerDetail` and `architectDetail` render those roles from their views/logs. Pure: no I/O.
+`taskDetail` renders a TaskView and its timeline: facts line (with the latest gate's test selection), brief, final message, open question and the messages in order (user messages to the coder, its questions and turn-ending messages, each failed gate with its last 15 output lines, each rejecting review). `orchestratorDetail`, `reviewerDetail` and `architectDetail` render those roles from their views/logs; the reviewer's lists each review's findings and UI checks (result, screenshot path of a failed one, detail). Pure: no I/O.
 
 Consumes:
 - TaskView, TimelineEntry (task/task-views.ts), isFinal (task/state.ts)
 - selectionText (task/gates.ts)
-- OrchestratorView, WaveReview, ArchitectEvent, WaveTaskReview
+- OrchestratorView, WaveReview (with optional uiChecks), UiCheck, ArchitectEvent, WaveTaskReview
 - cost (agents/metrics.ts)
 
 Provides:

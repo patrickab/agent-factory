@@ -14,7 +14,7 @@ Provides:
 - moveStage, choice, Chooser, StageChoice, Next, landed
 - holdReviewSlot / releaseReviewSlot, targetConfig
 - stopRunner, stopping, stopped, runner, reviewEachDeps, log, MARKER_POLL_MS
-- FactoryToolCall type (handed down from the runner entry): a `factory` tool call as the supervisor, or as the orchestrator with its `wave`
+- FactoryToolCall type (handed down from the runner entry): a `factory` tool call as the supervisor, or as the orchestrator with its `wave`; answers the card and the action's result
 
 Invariants:
 - A stopping runner records no stage change except a landed merge (the target already moved)
