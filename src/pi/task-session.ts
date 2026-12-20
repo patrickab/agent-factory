@@ -13,6 +13,10 @@
  *   round's check of the main checkout (`task/pipeline.ts`) is what catches a change made there
  * - The section names the session folder `ctx.cwd` unresolved, never its pi-slot: a slot path in the system prompt
  *   would make a resume in another slot rewrite the session file (`base/session-move.ts`)
+ * - Target sync (contract target-sync): at a running coder's `turn_end` and `before_agent_start`, never while a tool
+ *   runs, its mainBranch's tip is merged into the worktree (`task/worktree-sync.ts`); a task outside a wave merges a
+ *   repository target's tip only once `targetGate` is green. The coder is told only of a conflict, or, outside a
+ *   wave, of an affected sync: a wave's orchestrator hears of the rest from the wave's own sync record
  */
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -23,6 +27,7 @@ import type {
   AgentSettledEvent,
   BeforeAgentStartEvent,
   BeforeAgentStartEventResult,
+  CustomMessageEntryDraft,
   ExtensionAPI,
   ExtensionContext,
   InputEvent,
@@ -36,7 +41,9 @@ import { obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import type { State } from "../answers.ts";
 import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
 import { withContractsLock } from "../wave/contracts.ts";
-import { primaryCheckout, snapshotCommit, snapshotTree } from "../base/git.ts";
+import { git, isAncestor, primaryCheckout, snapshotCommit, snapshotTree } from "../base/git.ts";
+import { affectedFiles, changedFiles, syncMessage, targetGate, touchedFiles } from "../plan/sync-facts.ts";
+import { syncWorktree } from "../task/worktree-sync.ts";
 import { DONE_REFUSAL, refusesDone } from "../task/launch.ts";
 import { dueTelling, isOutputStopped, OUTPUT_LIMIT_REASON, tellingDraft } from "../task/output-limits.ts";
 import {
@@ -83,6 +90,8 @@ import { toolError, toolText } from "./tool.ts";
 const ROLE_SECTION = "factory_role";
 /** Tag of the system prompt section that names the task's worktree and the repository's main checkout. */
 const WORKTREE_SECTION = "factory_worktree";
+/** Custom type of the message that tells the coder of a sync of its worktree. */
+const SYNC_MESSAGE_TYPE = "factory-sync";
 /** A `hashline_edit` input's file headers (`[PATH#TAG]`) and move targets (`MV PATH`); its body rows start with `+`. */
 const HASHLINE_TARGETS = /^(?:\[(.+)#[0-9A-Fa-f]{4}\]|MV\s+(.+?))\s*$/gm;
 
@@ -217,7 +226,7 @@ export interface TaskSession {
   input(event: InputEvent, ctx: ExtensionContext): Promise<InputEventResult | undefined>;
   beforeAgentStart(event: BeforeAgentStartEvent, ctx: ExtensionContext): Promise<BeforeAgentStartEventResult | undefined>;
   agentStart(ctx: ExtensionContext): void;
-  turnEnd(event: TurnEndEvent, ctx: ExtensionContext): TurnEndEventResult | undefined;
+  turnEnd(event: TurnEndEvent, ctx: ExtensionContext): Promise<TurnEndEventResult | undefined>;
   toolCall(event: ToolCallEvent, ctx: ExtensionContext): ToolCallEventResult | undefined;
   beforeSettle(event: AgentBeforeSettleEvent, ctx: ExtensionContext): Promise<AgentBeforeSettleEventResult | undefined>;
   settled(event: AgentSettledEvent, ctx: ExtensionContext): Promise<void>;
@@ -275,6 +284,36 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
     },
     wave: () => sessionWave(ctx.sessionManager.getSessionId()),
   });
+
+  /** Merges the mainBranch's tip into a running coder's worktree; the message the coder must read of it, if any. */
+  const syncAtBoundary = async (ctx: ExtensionContext): Promise<CustomMessageEntryDraft | undefined> => {
+    const current = session.snapshot;
+    if (current?.state !== "running") return;
+    const { task } = current;
+    const exec = session.runner.run;
+    const record = await sessionRecord(ctx);
+    // Outside a wave the mainBranch is the repository's target: no orchestrator decides, and only a green tip merges.
+    const isLone = record?.wave == null;
+    const tip = await git(exec, ctx.cwd, ["rev-parse", `refs/heads/${task.mainBranch}`]);
+    if (isLone) {
+      if (await isAncestor(exec, ctx.cwd, tip, "HEAD")) return;
+      const repo = record?.repo ?? (await primaryCheckout(exec, ctx.cwd)).primary;
+      if ((await targetGate(repo, task.mainBranch, tip, record?.origin ?? null, process.env)).state !== "green") return;
+    }
+    const sync = await syncWorktree(exec, ctx.cwd, task, tip);
+    if (sync === null) return;
+    if (sync.conflicts.length === 0 && !isLone) return;
+    const changed = await changedFiles(ctx.cwd, sync.from, sync.to);
+    const files = await affectedFiles(ctx.cwd, null, changed, await touchedFiles(ctx.cwd, sync.to));
+    if (sync.conflicts.length === 0 && files.length === 0) return;
+    return { type: "custom_message", customType: SYNC_MESSAGE_TYPE, content: await syncMessage({ cwd: ctx.cwd, ...sync, files }), display: true };
+  };
+  /** `syncAtBoundary`, a failure logged: a sync that cannot run leaves the coder's turn as it is. */
+  const syncedMessage = (ctx: ExtensionContext): Promise<CustomMessageEntryDraft | undefined> =>
+    syncAtBoundary(ctx).catch((error: unknown) => {
+      console.error(`factory: the sync of the worktree ${ctx.cwd} failed: ${errorText(error)}`);
+      return undefined;
+    });
 
   /**
    * `feedback`, `factory_ask_supervisor`, `factory_note`, `map_read` and `map_write` exist in task sessions only:
@@ -453,20 +492,28 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       event.systemPromptOptions.sections[WORKTREE_SECTION] = await worktreeSection(ctx.cwd);
       // The user's message and the conflict both reach the coder in this run.
       if (opens && opening.conflict !== undefined) return { message: conflictMessage(atRest.round, opening.conflict) };
+      const synced = await syncedMessage(ctx);
+      if (synced !== undefined) return { message: { customType: synced.customType, content: synced.content, display: synced.display } };
     },
 
     agentStart(ctx) {
       if (session.snapshot?.state === "running") ctx.ui.setStatus(STATUS_KEY, `round ${session.snapshot.round}: coder`);
     },
 
-    turnEnd(event, ctx) {
+    async turnEnd(event, ctx) {
       const current = session.snapshot;
       if (current?.state !== "running" || event.outcome !== "completed") return;
-      const telling = dueTelling(ctx.sessionManager.getBranch(), current.task.settings);
+      const branch = ctx.sessionManager.getBranch();
+      const telling = dueTelling(branch, current.task.settings);
+      // A stopped coder may only write its handoff: no conflict to resolve is put before it.
+      const isStopping = telling === "stop" || isOutputStopped(branch);
+      const synced = isStopping ? undefined : await syncedMessage(ctx);
       // A report is asked only of an agent that goes on; the stop always gets its one handoff turn.
-      const goesOn = event.toolResults.length > 0;
-      if (telling === null || (telling === "report" && !goesOn)) return;
-      return { entries: [...event.entries, tellingDraft(telling, current.task.settings)], continue: true };
+      const goesOn = event.toolResults.length > 0 || synced !== undefined;
+      const isTold = telling === "stop" || (telling === "report" && goesOn);
+      const drafts = [...(synced === undefined ? [] : [synced]), ...(isTold ? [tellingDraft(telling, current.task.settings)] : [])];
+      if (drafts.length === 0) return;
+      return { entries: [...event.entries, ...drafts], continue: true };
     },
 
     toolCall(event, ctx) {

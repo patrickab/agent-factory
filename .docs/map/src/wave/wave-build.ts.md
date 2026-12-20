@@ -5,7 +5,7 @@ Wave runner stages orchestrating and building: orchestrator turns, task starts, 
 `orchestrate` runs one orchestrator turn and moves the stage by the closing: building when a task exists, blocked on edit/no closing, else waits on its open question. `build` is the look for both stages: undo a cancelled conflict branch, hand over verdicts, start tasks, cancel stranded ones, start the due orchestrator turn (question, ruling, orchestrating, relay) and the next review in the background, detect stuck tasks, move to reviewing when ready. Takes `callTool`, the plan-document reader and `recordClosing` (`orchestration_done`'s effect) from the runner entry, since actions/, plan/ and pi/ lie above wave.
 
 Consumes:
-- orchestrator.ts turns, untoldTaskHandoffs, TurnDeps/RecordClosing
+- orchestrator.ts turns, untoldItems, TurnDeps/RecordClosing
 - wave-task-start startWaveTasks, wave-proof-gate proofGate, review-each nextReview/handOverVerdicts
 - wave-process (moveStage, choice, runner, stopping, stopped, log, reviewEachDeps, FactoryToolCall, runInBackground)
 - wave-tasks scheduling predicates, wave-views waveTaskViews, wave-queue afterLook, wave-fixes undoConflictBranch
@@ -17,7 +17,8 @@ Provides:
 - rule (orchestrator ruling turn, records `ruling`), taking recordClosing; findingLine
 
 Invariants:
-- No review begins while a message, contract change or coder's handoff is untold (relay first)
+- No review begins while anything is untold (message, contract change, coder's handoff, sync message): relay first
+- A building wave's relay is due exactly when `untoldItems` is not empty
 - Several untold items go into one relay turn; a failed relay blocks the wave `infra`
 - A stopping runner starts nothing and judges nothing more
 - An orchestrator question it passes on or leaves unanswered becomes an orchestrator note for the supervisor
@@ -62,8 +63,8 @@ Facts:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`build`](#interface-build) | function | ×1 | ×1 | One look at a wave `orchestrating` or `building`. A failed launch blocks a building wave (an orchestrating one leaves… | `src/wave/wave-build.ts:45-82` |
-| [`findingLine`](#interface-findingLine) | constant | ×1 | ×1 |  | `src/wave/wave-build.ts:267` |
-| [`rule`](#interface-rule) | function | ×1 | ×1 | One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites),… | `src/wave/wave-build.ts:305-310` |
+| [`findingLine`](#interface-findingLine) | constant | ×1 | ×1 |  | `src/wave/wave-build.ts:265` |
+| [`rule`](#interface-rule) | function | ×1 | ×1 | One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites),… | `src/wave/wave-build.ts:303-308` |
 
 <a id="interface-build"></a>
 
@@ -79,7 +80,7 @@ them, once); an orchestrating wave that awaits the supervisor's answer rests unt
 
 <a id="interface-findingLine"></a>
 
-**`findingLine`** · `src/wave/wave-build.ts:267` · constant · ×1 files · ×1 uses
+**`findingLine`** · `src/wave/wave-build.ts:265` · constant · ×1 files · ×1 uses
 
 ```ts
 export const findingLine
@@ -87,7 +88,7 @@ export const findingLine
 
 <a id="interface-rule"></a>
 
-**`rule`** · `src/wave/wave-build.ts:305-310` · function · ×1 files · ×1 uses
+**`rule`** · `src/wave/wave-build.ts:303-308` · function · ×1 files · ×1 uses
 
 ```ts
 export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string, recordClosing: RecordClosing): Promise<void>

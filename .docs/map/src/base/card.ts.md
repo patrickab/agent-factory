@@ -53,7 +53,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`card`](#interface-card) | function | ×17 | ×58 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`card`](#interface-card) | function | ×17 | ×59 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
 | [`FactoryCard`](#interface-FactoryCard) | interface | ×13 | ×56 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`CardRow`](#interface-CardRow) | type | ×3 | ×12 |  | `src/base/card.ts:9` |
 | [`CardFinding`](#interface-CardFinding) | type | ×2 | ×5 |  | `src/base/card.ts:10` |
@@ -66,7 +66,7 @@ Invariants:
 
 <a id="interface-card"></a>
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×58 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×59 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard

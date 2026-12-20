@@ -46,6 +46,8 @@ Invariants:
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
 - [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
+- [`src/plan/sync-facts.ts`](../plan/sync-facts.ts.md)
+- [`src/plan/target-sync.ts`](../plan/target-sync.ts.md)
 - [`src/pool/pi-slots-folder.ts`](../pool/pi-slots-folder.ts.md)
 - [`src/pool/pi-slots.ts`](../pool/pi-slots.ts.md)
 - [`src/pool/test-slots.ts`](../pool/test-slots.ts.md)
@@ -59,6 +61,7 @@ Invariants:
 - [`src/task/runner.ts`](../task/runner.ts.md)
 - [`src/task/state.ts`](../task/state.ts.md)
 - [`src/task/task-steps.ts`](../task/task-steps.ts.md)
+- [`src/task/worktree-sync.ts`](../task/worktree-sync.ts.md)
 - [`src/views/brainstorm-answer.ts`](../views/brainstorm-answer.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
 - [`src/views/plan-card.ts`](../views/plan-card.ts.md)
@@ -81,8 +84,8 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runCommand`](#interface-runCommand) | constant | ×34 | ×148 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
-| [`Exec`](#interface-Exec) | type | ×8 | ×60 |  | `src/base/run.ts:53` |
+| [`runCommand`](#interface-runCommand) | constant | ×36 | ×157 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`Exec`](#interface-Exec) | type | ×9 | ×62 |  | `src/base/run.ts:53` |
 | [`CommandResult`](#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`CommandRunner`](#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
 | [`recordTimeoutsIn`](#interface-recordTimeoutsIn) | function | ×2 | ×3 | Where this process records the timeouts that end a step: a task's session (its Pi), a wave's log (its runner). | `src/base/run.ts:58-60` |
@@ -94,7 +97,7 @@ Invariants:
 
 <a id="interface-runCommand"></a>
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×34 files · ×148 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×36 files · ×157 uses
 
 ```ts
 export const runCommand: Exec
@@ -104,7 +107,7 @@ Runs one command in its own process group, nothing can cancel it. For callers th
 
 <a id="interface-Exec"></a>
 
-**`Exec`** · `src/base/run.ts:53` · type · ×8 files · ×60 uses
+**`Exec`** · `src/base/run.ts:53` · type · ×9 files · ×62 uses
 
 ```ts
 export type Exec

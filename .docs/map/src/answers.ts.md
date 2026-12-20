@@ -10,6 +10,7 @@ Provides:
 - RoundTrigger/ROUND_TRIGGERS, the one list of round triggers
 - WaveDependency and the optional WaveDeclaration.dependencies (contract dependency-checkouts): a cross-repository dependency (repo, full commit sha), fixed at declaration
 - DecisionOption, DecisionAsk (contract decision-ask): the structured fields of an ask to the supervisor; no listing publishes asks
+- UiCheck, UI_CHECK_RESULTS/UiCheckResult (contract review-ui-checks) and the optional WaveReview.uiChecks: a review's UI checks in the preview; absent = no UI review ran
 - WaveTable and its row, figures and flow types (contract agent-table)
 - WavesListAnswer, BrainstormAnswer, PlanAnswer
 - Insights and its parts (FiveNumbers, InsightTask, RoleInsight, InsightOutlier, InsightLane, TrendPoint) (contract insights-answer)
@@ -23,6 +24,7 @@ Invariants:
 - A removed or retyped key path of a published answer raises its version and regenerates answer-shapes.json
 - GraphTokens' four counts never overlap: `input` is the uncached input
 - A DecisionAsk has exactly one option with recommended: true; `default`, when set, is one option's label
+- A UiCheck has a screenshot exactly when its result is failed
 
 Facts:
 - SessionFigures.waitingMs is time waited on another party (scout results, supervisor answers, a coder's waiting_answer time), never model latency
@@ -82,6 +84,7 @@ Facts:
 - [`src/plan/plan-state.ts`](plan/plan-state.ts.md)
 - [`src/plan/plan-store.ts`](plan/plan-store.ts.md)
 - [`src/plan/plan-views.ts`](plan/plan-views.ts.md)
+- [`src/plan/target-sync.ts`](plan/target-sync.ts.md)
 - [`src/pool/pi-slot-host.ts`](pool/pi-slot-host.ts.md)
 - [`src/pool/pi-slots-folder.ts`](pool/pi-slots-folder.ts.md)
 - [`src/pool/test-slots.ts`](pool/test-slots.ts.md)
@@ -148,10 +151,10 @@ Facts:
 | [`WaveStage`](#interface-WaveStage) | type | ×15 | ×35 |  | `src/answers.ts:118` |
 | [`Usage`](#interface-Usage) | type | ×13 | ×44 | Tokens and cost (dollars) of model calls; `input` is uncached input tokens. | `src/answers.ts:90` |
 | [`AgentLaunch`](#interface-AgentLaunch) | interface | ×12 | ×22 | One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. | `src/answers.ts:36-42` |
+| [`PlanState`](#interface-PlanState) | interface | ×11 | ×46 |  | `src/answers.ts:260-276` |
 | [`TaskRole`](#interface-TaskRole) | type | ×11 | ×17 |  | `src/answers.ts:79` |
 | [`WaveDeclaration`](#interface-WaveDeclaration) | interface | ×11 | ×24 | Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:… | `src/answers.ts:136-164` |
 | [`AgentType`](#interface-AgentType) | type | ×10 | ×19 |  | `src/answers.ts:360` |
-| [`PlanState`](#interface-PlanState) | interface | ×10 | ×44 |  | `src/answers.ts:260-276` |
 | [`Tier`](#interface-Tier) | type | ×9 | ×24 |  | `src/answers.ts:82` |
 | [`Finding`](#interface-Finding) | interface | ×8 | ×20 |  | `src/answers.ts:43-50` |
 | [`AgentRow`](#interface-AgentRow) | interface | ×7 | ×31 | One agent of a wave or a plan as one row (contract views-data/agent-row): its run and what the views show of it. | `src/answers.ts:648-664` |
@@ -162,7 +165,7 @@ Facts:
 | [`WaveTable`](#interface-WaveTable) | interface | ×6 | ×10 |  | `src/answers.ts:466-478` |
 | [`ANSWER_VERSIONS`](#interface-ANSWER_VERSIONS) | constant | ×5 | ×7 | The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. | `src/answers.ts:11` |
 | [`BrainstormLook`](#interface-BrainstormLook) | type | ×5 | ×11 |  | `src/answers.ts:334` |
-| [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×17 |  | `src/answers.ts:332` |
+| [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×16 |  | `src/answers.ts:332` |
 | [`DecisionAsk`](#interface-DecisionAsk) | type | ×5 | ×7 | The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers. | `src/answers.ts:114` |
 | [`PlanSpecification`](#interface-PlanSpecification) | interface | ×5 | ×13 | One brainstorm specification of the plan, as stored on its record; ids `specification-&lt;n>`. | `src/answers.ts:308-319` |
 | [`PlanView`](#interface-PlanView) | interface | ×5 | ×17 | A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.… | `src/answers.ts:282-289` |
@@ -334,6 +337,14 @@ export interface AgentLaunch
 
 One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed.
 
+<a id="interface-PlanState"></a>
+
+**`PlanState`** · `src/answers.ts:260-276` · interface · ×11 files · ×46 uses
+
+```ts
+export interface PlanState
+```
+
 <a id="interface-TaskRole"></a>
 
 **`TaskRole`** · `src/answers.ts:79` · type · ×11 files · ×17 uses
@@ -361,14 +372,6 @@ A wave without `after` starts at once on `base`, even while its `proof` runs: it
 
 ```ts
 export type AgentType
-```
-
-<a id="interface-PlanState"></a>
-
-**`PlanState`** · `src/answers.ts:260-276` · interface · ×10 files · ×44 uses
-
-```ts
-export interface PlanState
 ```
 
 <a id="interface-Tier"></a>
@@ -463,7 +466,7 @@ export type BrainstormLook
 
 <a id="interface-BrainstormRecordName"></a>
 
-**`BrainstormRecordName`** · `src/answers.ts:332` · type · ×5 files · ×17 uses
+**`BrainstormRecordName`** · `src/answers.ts:332` · type · ×5 files · ×16 uses
 
 ```ts
 export type BrainstormRecordName

@@ -2,25 +2,28 @@
 
 Pi tools of the role children (reviewer, orchestrator, architect) and the Pi-free effects of their turn-ending tools.
 
-Registers, through `registerVariants`, each role child's tools: most are definitions of the agent tool table (agent-tools.ts) registered with its Pi adapter; `factory` is `registerFactoryTool`'s; the turn-ending `submit_verdict`, `orchestration_done` and `architect_done` are registered here. Their effects are exported functions (`verdictFindings`, `recordOrchestration`, `recordArchitecture`) with their schemas, so a t3 thread's typed handoff runs the same effect without Pi. A resumed reviewer session has older tool results replaced by stub lines through Pi's `context` hook; the orchestrator is told once per crossing of 40,000 output tokens since its last result.
+Registers, through `registerVariants`, each role child's tools: most are definitions of the agent tool table (agent-tools.ts) registered with its Pi adapter; `factory` is `registerFactoryTool`'s; the turn-ending `submit_verdict`, `orchestration_done` and `architect_done` are registered here. The orchestration and architect effects are exported functions (`recordOrchestration`, `recordArchitecture`) with their schemas, so a t3 thread's typed handoff runs the same effect without Pi; a verdict is checked by `parseVerdict` (task/reviewer.ts) on both paths. A resumed reviewer session has older tool results replaced by stub lines through Pi's `context` hook; the orchestrator is told once per crossing of 40,000 output tokens since its last result.
 
 Consumes:
 - agent-tools.ts table, registerAgentTool(s), notifySupervisorTool, ids, childRole, roleFeedbackContext
 - wave/contracts.ts, wave/wave-store.ts findWave, wave/orchestrator.ts OrchestrationClosing
-- task/reviewer.ts parseFindings, STUB_PREFIX; task/output-limits.ts outputSpan, callsTool
+- task/reviewer.ts parseVerdict, STUB_PREFIX; task/output-limits.ts outputSpan, callsTool
+- answers.ts UI_CHECK_RESULTS
 - tool.ts registerFactoryTool; scout-tool.ts; feedback-tool.ts; factory-agent.ts registerVariants
 
 Provides:
-- verdictFindings(params): Finding[]; throws invalid on a malformed finding
 - recordOrchestration(params, {wave, plan}): Promise<OrchestrationClosing>; writes the wave contract's decisions fact
 - recordArchitecture(store, params): Promise<{decisions, specifications}>; checks each named contract exists
-- VERDICT_PARAMS, ORCHESTRATION_DONE_PARAMS, ARCHITECT_DONE_PARAMS and their Static types
+- VERDICT_PARAMS (findings, optional ui_checks), ORCHESTRATION_DONE_PARAMS, ARCHITECT_DONE_PARAMS and their Static types
 - registerReviewerTools(pi, ids), registerOutputNotice, ORCHESTRATOR_NOTICE_TOKENS/TYPE; re-exports NOTIFY_TOOL, ReviewerIds
 - default extension function (role children's tools)
 
 Invariants:
 - A user's own pi registers only submit_verdict
-- A malformed submit_verdict is refused (isError) and does not end the turn
+- A factory pi's reviewer gets read_diff and browser at every review, so the resumed session's tools stay the same; browser refuses when the review runs no preview
+- A malformed submit_verdict (bad finding, or a failed UI check without screenshot) is refused (isError) and does not end the turn
+- A valid submit_verdict's details are its parameters unchanged: readReviewerOutput parses them like a thread's handoff
+- VERDICT_PARAMS and the handoff schema of roles/reviewer.role.md stay identical
 - The factory tool is registered again at each session_start: a warm pi's next agent may have another role
 - contract_write and the done tools run in block order (inBlockOrder): a write may name a key written earlier in the block
 - Stubbed results use the same text each request to keep the cached prefix

@@ -35,6 +35,7 @@ Invariants:
 ## Imported by
 
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
+- [`src/plan/sync-facts.ts`](../plan/sync-facts.ts.md)
 - [`src/wave/wave-build.ts`](wave-build.ts.md)
 - [`src/wave/wave-cancel.ts`](wave-cancel.ts.md)
 - [`src/wave/wave-review.ts`](wave-review.ts.md)
@@ -44,13 +45,23 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`commitSubjects`](#interface-commitSubjects) | function | ×2 | ×3 | The subjects of `base..tip`'s commits on `files` as bullets, at most `SUBJECTS_SHOWN`. | `src/wave/wave-fixes.ts:106-111` |
 | [`undoConflictBranch`](#interface-undoConflictBranch) | function | ×2 | ×2 | The latest conflict's task was cancelled or removed while the wave's branch sits on the target's tip `conflictBranch`… | `src/wave/wave-fixes.ts:78-92` |
 | [`REVIEWER_FIX_CAP`](#interface-REVIEWER_FIX_CAP) | constant | ×1 | ×1 | How many `fix:` tasks the factory adds from a wave's fit findings; past it the wave blocks, `rejected`. | `src/wave/wave-fixes.ts:114` |
-| [`commitSubjects`](#interface-commitSubjects) | function | ×1 | ×2 | The subjects of `base..tip`'s commits on `files` as bullets, at most `SUBJECTS_SHOWN`. | `src/wave/wave-fixes.ts:106-111` |
 | [`conflictBranch`](#interface-conflictBranch) | function | ×1 | ×1 | Puts the wave's branch on the target's tip the conflict recorded (from the tip it recorded; there already: nothing), so… | `src/wave/wave-fixes.ts:63-70` |
 | [`conflictTask`](#interface-conflictTask) | function | ×1 | ×1 | The events that send a wave whose rebase onto its target conflicted back to building: a `conflict` event (the branch's… | `src/wave/wave-fixes.ts:23-57` |
 | [`markersCommit`](#interface-markersCommit) | function | ×1 | ×1 | The commit a conflict task's branch starts on: the wave's change (`head`) merged onto the target's tip `onto` with the… | `src/wave/wave-fixes.ts:98-103` |
 | [`reviewerFixEvents`](#interface-reviewerFixEvents) | function | ×1 | ×1 | The events of a fit pass's `fix:` task: a pending task `fix-&lt;n>` titled `fix: ...` (a `tasks` event `by: "reviewer"`);… | `src/wave/wave-fixes.ts:120-130` |
+
+<a id="interface-commitSubjects"></a>
+
+**`commitSubjects`** · `src/wave/wave-fixes.ts:106-111` · function · ×2 files · ×3 uses
+
+```ts
+export async function commitSubjects(repo: string, base: string, tip: string, files: readonly string[]): Promise<string>
+```
+
+The subjects of `base..tip`'s commits on `files` as bullets, at most `SUBJECTS_SHOWN`.
 
 <a id="interface-undoConflictBranch"></a>
 
@@ -74,16 +85,6 @@ export const REVIEWER_FIX_CAP
 ```
 
 How many `fix:` tasks the factory adds from a wave's fit findings; past it the wave blocks, `rejected`.
-
-<a id="interface-commitSubjects"></a>
-
-**`commitSubjects`** · `src/wave/wave-fixes.ts:106-111` · function · ×1 files · ×2 uses
-
-```ts
-export async function commitSubjects(repo: string, base: string, tip: string, files: readonly string[]): Promise<string>
-```
-
-The subjects of `base..tip`'s commits on `files` as bullets, at most `SUBJECTS_SHOWN`.
 
 <a id="interface-conflictBranch"></a>
 

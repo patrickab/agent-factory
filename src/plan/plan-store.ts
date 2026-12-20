@@ -4,6 +4,7 @@
  * Its landing is `plan-landing.ts`, the approval of its specifications `plan-approval.ts`.
  * - `syncPlanBranch` is the one home of bringing the plan's target into its central branch: `waves.start`, `waves.retry`
  *   and `plans.finish` run it before they prove or retry anything on the central branch
+ * - `syncCentral` is the one merge of a source into a branch forked from it, also a wave branch (`target-sync.ts`)
  */
 import { basename } from "node:path";
 import type { Item } from "memory-store";
@@ -154,6 +155,9 @@ export async function createPlanStore(repo: string, planName: string, brainstorm
 /** The central tip after a sync, unchanged when `conflicts` (the paths the target's merge conflicts on) is not empty. */
 type PlanSync = { tip: string; conflicts: string[] };
 
+/** A branch and its source (`target`): a plan's central branch, or a wave's branch on its central or the repository target. */
+export type ForkedBranch = Pick<PlanState, "repo" | "branch" | "target">;
+
 /**
  * Brings `plan.target`'s tip into the central branch: nothing when central holds it already, a fast-forward when central
  * has no commits of its own, else one merge commit (first parent central, second the target) built without a worktree.
@@ -167,16 +171,19 @@ export async function syncPlanBranch(plan: PlanState): Promise<PlanSync> {
   return { tip, conflicts };
 }
 
-export function syncMoveError(plan: PlanState, moved: CommandResult): FactoryError {
-  return new FactoryError("failed", `moving ${plan.branch} to ${plan.target} merged into it failed: ${outputTail(moved.output)}`);
+export function syncMoveError({ branch, target }: ForkedBranch, moved: CommandResult): FactoryError {
+  return new FactoryError("failed", `moving ${branch} to ${target} merged into it failed: ${outputTail(moved.output)}`);
 }
 
-/** `syncPlanBranch` that answers the move `CHECKOUT_RESET_EXIT` ended (`resetMove`, central unchanged) instead of failing. */
-export async function syncCentral(plan: PlanState): Promise<PlanSync & { resetMove: CommandResult | null }> {
-  const { repo, branch, target } = plan;
+/**
+ * `syncPlanBranch` of any branch and its source that answers the move `CHECKOUT_RESET_EXIT` ended (`resetMove`, branch
+ * unchanged) instead of failing. `sourceCommit` is merged instead of the source's tip (a gated commit of it).
+ */
+export async function syncCentral(forked: ForkedBranch, sourceCommit?: string): Promise<PlanSync & { resetMove: CommandResult | null }> {
+  const { repo, branch, target } = forked;
   const isAncestor = async (ancestor: string, descendant: string) => (await runCommand(["git", "merge-base", "--is-ancestor", ancestor, descendant], { cwd: repo })).exitCode === 0;
   for (let attempt = 1; ; attempt++) {
-    const [central, targetTip] = await Promise.all([tipOf(plan, branch), tipOf(plan, target)]);
+    const [central, targetTip] = await Promise.all([tipOf(forked, branch), sourceCommit ?? tipOf(forked, target)]);
     if (await isAncestor(targetTip, central)) return { tip: central, conflicts: [], resetMove: null };
     let synced = targetTip;
     if (!(await isAncestor(central, targetTip))) {
@@ -187,7 +194,7 @@ export async function syncCentral(plan: PlanState): Promise<PlanSync & { resetMo
     const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: synced, before: central, name: synced });
     if (moved.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
     if (moved.exitCode === CHECKOUT_RESET_EXIT) return { tip: central, conflicts: [], resetMove: moved };
-    if (!passed(moved)) throw syncMoveError(plan, moved);
+    if (!passed(moved)) throw syncMoveError(forked, moved);
     return { tip: synced, conflicts: [], resetMove: null };
   }
 }
@@ -237,6 +244,6 @@ export async function isPlanLanded(store: string): Promise<boolean> {
 }
 
 /** The commit `branch` of the plan's repository points at. */
-export function tipOf({ repo }: PlanState, branch: string): Promise<string> {
+export function tipOf({ repo }: Pick<PlanState, "repo">, branch: string): Promise<string> {
   return git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
 }

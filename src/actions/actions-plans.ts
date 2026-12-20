@@ -96,6 +96,7 @@ export const PLANS = namespace({
         "- The store and the central worktree stay",
         "- Answers {plan, branch, target, commit, alreadyLanded, push}; alreadyLanded: the target held the tip, nothing ran; push: what the push of the target to its upstream did (pushed, not pushed: no upstream, push refused: git's error line), null with push: false; a refused push also comes as a notice",
         "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
+        "- Answers {plan, branch, target, commit, checkoutCollides} while uncommitted files of the target's checkout (the owner's) collide with the landing: nothing moved, the files are noted once per commit, the plan lands by itself once they are gone",
         "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
         "- Refused while a wave of the plan is not merged or cancelled",
         "- Refused while a specification of the plan's repository has no merged wave serving it; records the landing as failed, naming them: merge a wave for each or remove it from the plan",
@@ -128,12 +129,19 @@ export const PLANS = namespace({
                   { label: "commit", text: `${finished.branch} at ${short(finished.commit)}` },
                 ],
               })
-            : card("action", "quiet", `finished plan ${finished.plan}`, {
-                rows: [
-                  { label: "landed", text: `${finished.branch} on ${finished.target}` },
-                  { label: "commit", text: finished.commit },
-                ],
-              }),
+            : finished.checkoutCollides !== undefined
+              ? card("action", "attention", `plan ${finished.plan} waits for uncommitted files of ${finished.target}'s checkout`, {
+                  rows: [
+                    { label: "files", text: finished.checkoutCollides.join(", ") },
+                    { label: "commit", text: `${finished.branch} at ${short(finished.commit)}` },
+                  ],
+                })
+              : card("action", "quiet", `finished plan ${finished.plan}`, {
+                  rows: [
+                    { label: "landed", text: `${finished.branch} on ${finished.target}` },
+                    { label: "commit", text: finished.commit },
+                  ],
+                }),
     }),
     "plans.get": action({
       summary: "Read a plan by specification: its specifications with their state and its waves",
@@ -144,16 +152,17 @@ export const PLANS = namespace({
         "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost (its waves' known costs summed) and waves (tags naming it, oldest first); a wave serving several counts whole in each",
         "  - costs in dollars, unrounded, null when unknown; unknown: {kind, id, why}[] each agent whose usage is unknown",
         "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its agents' runs, its orchestrator included; a final wave's from its kept record), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
+        "- The text holds the stage, one line per specification (id, title, cost, its waves with their stages) and the waves serving no specification; `full: true` adds the whole plan document: each specification as written with its waves' tasks",
       ].join("\n"),
-      params: { plan: PLAN },
+      params: { plan: PLAN, full: opt(bool({ description: "true: the text adds every specification's whole document and its waves' tasks. Default: one line per specification" })) },
       mutates: false,
       run: (params) => planAnswer(params.plan),
-      view: (state) => {
+      view: (state, params) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
         const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, ${dollars(wave.cost)}, serves no specification` }));
         const stageRow = { label: "stage", text: planStageText(state) };
         const specificationRows = state.specifications.map((specification) => specificationRow(specification, stages));
-        return card("action", "quiet", `plan ${state.plan}`, { rows: [stageRow, ...specificationRows, ...unserved], text: planMarkdown(state) });
+        return card("action", "quiet", `plan ${state.plan}`, { rows: [stageRow, ...specificationRows, ...unserved], ...(params.full === true ? { text: planMarkdown(state) } : {}) });
       },
     }),
     "plans.report": action({

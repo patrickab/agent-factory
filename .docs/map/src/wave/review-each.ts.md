@@ -2,10 +2,12 @@
 
 A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over.
 
-`nextReview` reviews the first started task resting `reviewing` whose round has no verdict and records a `task_review` event; `handOverVerdicts` delivers recorded verdicts as `/factory reviewed`. `reviewFit` is the one fit pass over the whole wave diff. On Pi both resume the wave's reviewer session (id = wave id); with a t3 engine each review is a fresh thread whose prompt carries earlier verdicts as text. Each runs in a pi-slot at the reviewed commit with the wave's `.deps` links. A change whose patch id an earlier round approved is approved again without a reviewer.
+`nextReview` reviews the first started task resting `reviewing` whose round has no verdict and records a `task_review` event; `handOverVerdicts` delivers recorded verdicts as `/factory reviewed`. `reviewFit` is the one fit pass over the whole wave diff. On Pi both resume the wave's reviewer session (id = wave id); with a t3 engine each review is a fresh thread whose prompt carries earlier verdicts as text. Each runs in a pi-slot at the reviewed commit with the wave's `.deps` links; a task review whose change is user-visible runs there between the preview's start and stop (review-preview.ts). A change whose patch id an earlier round approved is approved again without a reviewer.
 
 Consumes:
 - task/reviewer runReviewer, gatesSection, verdictEnding
+- review-preview.ts withTaskPreview, previewInstruction, recordedUiChecks
+- base/config loadTaskFiles: the role prompt at the wave's base, review_preview at the reviewed commit
 - base/engine connectEngine: thread or Pi form of the prompt
 - agents/role-child withRoleSlot/composedPrompt, context-launcher compose, context-map taskMap
 - wave-store waveReviewsDir, appendWaveEvents, waveSlotDependencies
@@ -20,6 +22,8 @@ Provides:
 
 Invariants:
 - task_review is recorded before the hand-over so a dead runner re-hands it; the task applies a verdict only while resting `reviewing` in that round
+- A task_review's uiChecks come from recordedUiChecks: without a preview the run's own, absent when empty (absent = no UI review); with a user-visible change never empty (not_checked when the preview did not come up or the reviewer ran none); a re-approval of an unchanged change copies the approved review's; reviewedCommand hands them to the task
+- Only a task review gets a preview, never the fit pass; the preview's browser values reach the reviewer only when it is ready, and the instruction names its URL or why none runs
 - A review cut short by the runner stop records nothing
 - At most DELIVERIES (3) hand-overs per task round per process before the wave blocks; `busy` uses no try
 - An approved task stacked on unmerged tasks is held, not delivered
@@ -31,6 +35,7 @@ Facts:
 - Marked DECISION GATE: reviewer tier is the repo's `reviewer` role tier at each resume, no thinking level
 - On Pi, contracts unchanged since the last review are replaced by a pointer line (hash compare); a thread always gets them in full
 - Task review on a thread: the task's earlier rounds' verdicts and findings; fit pass: each started task's last verdict plus the wave's earlier fit rounds
+- A preview's browser session is `review-<task id>-<round>`, its screenshots `<wave reviews dir>/screenshots/<key>-round-<round>/`
 
 ## Directory
 

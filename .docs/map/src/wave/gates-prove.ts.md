@@ -59,6 +59,7 @@ Facts:
 - [`src/actions/actions-gates.ts`](../actions/actions-gates.ts.md)
 - [`src/notify/notice-look.ts`](../notify/notice-look.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
+- [`src/plan/sync-facts.ts`](../plan/sync-facts.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
 - [`src/views/view-fixtures.ts`](../views/view-fixtures.ts.md)
 - [`src/wave/review-each.ts`](review-each.ts.md)
@@ -70,23 +71,31 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`proofView`](#interface-proofView) | function | ×5 | ×6 |  | `src/wave/gates-prove.ts:111-113` |
 | [`ProofView`](#interface-ProofView) | interface | ×4 | ×6 |  | `src/wave/gates-prove.ts:53-63` |
-| [`proofView`](#interface-proofView) | function | ×4 | ×5 |  | `src/wave/gates-prove.ts:111-113` |
-| [`baseProof`](#interface-baseProof) | function | ×3 | ×3 | The proof the tasks of a wave on `commit` wait for, null when the tip is known green without one: it has no… | `src/wave/gates-prove.ts:199-208` |
+| [`baseProof`](#interface-baseProof) | function | ×4 | ×4 | The proof the tasks of a wave on `commit` wait for, null when the tip is known green without one: it has no… | `src/wave/gates-prove.ts:199-208` |
 | [`proofNeedsAttention`](#interface-proofNeedsAttention) | function | ×2 | ×3 | It waits for the supervisor: `failing` or interrupted. | `src/wave/gates-prove.ts:146-148` |
 | [`proofRests`](#interface-proofRests) | function | ×2 | ×2 | It ends no more by itself: ended, or interrupted. | `src/wave/gates-prove.ts:141-143` |
+| [`redProof`](#interface-redProof) | function | ×2 | ×2 | The latest failing proof of `commit` in `repo` while no proof of it passed or runs (`baseProof` would start one). | `src/wave/gates-prove.ts:226-230` |
 | [`failingProof`](#interface-failingProof) | function | ×1 | ×1 | The latest failing proof of `commit` in `repo`, if one ended. | `src/wave/gates-prove.ts:221-223` |
 | [`findProof`](#interface-findProof) | function | ×1 | ×1 | The proof whose id is `id` or starts with it. | `src/wave/gates-prove.ts:136-138` |
 | [`proofsDir`](#interface-proofsDir) | function | ×1 | ×1 |  | `src/wave/gates-prove.ts:67-69` |
 | [`proofsOf`](#interface-proofsOf) | function | ×1 | ×1 | The views of the proofs Pi session `origin` declared. | `src/wave/gates-prove.ts:151-153` |
 | [`proveBranch`](#interface-proveBranch) | function | ×1 | ×1 | `gates.prove`: a proof of `branch`'s tip in `repo` started; answers its view. | `src/wave/gates-prove.ts:188-192` |
-| [`redProof`](#interface-redProof) | function | ×1 | ×1 | The latest failing proof of `commit` in `repo` while no proof of it passed or runs (`baseProof` would start one). | `src/wave/gates-prove.ts:226-230` |
 | [`ProofDeclaration`](#interface-ProofDeclaration) | interface | ×0 | ×0 |  | `src/wave/gates-prove.ts:34-43` |
 | [`ProofState`](#interface-ProofState) | type | ×0 | ×0 |  | `src/wave/gates-prove.ts:32` |
 | [`ProofStep`](#interface-ProofStep) | interface | ×0 | ×0 |  | `src/wave/gates-prove.ts:45-51` |
 | [`failingLogPath`](#interface-failingLogPath) | constant | ×0 | ×0 |  | `src/wave/gates-prove.ts:72` |
 | [`runProof`](#interface-runProof) | function | ×0 | ×0 | Runs proof `id`: worktree, `after_create`, `merge_gates`, then removes the worktree and records the end. A runner… | `src/wave/gates-prove.ts:250-305` |
 | [`startProof`](#interface-startProof) | function | ×0 | ×0 | Starts a proof of `branch`'s tip `commit` in `repo` whose worktree links `dependencies` (null: none); its runner pokes… | `src/wave/gates-prove.ts:170-185` |
+
+<a id="interface-proofView"></a>
+
+**`proofView`** · `src/wave/gates-prove.ts:111-113` · function · ×5 files · ×6 uses
+
+```ts
+export async function proofView(id: string): Promise<ProofView>
+```
 
 <a id="interface-ProofView"></a>
 
@@ -96,17 +105,9 @@ Facts:
 export interface ProofView extends ProofDeclaration
 ```
 
-<a id="interface-proofView"></a>
-
-**`proofView`** · `src/wave/gates-prove.ts:111-113` · function · ×4 files · ×5 uses
-
-```ts
-export async function proofView(id: string): Promise<ProofView>
-```
-
 <a id="interface-baseProof"></a>
 
-**`baseProof`** · `src/wave/gates-prove.ts:199-208` · function · ×3 files · ×3 uses
+**`baseProof`** · `src/wave/gates-prove.ts:199-208` · function · ×4 files · ×4 uses
 
 ```ts
 export async function baseProof(repo: string, branch: string, commit: string, origin: string | null, dependencies: SlotDependencies | null, env: RunnerEnv): Promise<string | null>
@@ -135,6 +136,16 @@ export function proofRests(view: ProofView): boolean
 ```
 
 It ends no more by itself: ended, or interrupted.
+
+<a id="interface-redProof"></a>
+
+**`redProof`** · `src/wave/gates-prove.ts:226-230` · function · ×2 files · ×2 uses
+
+```ts
+export async function redProof(repo: string, commit: string): Promise<ProofView | undefined>
+```
+
+The latest failing proof of `commit` in `repo` while no proof of it passed or runs (`baseProof` would start one).
 
 <a id="interface-failingProof"></a>
 
@@ -183,16 +194,6 @@ export async function proveBranch(repo: string, branch: string, origin: string |
 ```
 
 `gates.prove`: a proof of `branch`'s tip in `repo` started; answers its view.
-
-<a id="interface-redProof"></a>
-
-**`redProof`** · `src/wave/gates-prove.ts:226-230` · function · ×1 files · ×1 uses
-
-```ts
-export async function redProof(repo: string, commit: string): Promise<ProofView | undefined>
-```
-
-The latest failing proof of `commit` in `repo` while no proof of it passed or runs (`baseProof` would start one).
 
 <a id="interface-ProofDeclaration"></a>
 

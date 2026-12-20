@@ -46,7 +46,7 @@ export type StageChoice = { to: WaveStage; reason: WaveReason | null; detail: st
  * The `factory` tool (`callFactoryTool`) called as the supervisor, or as the wave's orchestrator on its own `wave`: the
  * runner entry hands it to its stages, actions/ lies above wave.
  */
-export type FactoryToolCall = (params: Record<string, unknown>, role: "supervisor" | "orchestrator", options: { origin?: string; wave?: string }) => Promise<{ card: FactoryCard }>;
+export type FactoryToolCall = (params: Record<string, unknown>, role: "supervisor" | "orchestrator", options: { origin?: string; wave?: string }) => Promise<{ card: FactoryCard; result: unknown }>;
 
 /** Chooses a stage change from the wave's fold read under its log lock. */
 export type Chooser = (now: WaveFold) => StageChoice;

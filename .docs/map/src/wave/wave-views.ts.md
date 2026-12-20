@@ -57,6 +57,7 @@ Invariants:
 - [`src/notify/decisions.ts`](../notify/decisions.ts.md)
 - [`src/notify/notify.ts`](../notify/notify.ts.md)
 - [`src/plan/plan-views.ts`](../plan/plan-views.ts.md)
+- [`src/plan/target-sync.ts`](../plan/target-sync.ts.md)
 - [`src/stats/insights.ts`](../stats/insights.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/views/brainstorm-answer.ts`](../views/brainstorm-answer.ts.md)
@@ -84,8 +85,8 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`lookWave`](#interface-lookWave) | function | ×18 | ×27 | The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and runs.… | `src/wave/wave-views.ts:156-216` |
+| [`waveTaskViews`](#interface-waveTaskViews) | function | ×10 | ×12 | The looks of the wave's started tasks by key (`taskLook`), with their views and wall time by state as maps of their… | `src/wave/wave-views.ts:57-81` |
 | [`taskView`](#interface-taskView) | function | ×9 | ×20 |  | `src/wave/wave-views.ts:42-44` |
-| [`waveTaskViews`](#interface-waveTaskViews) | function | ×9 | ×11 | The looks of the wave's started tasks by key (`taskLook`), with their views and wall time by state as maps of their… | `src/wave/wave-views.ts:57-81` |
 | [`WaveLook`](#interface-WaveLook) | type | ×6 | ×8 | A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it… | `src/wave/wave-views.ts:120` |
 | [`taskWave`](#interface-taskWave) | function | ×3 | ×3 | What the task's view reads of its wave (`TaskWave`): null outside one, `removed` when its wave is gone. `known`: the… | `src/wave/wave-views.ts:30-40` |
 | [`ListingReads`](#interface-ListingReads) | type | ×2 | ×2 | What a listing reads once for all its waves: every task record by id. | `src/wave/wave-views.ts:50` |
@@ -111,17 +112,9 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
 The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and
 runs. `all`: every wave, read already (else they are read); `read`: a listing's shared reads.
 
-<a id="interface-taskView"></a>
-
-**`taskView`** · `src/wave/wave-views.ts:42-44` · function · ×9 files · ×20 uses
-
-```ts
-export async function taskView(record: TaskRecord): Promise<TaskView>
-```
-
 <a id="interface-waveTaskViews"></a>
 
-**`waveTaskViews`** · `src/wave/wave-views.ts:57-81` · function · ×9 files · ×11 uses
+**`waveTaskViews`** · `src/wave/wave-views.ts:57-81` · function · ×10 files · ×12 uses
 
 ```ts
 export async function waveTaskViews(
@@ -133,6 +126,14 @@ export async function waveTaskViews(
 The looks of the wave's started tasks by key (`taskLook`), with their views and wall time by state as maps of their
 own. A started task whose record is gone (removed) counts as `cancelled`, it never finishes, and is listed in
 `missing`: its agent's usage is unknown.
+
+<a id="interface-taskView"></a>
+
+**`taskView`** · `src/wave/wave-views.ts:42-44` · function · ×9 files · ×20 uses
+
+```ts
+export async function taskView(record: TaskRecord): Promise<TaskView>
+```
 
 <a id="interface-WaveLook"></a>
 

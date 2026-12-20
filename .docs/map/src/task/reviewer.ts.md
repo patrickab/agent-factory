@@ -2,17 +2,19 @@
 
 The reviewer child: shows the diff via read_diff, reads its verdict (Pi tool call or thread handoff) into a ReviewerRun.
 
-`runReviewer` writes the diff file behind `read_diff`, runs the reviewer as a read-only role child (`agents/role-child.ts`) and reads its verdict: a t3 thread's handoff (the `submit_verdict` parameters, schema in `roles/reviewer.role.md`), else the last valid `submit_verdict` call. A Pi run that ends cleanly without a verdict gets one follow-up in the same session. Also the patch text the reviewer gets (`reviewPatch` with a truncation marker naming what was left out), `readDiffText`, `parseFindings`, and `gatesSection` listing gates the state already passed.
+`runReviewer` writes the diff file behind `read_diff`, runs the reviewer as a read-only role child (`agents/role-child.ts`) and reads its verdict with `parseVerdict`: a t3 thread's handoff (the `submit_verdict` parameters, schema in `roles/reviewer.role.md`), else the details of the last valid `submit_verdict` call. A verdict holds findings and optionally the UI checks run in the preview. A Pi run that ends cleanly without a verdict gets one follow-up in the same session. Also the patch text the reviewer gets (`reviewPatch` with a truncation marker naming what was left out), `readDiffText`, and `gatesSection` listing gates the state already passed.
 
 Consumes:
 - runRoleChild/rateLimitError, RoleRun.handoff (agents/role-child.ts)
 - connectEngine (base/engine.ts): whether the reviewer runs as a thread (no follow-up then)
 - TaskDiff (base/git.ts), GateData/ReviewStatus (task/state.ts)
+- Finding, UiCheck, UI_CHECK_RESULTS (answers.ts)
 - sessionFile (agents/agent-runs.ts)
 
 Provides:
-- runReviewer, ReviewerRun, ReviewerLaunch, ReviewerOutput
-- reviewPatch, readDiffText, parseFindings, readReviewerOutput, lastReviewerWrite, gatesSection
+- runReviewer, ReviewerRun (findings and uiChecks, both empty unless status ok), ReviewerLaunch, ReviewerOutput
+- parseVerdict: a verdict object (findings, optional ui_checks) or the reason it is malformed; parseFindings
+- reviewPatch, readDiffText, readReviewerOutput, lastReviewerWrite, gatesSection
 - verdictEnding: how the prompt tells the reviewer to finish (thread handoff or verdict tool)
 - VERDICT_TOOL, REVIEW_DIFF_ENV, STUB_PREFIX
 
@@ -21,6 +23,8 @@ Invariants:
 - A reviewer that edited its worktree has its verdict void (status `failed`); the edit is put back
 - A cancelled or failed run never yields a verdict even with a verdict call in the stream or a handoff
 - A thread gets no follow-up: it is revoked after its run, and a handoff missing the schema already failed the turn (status `failed`)
+- A failed UI check without a non-blank screenshot makes the whole verdict invalid: a handoff with it gives status `malformed`
+- UI checks never decide approval; a screenshot is kept only on a failed check
 - Usage is summed from the run's assistant message_end events on both paths
 - A finding claiming `unchanged` for a file in the change is downgraded to minor
 - The changed-file list survives any patch cut (capped at 500 paths); patch cut at 200000 chars

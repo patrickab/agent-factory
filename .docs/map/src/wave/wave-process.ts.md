@@ -14,7 +14,7 @@ Provides:
 - moveStage, choice, Chooser, StageChoice, Next, landed
 - holdReviewSlot / releaseReviewSlot, targetConfig
 - stopRunner, stopping, stopped, runner, reviewEachDeps, log, MARKER_POLL_MS
-- FactoryToolCall type (handed down from the runner entry): a `factory` tool call as the supervisor, or as the orchestrator with its `wave`
+- FactoryToolCall type (handed down from the runner entry): a `factory` tool call as the supervisor, or as the orchestrator with its `wave`; answers the card and the action's result
 
 Invariants:
 - A stopping runner records no stage change except a landed merge (the target already moved)
@@ -57,7 +57,7 @@ State:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`choice`](#interface-choice) | function | ×3 | ×26 |  | `src/wave/wave-process.ts:54-56` |
-| [`log`](#interface-log) | function | ×3 | ×25 |  | `src/wave/wave-process.ts:38-40` |
+| [`log`](#interface-log) | function | ×3 | ×26 |  | `src/wave/wave-process.ts:38-40` |
 | [`runner`](#interface-runner) | constant | ×3 | ×21 |  | `src/wave/wave-process.ts:28` |
 | [`stopping`](#interface-stopping) | constant | ×3 | ×8 |  | `src/wave/wave-process.ts:30` |
 | [`Chooser`](#interface-Chooser) | type | ×2 | ×5 | Chooses a stage change from the wave's fold read under its log lock. | `src/wave/wave-process.ts:52` |
@@ -87,7 +87,7 @@ export function choice(to: WaveStage, reason: WaveReason | null, detail: string 
 
 <a id="interface-log"></a>
 
-**`log`** · `src/wave/wave-process.ts:38-40` · function · ×3 files · ×25 uses
+**`log`** · `src/wave/wave-process.ts:38-40` · function · ×3 files · ×26 uses
 
 ```ts
 export function log(id: string, text: string): void

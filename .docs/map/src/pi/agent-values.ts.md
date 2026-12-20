@@ -6,7 +6,7 @@ Agent values a factory agent's tools and hooks read, from the slot host's assign
 
 Consumes:
 - the assignment file or thread record {systemPrompt, values, startedAt, ...}
-- env-name constants from architect, orchestrator, reviewer, scouts, launch, session-inbox, agent-roles
+- env-name constants from architect, orchestrator, reviewer, review-browser (preview URL, browser session, screenshots), scouts, launch, session-inbox, agent-roles
 
 Provides:
 - ASSIGNMENT_ENV, REVIEW_WAVE_ENV, REVIEW_TASK_ENV, REVIEW_PLAN_ENV, AGENT_VALUE_NAMES
