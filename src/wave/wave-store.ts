@@ -251,7 +251,10 @@ export async function readWave(id: string): Promise<WaveFile> {
   return waveFileOf(await keptState(log, id), log);
 }
 
-/** The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out. */
+/**
+ * The waves `filter` chooses (`WaveFilter`), oldest first; waves declared in the same millisecond by id,
+ * never in the varying order the directories are read in. A wave whose link dangles is left out.
+ */
 export async function listWaves(filter: WaveFilter = {}): Promise<WaveFile[]> {
   const chosen = await chosenWaves(filter);
   const isWanted = ({ declaration }: WaveFile): boolean =>
@@ -259,7 +262,9 @@ export async function listWaves(filter: WaveFilter = {}): Promise<WaveFile[]> {
     (filter.tag === undefined || tagInGroup(declaration.tag, filter.tag)) &&
     (filter.plan === undefined || declaration.plan === filter.plan) &&
     (filter.ids === undefined || filter.ids.includes(declaration.id));
-  return chosen.filter(isWanted).sort((a, b) => a.declaration.createdAt.localeCompare(b.declaration.createdAt));
+  const declarationOrder = (a: WaveFile, b: WaveFile): number =>
+    a.declaration.createdAt.localeCompare(b.declaration.createdAt) || a.declaration.id.localeCompare(b.declaration.id);
+  return chosen.filter(isWanted).sort(declarationOrder);
 }
 
 async function chosenWaves(filter: WaveFilter): Promise<WaveFile[]> {
@@ -428,10 +433,19 @@ export async function rebuildWaveState(id: string): Promise<WaveFold> {
   return fold;
 }
 
-/** The wave whose id is `id` or starts with it. */
-export async function findWave(id: string): Promise<WaveFile> {
+/**
+ * The wave `name` names: its id or a unique prefix of it, else its tag (the newest wave carrying it that is not
+ * cancelled, as `after` resolves one). An id prefix wins over a tag: only a name no id starts with reads every wave.
+ */
+export async function findWave(name: string): Promise<WaveFile> {
   const linkedIds = (await ifMissing(readdir(wavesDir()), [])).filter(isWaveId);
-  return readWave(byId(linkedIds, (linkedId) => linkedId, id, "wave"));
+  const wanted = name.trim();
+  const isIdPrefix = wanted === "" || linkedIds.some((id) => id.startsWith(wanted));
+  if (isIdPrefix) return readWave(byId(linkedIds, (id) => id, wanted, "wave"));
+  const tagged = await listWaves({ scope: "all", tag: wanted });
+  const newest = tagged.filter(({ declaration, fold }) => declaration.tag === wanted && fold.stage !== "cancelled").at(-1);
+  if (newest === undefined) throw new FactoryError("not_found", `no wave has an id starting with "${wanted}" or the tag ${wanted} without being cancelled`);
+  return newest;
 }
 
 /** The records of the wave's tasks (those it started and that were not removed). */

@@ -117,6 +117,7 @@ describe("sumFigures", () => {
       input: { total: 230, cacheRead: 200, cacheWrite: 10, uncached: 20 },
       tools: { read: { calls: 1, outTokens: 5, inTokens: 1 }, write: { calls: 1, outTokens: 5, inTokens: 1 } },
       failedCalls: 1,
+      probes: 0,
       turns: 2,
       peakContext: 115,
       waitingMs: 0,

@@ -3,17 +3,19 @@
  * this module launches them (`launchTask`) and records a `task` event for each.
  * - Only the wave's runner calls it, holding its lock: no task starts twice; an orphaned record is adopted
  * - Nothing starts before the wave's proof gate passed (`wave-proof-gate.ts`)
+ * - Messages queued for a pending task (`queueMessage`) go to its session once its `task` event is in, recorded as
+ *   delivered first: a restart never sends them twice
  */
 import { join } from "node:path";
 import { contractsForLaunch } from "./contracts.ts";
 import { launchSpec } from "./wave-update.ts";
-import { launchTask, type RunnerEnv, stackCommit } from "../task/launch.ts";
+import { launchTask, messageTask as deliverMessage, type RunnerEnv, stackCommit } from "../task/launch.ts";
 import { runCommand } from "../base/run.ts";
 import type { StoredSettings } from "../answers.ts";
 import { listTasks, type TaskRecord } from "../task/tasks.ts";
 import { taskMarkdown } from "../task/task-shape.ts";
 import { errorText, FactoryError, oneLine } from "../base/util.ts";
-import { appendWaveEvent, readWave, waveDir } from "./wave-store.ts";
+import { appendWaveEvent, appendWaveEvents, readWave, waveDir } from "./wave-store.ts";
 import { passedReview, stackOf, startableKeys, startsTasks } from "./wave-tasks.ts";
 import { waveTaskViews } from "./wave-views.ts";
 import { conflictBranch, markersCommit } from "./wave-fixes.ts";
@@ -97,6 +99,11 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
         return [];
       }
       await appendWaveEvent(id, { kind: "task", key, taskId: record.id, sessionId: record.sessionId });
+      try {
+        await deliverQueuedMessages(id, key, record, env);
+      } catch (error) {
+        failures.push({ key, error });
+      }
       return [key];
     }),
   );
@@ -106,4 +113,18 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
     throw new FactoryError(failures.every(({ error }) => error instanceof FactoryError && error.code === "refused") ? "refused" : "failed", why);
   }
   return settled.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+}
+
+/**
+ * Hands the messages queued for the started task `key` to its session as follow-ups, in order. Read and marked
+ * delivered under the log lock after its `task` event: no message queued later is missed (`queueMessage` refuses a
+ * started task), and none is sent twice.
+ */
+async function deliverQueuedMessages(waveId: string, key: string, record: TaskRecord, env: RunnerEnv | undefined): Promise<void> {
+  let queued: string[] = [];
+  await appendWaveEvents(waveId, (fold) => {
+    queued = fold.tasks.find((task) => task.key === key)?.messages ?? [];
+    return queued.length === 0 ? null : [{ kind: "update", key, delivered: queued.length }];
+  });
+  for (const text of queued) await deliverMessage(record, text, env);
 }

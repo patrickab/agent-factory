@@ -4,7 +4,8 @@
  *   turns count assistant messages only
  * - Waiting is on another party (a scout, the supervisor), never on the model
  * - Estimates (tool argument and result tokens) are characters / `CHARS_PER_TOKEN` of `agent-contexts.ts`, rounded up
- * - The one home of the file-change tools (`task/output-limits.ts`) and of the bash exit rule (`stats/tool-failures.ts`)
+ * - The one home of the file-change tools (`task/output-limits.ts`), of the bash exit rule (`stats/tool-failures.ts`) and
+ *   of the probe rule (`stats/insights-errors.ts`, `stats/plan-report.ts`): a probe is counted apart, never as a failed call
  * - Imports at run time only `base/util.ts`, `metrics.ts` and `agent-contexts.ts`, so a runner-loaded module may import it
  */
 import type { SessionFigures, ToolUse } from "../answers.ts";
@@ -26,6 +27,24 @@ export function isCommandExitResult(toolName: string, text: string): boolean {
   if (toolName !== "bash") return false;
   const exitStatus = COMMAND_EXIT_STATUS.exec(text);
   return exitStatus !== null && !SHELL_COULD_NOT_RUN_EXIT_CODES.includes(Number(exitStatus[1]));
+}
+
+// What Pi's bash shows before the exit status when the command printed nothing.
+const NO_OUTPUT = "(no output)";
+const MISSING_PATH_LINE = /^(?:ls|cat): .*No such file or directory$/m;
+const READ_MISSING_FILE = /^ENOENT: no such file or directory/;
+
+/**
+ * Whether a failed result only probed: a bash command that exited 1 printing nothing (a grep without a match, `test`),
+ * an `ls`/`cat` of a missing path, or a read of a missing file. Its error text must hold the bash exit status line.
+ */
+export function isProbe(toolName: string, text: string): boolean {
+  if (toolName === "read") return READ_MISSING_FILE.test(text);
+  if (!isCommandExitResult(toolName, text)) return false;
+  const exitStatus = COMMAND_EXIT_STATUS.exec(text)!;
+  const output = text.slice(0, exitStatus.index).trim();
+  const isSilentNoMatch = exitStatus[1] === "1" && (output === "" || output === NO_OUTPUT);
+  return isSilentNoMatch || MISSING_PATH_LINE.test(output);
 }
 
 const estimatedTokens = (text: string): number => Math.ceil(text.length / CHARS_PER_TOKEN);
@@ -105,6 +124,7 @@ function emptyFigures(): SessionFigures {
     input: { total: 0, cacheRead: 0, cacheWrite: 0, uncached: 0 },
     tools: {},
     failedCalls: 0,
+    probes: 0,
     turns: 0,
     peakContext: 0,
     waitingMs: 0,
@@ -138,7 +158,9 @@ function addToolResult(figures: SessionFigures, result: Entry): void {
   const toolName = String(result.toolName);
   const text = resultText(result);
   toolUse(figures.tools, toolName).inTokens += estimatedTokens(text);
-  if (result.isError === true && !isCommandExitResult(toolName, text)) figures.failedCalls += 1;
+  if (result.isError !== true) return;
+  if (isProbe(toolName, text)) figures.probes = (figures.probes ?? 0) + 1;
+  else if (!isCommandExitResult(toolName, text)) figures.failedCalls += 1;
 }
 
 /** The output tokens of the model calls before the first call that changes a file (its own excluded); all of them without one. */
@@ -168,6 +190,7 @@ export function sumFigures(figures: readonly SessionFigures[]): SessionFigures |
       summed.inTokens += use.inTokens;
     }
     sum.failedCalls += part.failedCalls;
+    sum.probes = (sum.probes ?? 0) + (part.probes ?? 0);
     sum.turns += part.turns;
     sum.peakContext = Math.max(sum.peakContext, part.peakContext);
     sum.waitingMs += part.waitingMs;

@@ -2537,6 +2537,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         },
         "turns": 8,
         "failedCalls": 2,
+        "probes": 4,
         "box": {
           "cost": {
             "min": 1.2,
@@ -2593,6 +2594,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         },
         "turns": 8,
         "failedCalls": 2,
+        "probes": 4,
         "box": {
           "cost": {
             "min": 0.8,
@@ -2649,6 +2651,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         },
         "turns": 12,
         "failedCalls": 3,
+        "probes": 6,
         "box": {
           "cost": {
             "min": 2.5,
@@ -2705,6 +2708,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         },
         "turns": 40,
         "failedCalls": 10,
+        "probes": 20,
         "box": {
           "cost": {
             "min": 0.1,
@@ -3099,6 +3103,15 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
       {
         "tool": "edit",
         "failures": 1,
+        "byRole": {
+          "coder": 1
+        }
+      }
+    ],
+    "probes": [
+      {
+        "tool": "bash",
+        "probes": 1,
         "byRole": {
           "coder": 1
         }

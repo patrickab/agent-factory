@@ -78,6 +78,16 @@ test("linked dependencies are shared read-only checkouts at their commit, invisi
   expect(git(tool.repo, "worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(1);
 });
 
+test("two removals of one plan at once both resolve and leave no checkout", async () => {
+  const library = makeRepo("library", "v1");
+  const app = makeRepo("app", "a1");
+  await linkDependencies(app.repo, "plan-1", [{ repo: library.repo, commit: library.commits[0]! }]);
+  const sharedCheckout = realpathSync(join(app.repo, ".deps", "library"));
+
+  await Promise.all([removePlanCheckouts("plan-1"), removePlanCheckouts("plan-1")]);
+  expect(existsSync(sharedCheckout)).toBe(false);
+});
+
 test("a shared checkout removed by hand is made again at the same commit", async () => {
   const library = makeRepo("library", "v1");
   const app = makeRepo("app", "a1");

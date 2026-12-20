@@ -1,7 +1,8 @@
 /**
  * The tasks namespace: every `tasks.*` action over the task's steps (`task-steps.ts`, `wave/wave-task-steps.ts`), the
  * change of a wave's task (`wave-update.ts`) and the supervisor's completion signal `tasks.wait` (`wave-wait.ts`).
- * - `tasks.retry`, `tasks.cancel` and `tasks.message` name their task by `id` or by `wave` and `key` (`namedTaskId`)
+ * - `tasks.retry`, `tasks.cancel` and `tasks.message` name their task by `id`, or by `wave` and its `key` or `id` (`namedTaskId`)
+ * - `tasks.message` to a wave's pending task is queued until it starts (`queueMessage`)
  * - `tasks.message` and `tasks.retry`'s message go as the call's sender (`ActionContext.sender`)
  * - `tasks.start` checks its params here; `startLoneTask` checks its models and target and launches it
  * - A session file is parsed again only when it changed (`sessionSummary`)
@@ -27,6 +28,7 @@ import {
   isPending,
   messageTask,
   namedTaskId,
+  queueMessage,
   removeTask,
   retryTask,
   startLoneTask,
@@ -45,7 +47,7 @@ function requiredText(action: string, key: string, value: string): string {
 }
 
 const TASK_BY_KEY = {
-  wave: opt(str({ description: "With key, instead of id" })),
+  wave: opt(str({ description: "With key, or with id: the task of that wave whose key or id it is" })),
   key: opt(str({ description: "A task's key in its wave" })),
 };
 
@@ -198,19 +200,25 @@ export const TASKS = namespace({
       help: [
         "- A resting task runs new rounds with it; a done task outside a wave too, merged as a new commit",
         "- A task in waiting_answer gets it as the answer to its question (same round); a running coder gets it as a follow-up",
+        "- A wave's task that has not started: the message is queued and delivered once it starts. Answers `{wave, key, queued}`",
         "- Name the task by `id` or by `wave` and `key`, exactly one way",
         "- Answers the task's TaskView",
-        "- Refused before the task started, while it merges, when it is done in a wave (more work is waves.add), or when its wave has left building (but an answer to its question)",
+        "- Refused while it merges, when it is done in a wave (more work is waves.add), or when its wave has left building (but an answer to its question)",
       ].join("\n"),
       params: { id: opt(ID), ...TASK_BY_KEY, text: str({ description: "The message, not empty" }) },
       mutates: true,
       run: async (params, { env, sender }) => {
-        const record = await findTask(await namedTaskId(params, "tasks.message"));
-        await messageTask(record, requiredText("tasks.message", "text", params.text), env, sender);
-        return taskView(record);
+        const found = await findTaskOrPending(await namedTaskId(params, "tasks.message"));
+        const text = requiredText("tasks.message", "text", params.text);
+        if (isPending(found)) return queueMessage(found, text, env, sender);
+        await messageTask(found, text, env, sender);
+        return taskView(found);
       },
       // A decision only when it answers a question or a block: `actionView` makes it one with the key it answers.
-      view: (result, params) => ({ ...decision(taskCard(result, ""), `sent to task ${short(result.id)}`, params.text), kind: "action" }),
+      view: (result, params) => {
+        if ("queued" in result) return { ...decision(waveCard(result.wave, ""), `queued for task ${result.key} of wave ${result.wave.tag}, delivered once it starts`, params.text), kind: "action" };
+        return { ...decision(taskCard(result, ""), `sent to task ${short(result.id)}`, params.text), kind: "action" };
+      },
       decides: async (params) => taskCause(await namedTaskId(params, "tasks.message"), true),
     }),
     "tasks.wait": action({

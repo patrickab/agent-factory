@@ -3,7 +3,8 @@
  * order is the order of the action list, of the `factory` tool's description and of the notices. Also the action
  * table built from them (`ACTIONS`) and `callAction`, which `core.ts` publishes: it checks the params once, with the
  * action's pi-schema validator compiled on its first call, and runs the action.
- * - A null param counts as absent; a required `repo` left out is the call's `cwd`; an unknown key is refused
+ * - A null param counts as absent; a required `repo` left out is the call's `cwd`; an unknown key is refused with the
+ *   action's valid fields, so a caller corrects its call instead of guessing again
  * - Only this module and tests import an `actions-*.ts` module
  * - help and notices read the table and the namespaces' notices through what they are handed here, so no namespace imports this module
  * - Runners an action starts get the caller's `env` (default `process.env`): the host passes one without its secrets
@@ -102,6 +103,11 @@ function checkParams(name: ActionName, raw: unknown, cwd: string | undefined): R
   if (raw !== undefined && raw !== null && !isRecord(raw)) throw new FactoryError("invalid", `${name} needs its params as an object`);
   const { params: schema } = ACTIONS[name];
   const given = Object.fromEntries(Object.entries(raw ?? {}).filter(([, value]) => value !== undefined && value !== null));
+  const unknownKeys = Object.keys(given).filter((key) => !Object.hasOwn(schema.properties, key));
+  if (unknownKeys.length > 0) {
+    const validFields = Object.keys(schema.properties).join(", ") || "none";
+    throw new FactoryError("invalid", `${name}: unknown field ${unknownKeys.join(", ")}; valid fields: ${validFields}`);
+  }
   if (given.repo === undefined && schema.required?.includes("repo") && cwd !== undefined) given.repo = cwd;
   let validator = validators.get(name);
   if (validator === undefined) {

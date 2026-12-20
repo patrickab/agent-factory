@@ -7,9 +7,13 @@
  * - A wave's or task's notice carries its plan and the `at` of the state its key names: the notifier folds an
  *   informing one older than the session's last turn into one line per plan (`isFoldable`, `foldedNotices`)
  * - An origin-less wave and task notify the `receiver` of `pendingNotices`, who names it as the notice's origin
+ * - A wave's notice shows its status and only the tasks changed since the wave's last notice (`noticedAt`), never its
+ *   scouts' concerns; `waves.get` shows the whole wave
+ * - Blocks of one cause within `BLOCK_GROUP_WINDOW_MS` are one notice (`groupBlockedTasks`): it `covers` the other
+ *   members' keys, which `notified.ts` claims with its own, so each block is delivered once
  */
 import { onlyAdds, type ContractChange } from "../wave/contracts.ts";
-import { contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard } from "../views/cards.ts";
+import { blockedTasksCard, contractCard, failureExcerpt, lineNotice, notice, taskCard, taskNoticeCard, unreachableTasks, waveNoticeCard } from "../views/cards.ts";
 import { card, type FactoryCard } from "../base/card.ts";
 import { needsAttention, type TaskView } from "../task/task-views.ts";
 import { waveNeedsAttention } from "../wave/wave-views.ts";
@@ -25,10 +29,13 @@ import { awaitsRuling, awaitsWaveRuling, isAnsweredAt, isRoundsBlock, milestoneE
  * context. `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
  * `at` and `plan` (null: no plan): set by the wave and task notices only, a feature's notice is never folded.
  */
-export type Notice = { key: string; origin: string; text: string; brief: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true; at?: string; plan?: string | null };
+export type Notice = { key: string; origin: string; text: string; brief: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true; at?: string; plan?: string | null; covers?: string[] };
 
-/** A wave as notifications judge it: its view and the kinds and times of its log's events. */
-export type NoticeWave = { view: WaveView; events: readonly { kind: string; at?: string }[] };
+/**
+ * A wave as notifications judge it: its view and the kinds and times of its log's events. `noticedAt`: when a notice of
+ * it was last sent (epoch ms), absent before the first.
+ */
+export type NoticeWave = { view: WaveView; events: readonly { kind: string; at?: string }[]; noticedAt?: number };
 
 /** Items a look read, by the name of the namespace (or other reader) they are for. */
 export type LookedItems = Readonly<Record<string, readonly unknown[]>>;
@@ -59,7 +66,55 @@ export function taskNotice(task: TaskView, origin: string): Notice | null {
   const what = event === "waiting_answer" ? TASK_EVENTS[event] : event === "interrupted" ? `task ${short(task.id)} was interrupted` : `task ${short(task.id)} ${TASK_EVENTS[event]}`;
   const key = `task:${task.id}:${event}:${task.round ?? 0}@${task.at ?? ""}`;
   const asks = event === "waiting_answer" ? { withText: true } : {};
-  return stamped(notice(key, origin, what, () => taskCard(task, what, "attention"), asks), task.plan, task.at ?? undefined);
+  return stamped(notice(key, origin, what, () => taskNoticeCard(task, what), asks), task.plan, task.at ?? undefined);
+}
+
+/** Time in which blocks of one cause reach the supervisor as one notice; the first block's notice waits for it. */
+export const BLOCK_GROUP_WINDOW_MS = 3 * 60_000;
+
+/** What blocked a task: its failed step and first error line (`failureExcerpt`); null when no failure says. */
+function blockCause(task: TaskView): string | null {
+  if (task.state !== "blocked" || task.failure === null) return null;
+  return `${task.repo}\n${failureExcerpt(task.failure).slice(0, 2).join("\n")}`;
+}
+
+const isAtWork = (task: TaskView): boolean => task.running && (task.state === "running" || task.state === "merging");
+
+/**
+ * `pending` (notices not delivered yet) with the blocks of one cause grouped: the blocks within `BLOCK_GROUP_WINDOW_MS`
+ * of the earliest are one notice naming each task, keyed by the earliest's and covering the others'. A group is held
+ * (left out, the next look judges it again) while its window is open and another task of its repository is at work.
+ */
+export function groupBlockedTasks(pending: readonly Notice[], tasks: readonly TaskView[], now: number): Notice[] {
+  const blockKeys = new Map<string, TaskView>();
+  for (const task of tasks) {
+    const key = taskNotice(task, "")?.key;
+    if (key !== undefined && blockCause(task) !== null) blockKeys.set(key, task);
+  }
+  const blocks = pending.filter((each) => blockKeys.has(each.key)).sort((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""));
+  const replaced = new Map<Notice, Notice | null>();
+  for (const sameCause of Map.groupBy(blocks, (each) => blockCause(blockKeys.get(each.key)!)).values()) {
+    let rest = sameCause;
+    while (rest.length > 0) {
+      const windowEnd = Date.parse(rest[0].at ?? "") + BLOCK_GROUP_WINDOW_MS;
+      const group = rest.filter((each) => Date.parse(each.at ?? "") < windowEnd);
+      rest = rest.slice(group.length);
+      const members = group.map((each) => blockKeys.get(each.key)!);
+      const isOthersAtWork = tasks.some((task) => task.repo === members[0].repo && !members.includes(task) && isAtWork(task));
+      const isHeld = now < windowEnd && isOthersAtWork;
+      for (const each of group) replaced.set(each, null);
+      if (!isHeld) replaced.set(group[0], group.length === 1 ? group[0] : groupNotice(group, members));
+    }
+  }
+  return pending.flatMap((each) => (replaced.has(each) ? (replaced.get(each) ?? []) : [each]));
+}
+
+/** One notice for the blocks of one cause: keyed by the first, covering the others' keys. */
+function groupNotice(group: readonly Notice[], members: readonly TaskView[]): Notice {
+  const title = `${members.length} tasks are blocked by one cause: ${members.map((task) => short(task.id)).join(", ")}`;
+  const [first] = group;
+  const grouped = notice(first.key, first.origin, title, () => blockedTasksCard(members, title));
+  return { ...grouped, needsAnswer: group.some((each) => each.needsAnswer), covers: group.slice(1).map((each) => each.key), at: group.at(-1)!.at, plan: first.plan };
 }
 
 const WAVE_STAGE_EVENTS: Partial<Record<WaveView["stage"], string>> = {
@@ -70,7 +125,20 @@ const WAVE_STAGE_EVENTS: Partial<Record<WaveView["stage"], string>> = {
 /** The events a supervisor's action appends with no runner: they do not make an interrupted wave a new event. */
 const SUPERVISOR_EVENTS: readonly string[] = ["update", "contract"];
 
-export function waveNotice({ view, events }: NoticeWave, origin: string, interruptedTasks: readonly TaskView[] = [], endedMilestone: readonly WaveView[] = []): Notice | null {
+/** The keys of the wave's tasks whose state changed since its last notice (`noticedAt`); undefined before the first. */
+function changedTaskKeys({ view, noticedAt }: NoticeWave, tasks: readonly TaskView[]): ReadonlySet<string> | undefined {
+  if (noticedAt === undefined) return undefined;
+  const changedIds = new Set(tasks.filter((task) => task.at !== null && Date.parse(task.at) > noticedAt).map((task) => task.id));
+  return new Set(view.tasks.filter((task) => task.taskId !== null && changedIds.has(task.taskId)).map((task) => task.key));
+}
+
+export function waveNotice(
+  { view, events }: NoticeWave,
+  origin: string,
+  interruptedTasks: readonly TaskView[] = [],
+  endedMilestone: readonly WaveView[] = [],
+  changed?: ReadonlySet<string>,
+): Notice | null {
   let event: string;
   let n: number | string;
   let what: string;
@@ -100,7 +168,7 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
   const isInforming = tone === "quiet" && endedMilestone.length === 0;
   const notify = isInforming ? lineNotice : notice;
   const stateNotice = notify(`wave:${view.id}:${event}:${n}`, origin, title, () => {
-    const built = waveCard(view, title, tone);
+    const built = waveNoticeCard(view, title, tone, changed);
     return named.length === 0 ? built : { ...built, rows: [{ label: "interrupted tasks", text: `${named.join(", ")}: waves.retry retries them` }, ...(built.rows ?? [])] };
   });
   return stamped(stateNotice, view.plan, events[stateIndex]?.at);
@@ -160,9 +228,9 @@ export function orchestratorQuestionKey(waveId: string, events: readonly { kind:
   return index === -1 ? undefined : `wave:${waveId}:note:${index}`;
 }
 
-/** A wave note that needs the supervisor: the wave's state, specifications, tasks and open points, the note verbatim as text. */
-function attentionCard(view: WaveView, title: string, text: string, next?: string): FactoryCard {
-  const built = waveCard(view, title, "attention");
+/** A wave note that needs the supervisor: the wave as its notice shows it, the note verbatim as text. */
+function attentionCard(view: WaveView, changed: ReadonlySet<string> | undefined, title: string, text: string, next?: string): FactoryCard {
+  const built = waveNoticeCard(view, title, "attention", changed);
   const nextRows = next === undefined ? [] : [{ label: "next", text: next }];
   return { ...built, text, rows: [...(built.rows ?? []), ...nextRows] };
 }
@@ -171,7 +239,7 @@ function attentionCard(view: WaveView, title: string, text: string, next?: strin
  * The reviewer's word to the supervisor: its `note` events and the `fix:` tasks it started, information each.
  * The orchestrator's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet.
  */
-function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskIds: ReadonlySet<string>, landedPlans: ReadonlySet<string>): Notice[] {
+function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskIds: ReadonlySet<string>, landedPlans: ReadonlySet<string>, changed: ReadonlySet<string> | undefined): Notice[] {
   const noticesOf = (entry: NoticeWave["events"][number], index: number): Notice[] => {
     if (entry.kind === "note") {
       const { text, taskId, to, by, card: noteCard } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard };
@@ -184,18 +252,18 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskI
       }
       if (by === "plan_failed") {
         const title = `plans.finish of wave ${view.tag}'s plan did not land`;
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text)), needsAnswer: !landedPlans.has(view.plan ?? "") }];
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, changed, title, text)), needsAnswer: !landedPlans.has(view.plan ?? "") }];
       }
       if (by === "orchestrator" && taskId === null) {
         const title = `the orchestrator of wave ${view.tag} asks: answer it with waves.message`;
         const needsAnswer = !isAnsweredAt(events, index) && !waveFinal(view.stage);
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text, "waves.message"), { withText: true }), needsAnswer }];
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, changed, title, text, "waves.message"), { withText: true }), needsAnswer }];
       }
       if (by === "orchestrator") {
         const title = `the orchestrator of wave ${view.tag} passes on the question of task ${short(taskId)}: answer it with tasks.message`;
         // A done task refuses tasks.message: the question is closed, a reminder would repeat it forever.
         const needsAnswer = taskId !== null && openTaskIds.has(taskId) && !waveFinal(view.stage);
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text, "tasks.message"), { withText: true }), needsAnswer }];
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, changed, title, text, "tasks.message"), { withText: true }), needsAnswer }];
       }
       if (to !== undefined) {
         const title = `task ${short(taskId ?? "")} of wave ${view.tag} hands over to task ${to}, which has ended: route it`;
@@ -246,12 +314,13 @@ export function pendingNotices(
     const endsMilestone = waveFinal(view.stage) && milestoneEnded(milestone.map((other) => other.stage));
     // A plan's milestone wakes through the plan's own note once it lands; a plan-less milestone has no other signal.
     const wakesForMilestone = endsMilestone && view.plan === null;
-    const notice = waveNotice(wave, origin, interruptedTasks, wakesForMilestone ? milestone : []);
+    const changed = changedTaskKeys(wave, tasks);
+    const notice = waveNotice(wave, origin, interruptedTasks, wakesForMilestone ? milestone : [], changed);
     // A rejection or failed suites of an orchestrated wave go to its orchestrator first (`wave-runner.ts`).
     const awaitsOrchestrator = awaitsWaveRuling(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
-    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, origin) : contractNotices(wave, origin)), ...reviewerNotices(wave, origin, openTaskIds, landedPlans));
+    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, origin) : contractNotices(wave, origin)), ...reviewerNotices(wave, origin, openTaskIds, landedPlans, changed));
     if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(wakesForMilestone ? { startsTurn: true as const } : {}) });
-    const silent = silenceNotice(`wave:${view.id}`, view.silentSince, origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
+    const silent = silenceNotice(`wave:${view.id}`, view.silentSince, origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveNoticeCard(view, title, "attention", changed));
     if (silent !== null) notices.push(silent);
   }
   for (const task of tasks) {

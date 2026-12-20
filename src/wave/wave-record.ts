@@ -95,6 +95,11 @@ export type WaveTaskReview = WaveReview & { key: string; taskId: string; tree: s
  */
 export type WaveConflict = { at: string; phase: "review" | "merge"; key: string; head: string; onto: string; files: string[] };
 
+/** The owner-notes section an orchestrator's entry marked `owner` goes to: owner_changes, deviations, limits, follow_ups in turn. */
+export type OwnerNoteSection = "can_do" | "differs" | "limits" | "open";
+/** An entry of a wave's closing that the owner sees, uses or must decide. */
+export type OwnerNote = { section: OwnerNoteSection; text: string };
+
 /** One line after the declaration. */
 export type WaveEvent =
   /** `by: "reviewer"`: the factory's fix task from the wave's fit findings (`reviewerFixEvents`), counted against `REVIEWER_FIX_CAP`; absent otherwise. */
@@ -105,8 +110,11 @@ export type WaveEvent =
   | { at: string; kind: "start"; base: string }
   /** `waves.retry` moved the branch to the target's tip `base` and proved it again: `proof` absent when that tip is known green. */
   | { at: string; kind: "proof"; base: string; proof?: string }
-  /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
-  | { at: string; kind: "orchestrated"; summary: string; goal: string; deviations?: string[]; owner_changes?: string[]; breaking?: string[]; follow_ups?: string[] }
+  /**
+   * The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. The string lists hold
+   * every entry's text, owner and internal; `owner_notes` only the owner's (absent in an event written before it: none).
+   */
+  | { at: string; kind: "orchestrated"; summary: string; goal: string; deviations?: string[]; owner_changes?: string[]; breaking?: string[]; follow_ups?: string[]; limits?: string[]; owner_notes?: OwnerNote[] }
   /** The `GateStep`s of a suite (`review`, on `commit`) or a merge's gates. */
   | { at: string; kind: "gate"; phase: WaveGate["phase"]; steps: GateStep[]; commit?: string }
   | ({ kind: "review" } & WaveReview)
@@ -124,8 +132,10 @@ export type WaveEvent =
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request; `goal` (without `key`): the new goal of an orchestrated wave, whole. `after` without `key`:
    * the ids of the waves it waits for from now on (it is queued again). `specifications` without `key`: the specification ids the wave serves from now on.
+   * `message` (with `key`): a `tasks.message` to the pending task, its sender line in, queued until it starts;
+   * `delivered` (with `key`): its first that many queued messages were handed to its session (`startWaveTasks`).
    */
-  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; specifications?: string[]; after?: string[]; model?: Tier } & Partial<StructuredBody>)
+  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; specifications?: string[]; after?: string[]; model?: Tier; message?: string; delivered?: number } & Partial<StructuredBody>)
   /** The supervisor's word to the wave's orchestrator (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
   /**
@@ -212,6 +222,8 @@ export type FoldedTask = {
   dropped?: boolean;
   /** The runner launches it (a `launch` event), its `task` event has not come yet. */
   launching?: boolean;
+  /** Messages sent it before it started, not yet delivered, oldest first; absent: none. */
+  messages?: string[];
 } & TaskBody;
 
 /** Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. */
@@ -514,6 +526,15 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
   } else {
     const task = fold.tasks.find((candidate) => candidate.key === event.key);
     if (task === undefined) return;
+    // A delivery changes nothing of the task's spec: no update to show.
+    if (event.delivered !== undefined) {
+      task.messages = (task.messages ?? []).slice(event.delivered);
+      return;
+    }
+    if (event.message !== undefined) {
+      task.messages = [...(task.messages ?? []), event.message];
+      fields.push("message");
+    }
     if (event.title !== undefined) {
       task.title = event.title;
       fields.push("title");

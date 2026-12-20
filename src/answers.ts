@@ -375,8 +375,13 @@ export interface SessionFigures {
   input: InputTokens;
   /** By tool name; a tool it never called is absent (its cells stay empty). */
   tools: Record<string, ToolUse>;
-  /** Tool calls that failed or were refused; a bash command that ran and exited non-zero is a result, not a failure. */
+  /** Tool calls that failed or were refused; a bash command that ran and exited non-zero is a result, not a failure, and a probe is no failure. */
   failedCalls: number;
+  /**
+   * Failed results that only probed: a bash command that exited 1 printing nothing (a grep without a match), an `ls`/`cat`
+   * of a missing path, a read of a missing file. Absent in tables kept before probes were counted.
+   */
+  probes?: number;
   /** Its model calls that are assistant messages (a `usage` entry of kind cache_warm is no turn). */
   turns: number;
   /** The most input tokens (input + cacheRead + cacheWrite) one of its requests sent: the largest context it reached. */
@@ -512,6 +517,8 @@ export interface RoleInsight {
   wallMs: { sum: number | null; median: number | null };
   turns: number;
   failedCalls: number;
+  /** Its rows' `SessionFigures.probes` summed. */
+  probes: number;
   box: { cost: FiveNumbers | null; wallMs: FiveNumbers | null; output: FiveNumbers | null };
   outliers: InsightOutlier[];
 }
@@ -569,8 +576,10 @@ export type OrchestrationOverhead = {
 export type WaveParallelism = { wave: string; tag: string; agentMs: number | null; wallMs: number; effective: number | null; codersAverage: number | null; codersPeak: number | null };
 export type ParallelismInsight = { waves: WaveParallelism[]; box: FiveNumbers | null };
 
-/** Failed calls of a tool, from the tool-failure logs. */
+/** Failed calls of a tool, from the tool-failure logs; probes (`SessionFigures.probes`) are no failures. */
 export type ToolFailures = { tool: string; failures: number; byRole: Partial<Record<AgentType, number>> };
+/** Probes of a tool, from the tool-failure logs. */
+export type ToolProbes = { tool: string; probes: number; byRole: Partial<Record<AgentType, number>> };
 
 /** waitingMs over wallMs of a role's rows with both known; `top`: the 3 rows of highest share, highest first. */
 export type RoleWaiting = { waitingMs: number; wallMs: number; share: number | null; top: { agent: string; name: string; wave: string; tag: string; waitingMs: number; share: number }[] };
@@ -621,6 +630,8 @@ export interface Insights {
   parallelism: ParallelismInsight;
   /** Most failures first; null: no tool-failure log covers the scope. */
   failures: ToolFailures[] | null;
+  /** Most probes first; null: no tool-failure log covers the scope. */
+  probes: ToolProbes[] | null;
   waiting: Partial<Record<AgentType, RoleWaiting>>;
   /** null: no wave of the scope is covered. */
   errors: ErrorLog | null;

@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readl
 import { basename, dirname, join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { callAction } from "../core.ts";
+import { ACTIONS } from "./namespaces.ts";
 import { summarize, type TaskView, type TimelineEntry } from "../task/task-views.ts";
 import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, RUN, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { stopRunners, taskInboxPath } from "../task/launch.ts";
@@ -125,6 +126,12 @@ describe("task actions", () => {
     await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: detached }), "refused");
     await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { maxRounds: 21 } }, { cwd: repo }), "invalid");
     expect(await listTasks()).toEqual([]);
+  });
+
+  test("tasks.update with an unknown field is refused naming it and tasks.update's valid fields", async () => {
+    const refusal = await failure(callAction("tasks.update", { id: ID_1, coder_model: "small" }));
+    expect(refusal.code).toBe("invalid");
+    for (const field of ["coder_model", ...Object.keys(ACTIONS["tasks.update"].params.properties)]) expect(refusal.message).toContain(field);
   });
 
   test("tasks.start whose pi exits before it answers fails and leaves no record or branch", async () => {

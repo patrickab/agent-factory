@@ -1,6 +1,6 @@
 /**
  * A scout's read-only `git` tool: runs `git <args>` without a shell, for the history the read tools cannot see.
- * - Only read-only subcommands; `branch` and `tag` only with `--list`, `worktree` only as `worktree list`
+ * - Only read-only subcommands; `branch` only as a listing, `tag` only with `--list`, `remote` only bare or `-v`, `worktree` only as `worktree list`
  * - Refused as well: options that write a file or start a program, and shell metacharacters (no shell runs them,
  *   but a model that writes them expects chaining or redirection it does not get)
  */
@@ -9,21 +9,38 @@ import { arr, obj, str, type Static } from "@earendil-works/pi-schema";
 import { toolError, toolText } from "./tool.ts";
 import { agentChildEnv } from "./agent-values.ts";
 
-const READ_ONLY_SUBCOMMANDS = ["log", "show", "diff", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "branch", "tag", "worktree", "status"];
+const READ_ONLY_SUBCOMMANDS = ["log", "show", "diff", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "branch", "tag", "worktree", "status", "remote", "for-each-ref", "ls-remote"];
 const LIST_FLAGS = ["--list", "-l"];
 const isListedWithFlag = (rest: readonly string[]) => rest.some((arg) => LIST_FLAGS.includes(arg));
+/** `git branch` options that only select or format a listing; `-d`, `-m`, `-c` and the like are absent on purpose. */
+const BRANCH_LISTING_OPTIONS = [
+  "--list", "--all", "--remotes", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+  "--verbose", "--show-current", "--sort", "--format", "--color", "--no-color", "--ignore-case",
+];
+const BRANCH_LISTING_SHORT_OPTIONS = /^-[alrvi]+$/;
+const BRANCH_LISTING_TRIGGERS = ["-a", "-r", "-l", "--all", "--remotes", "--list", "--contains", "--show-current"];
+const isBranchListingOption = (arg: string) =>
+  BRANCH_LISTING_SHORT_OPTIONS.test(arg) || BRANCH_LISTING_OPTIONS.includes(arg.split("=")[0]);
+/** A branch listing: a listing flag (also inside a cluster like `-ar`), and no option that writes. */
+function isBranchListing(rest: readonly string[]): boolean {
+  const options = rest.filter((arg) => arg.startsWith("-"));
+  if (!options.every(isBranchListingOption)) return false;
+  return options.some((arg) => BRANCH_LISTING_TRIGGERS.includes(arg.split("=")[0]) || /^-[a-z]*[alr][a-z]*$/.test(arg));
+}
+const isRemoteListing = (rest: readonly string[]) => rest.every((arg) => arg === "-v" || arg === "--verbose");
 /** The subcommands that only list, and whether their arguments ask for a listing. */
 const LIST_ONLY_SUBCOMMANDS: Record<string, (rest: readonly string[]) => boolean> = {
-  branch: isListedWithFlag,
+  branch: isBranchListing,
   tag: isListedWithFlag,
+  remote: isRemoteListing,
   worktree: (rest) => rest[0] === "list",
 };
-/** `--output` writes a file; `--open-files-in-pager` (`-O` of grep) starts a program. */
-const WRITING_LONG_OPTIONS = ["--output", "--open-files-in-pager"];
+/** `--output` writes a file; `--open-files-in-pager` (`-O` of grep) and `--upload-pack` (ls-remote) start a program. */
+const WRITING_LONG_OPTIONS = ["--output", "--open-files-in-pager", "--upload-pack", "--exec"];
 const SHELL_METACHARACTERS = /[;&|<>`\n]|\$\(/;
 const MAX_OUTPUT_CHARACTERS = 50_000;
 
-const LIST_ONLY_TEXT = "branch and tag only with --list, worktree only as worktree list";
+const LIST_ONLY_TEXT = "branch only as a listing (--list, -a, -r, --contains), tag only with --list, remote only with -v, worktree only as worktree list";
 const ALLOWED_TEXT = `allowed: ${READ_ONLY_SUBCOMMANDS.join(", ")} (${LIST_ONLY_TEXT})`;
 
 /** Git accepts any unambiguous prefix of a long option, so a prefix of a writing one counts too. */

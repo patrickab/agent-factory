@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, RECENT_WAVES_MS, type WaveFilter, waveDir, wavePath } from "./wave-store.ts";
+import { appendWaveEvent, appendWaveEvents, createWave, findWave, listWaves, readWave, RECENT_WAVES_MS, type WaveFilter, waveDir, wavePath } from "./wave-store.ts";
 import { declaration, spec, uuid } from "./wave-test-kit.ts";
 import { restoreEnv } from "../task/core-test-kit.ts";
 
@@ -65,6 +65,21 @@ describe("wave records", () => {
       [{ tag: "x", scope: "all" }, [open, old]],
     ];
     for (const [filter, ids] of cases) expect([filter, (await listWaves(filter)).map((wave) => wave.declaration.id)]).toEqual([filter, ids]);
+  });
+
+  test("findWave resolves an id, an id prefix and a tag (the newest not cancelled), and refuses an unknown tag", async () => {
+    const [older, newer, cancelled] = ["41", "52", "63"].map((head) => `${head}000000-0000-4000-8000-000000000000`);
+    await createWave(declaration(older, { tag: "plan/specification-1", createdAt: "2026-01-01T00:00:01.000Z" }));
+    await createWave(declaration(newer, { tag: "plan/specification-1", createdAt: "2026-01-01T00:00:02.000Z" }));
+    await createWave(declaration(cancelled, { tag: "plan/specification-1", createdAt: "2026-01-01T00:00:03.000Z" }));
+    await appendWaveEvent(cancelled, { kind: "stage", stage: "cancelled", reason: null });
+    const cases: [string, string][] = [
+      [older, older],
+      [cancelled.slice(0, 8), cancelled],
+      ["plan/specification-1", newer],
+    ];
+    for (const [name, id] of cases) expect([name, (await findWave(name)).declaration.id]).toEqual([name, id]);
+    await expect(findWave("plan/specification-2")).rejects.toMatchObject({ code: "not_found" });
   });
 
   test("a wave that ended before the window is listed again once it is written to", async () => {

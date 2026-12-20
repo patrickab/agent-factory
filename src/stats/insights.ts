@@ -18,7 +18,7 @@ import type { WaveFold } from "../wave/wave-record.ts";
 import { findWave, listWaves } from "../wave/wave-store.ts";
 import { computeWaveTable } from "../wave/wave-table.ts";
 import { lookWave } from "../wave/wave-views.ts";
-import { errorsOf, failuresOf } from "./insights-errors.ts";
+import { errorsOf, failuresOf, probesOf } from "./insights-errors.ts";
 import { contextOf, overheadOf, parallelismOf, toolInputOf, waitingOf } from "./insights-roles.ts";
 import { runtimeOf } from "./insights-runtime.ts";
 import { roundsOf, specificationsOf } from "./insights-specs.ts";
@@ -83,6 +83,7 @@ export function insightsOf(input: InsightsInput): Insights {
     overhead: overheadOf(waves),
     parallelism: parallelismOf(waves, at),
     failures: failuresOf(input.failures),
+    probes: probesOf(input.failures),
     waiting: waitingOf(waves),
     errors: errorsOf(waves, facts, input.scope),
     specifications: input.scope === "all" ? specificationsOf(waves, facts) : null,
@@ -197,6 +198,7 @@ function roleInsight(rows: readonly ScopedRow[]): RoleInsight {
     wallMs: { sum: sumKnown(rows.map(({ row }) => row.wallMs)), median: wallMsBox?.median ?? null },
     turns: figures?.turns ?? 0,
     failedCalls: figures?.failedCalls ?? 0,
+    probes: figures?.probes ?? 0,
     box: { cost: fiveNumbers(known(rows.map(({ row }) => row.cost))), wallMs: wallMsBox, output: outputBox },
     outliers: [...outliersOf(rows, "wallMs", wallMsOf, wallMsBox), ...outliersOf(rows, "output", outputOf, outputBox)],
   };

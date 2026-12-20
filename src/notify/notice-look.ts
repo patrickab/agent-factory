@@ -7,6 +7,9 @@
  * - What only the plugin process knows comes in the request and goes back in the answer: the records it skips (final
  *   and delivered), the settings it saw last
  * - Informing wave and task notices older than `lastTurnAt` come folded, one line per plan, before the others
+ * - Each wave carries when its last notice was sent (`noticedAt`, from `notified.jsonl`): its next shows what changed since
+ * - Blocks of one cause are grouped among the notices not delivered yet (`groupBlockedTasks`); a held group comes in a
+ *   later look
  */
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -16,7 +19,7 @@ import { card } from "../base/card.ts";
 import { proofsDir, proofsOf } from "../wave/gates-prove.ts";
 import { endedLandHooksOf, landHooksDir } from "../task/land-hook.ts";
 import { claimNotices, readDelivered, type Sending } from "./notified.ts";
-import { foldedNotices, isFoldable, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type NamespaceNotices, type Notice, type NoticeWave } from "./notify.ts";
+import { foldedNotices, groupBlockedTasks, isFoldable, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type NamespaceNotices, type Notice, type NoticeWave } from "./notify.ts";
 import { isPlanLanded } from "../plan/plan-store.ts";
 import { architectNoticePlans } from "../plan/plan-views.ts";
 import { scoutDirs, scoutsDir, scoutView, type ScoutView } from "../agents/scouts.ts";
@@ -72,6 +75,16 @@ async function landedPlansOf(waves: readonly NoticeWave[]): Promise<string[]> {
   const stores = [...new Set(failed.flatMap(({ view }) => (view.plan === null ? [] : [view.plan])))];
   const landed = await Promise.all(stores.map((store) => isPlanLanded(store)));
   return stores.filter((_store, index) => landed[index]);
+}
+
+/** When a notice of each wave was last sent (epoch ms), by wave id: its keys are `wave:<id>:...`. */
+function waveNoticeTimes(delivered: ReadonlyMap<string, Sending>): Map<string, number> {
+  const times = new Map<string, number>();
+  for (const [key, sending] of delivered) {
+    const [kind, waveId] = key.split(":");
+    if (kind === "wave") times.set(waveId, Math.max(times.get(waveId) ?? 0, sending.last));
+  }
+  return times;
 }
 
 /** The interrupted waves and tasks of this look whose one retry this call claimed. */
@@ -143,13 +156,19 @@ export async function lookNotices(request: LookRequest, namespaceNotices: Namesp
   }
   const landedPlans = await landedPlansOf(waves);
   const delivered = await readDelivered();
+  const noticeTimes = waveNoticeTimes(delivered);
+  const noticedWaves: NoticeWave[] = waves.map((wave) => {
+    const noticedAt = noticeTimes.get(wave.view.id);
+    return noticedAt === undefined ? wave : { ...wave, noticedAt };
+  });
   const scouts = await scoutsOf(origin, skip.scouts, delivered);
   const open = openWork(tasks, waves);
   const settings = await settingsNotes(origin, new Set(open.map((work) => work.repo)), request.settings);
   const looked = { scouts: scouts.open.map((scout) => scout.view), gates: await proofsOf(origin), plans: await endedLandHooksOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans };
   // First: a look's last message starts its turn, a peer note never does.
-  const all = [...peerNotices(origin, open, waves, peers), ...settings.notes, ...pendingNotices(tasks, waves, looked, origin, namespaceNotices)];
-  const claimed = await claimNotices(all.filter((notice) => !delivered.has(notice.key)));
+  const all = [...peerNotices(origin, open, waves, peers), ...settings.notes, ...pendingNotices(tasks, noticedWaves, looked, origin, namespaceNotices)];
+  const undelivered = all.filter((notice) => !delivered.has(notice.key));
+  const claimed = await claimNotices(groupBlockedTasks(undelivered, tasks, Date.now()));
   // Only this session's claims are folded: a racing session's are its own to deliver.
   const folded = claimed.filter((notice) => isFoldable(notice, request.lastTurnAt));
   const complete = claimed.filter((notice) => !folded.includes(notice));

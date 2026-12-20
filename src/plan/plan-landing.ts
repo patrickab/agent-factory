@@ -1,7 +1,7 @@
 /**
  * A plan's landing (`plans.finish`, `actions-plans.ts`): its central branch, synced with its target and proven green,
- * lands on the target through the waves' landing (`mergeTask`); a fresh landing writes the plan's report, notes its
- * card and runs the approval again (`plan-approval.ts`).
+ * lands on the target through the waves' landing (`mergeTask`); a fresh landing writes the plan's report, appends its
+ * owner notes (`owner-notes.ts`), notes its card and runs the approval again (`plan-approval.ts`).
  * - A landing stop (conflict, worktree changes that do not apply, red proof or merge gate) declares the plan's fix wave
  *   `<plan name>/fix-<n>` instead of failing (`declareFixWave`, its fix text and markers commit from `targetConflictFix`,
  *   `worktreeConflictFix`, `gateFailureFix`); past `PLAN_FIX_WAVES` it fails
@@ -36,13 +36,27 @@ import { declareWave } from "../wave/wave-declare.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 import { lastEndedWave, planSpecifications, primaryRepo, syncCentral, syncConflictText, syncMoveError, tipOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
+import { appendOwnerNotes } from "./owner-notes.ts";
+
+/** What a landing covers first: the ids of the waves no earlier landing covered, and their owner entries it appended. */
+export type LandingScope = { waves: string[]; ownerNotes: number };
+
+/**
+ * The waves a landing covers first: those declared after the plan's landing before. `plan` is the state read before
+ * this landing; a landing waits for all of the plan's waves to be final, so the one before covered each wave declared
+ * until then.
+ */
+export function newlyCoveredWaves(plan: PlanState, waves: readonly WaveFile[]): WaveFile[] {
+  const previousLandingAt = plan.landed?.at;
+  return waves.filter((wave) => previousLandingAt === undefined || wave.declaration.createdAt > previousLandingAt);
+}
 
 /** What a landing needs of its caller: whom it reports to, and the plan's report and card, which lie above plan. */
 export interface LandingCaller {
   origin: string | undefined;
   env: RunnerEnv | undefined;
   writePlanReport(store: string): Promise<void>;
-  planCard(store: string): Promise<FactoryCard>;
+  planCard(store: string, scope: LandingScope): Promise<FactoryCard>;
 }
 
 /**
@@ -300,21 +314,28 @@ async function unservedSpecifications(plan: PlanState, waves: WaveFile[]): Promi
 }
 
 /**
- * After a fresh landing: the plan's report is rewritten, the plan's card reaches the supervisor as a note on its last
- * ended wave, then the approval runs again.
+ * After a fresh landing: the plan's report is rewritten, the owner entries of the waves this landing covers first are
+ * appended to the plan's owner notes, the plan's card reaches the supervisor as a note on its last ended wave, then the
+ * approval runs again.
  */
 async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { target: string; commit: string; renderError: string | null }, { env, origin, writePlanReport, planCard }: LandingCaller): Promise<void> {
   const wave = lastEndedWave(waves);
   const landing = `plan ${plan.plan} landed on ${landed.target} at ${landed.commit}`;
-  // The plan landed already: a report that cannot be written is told in the note, it does not fail the landing.
+  // The plan landed already: a report or owner notes that cannot be written are told in the note, they do not fail the landing.
   const reportFailure = await writePlanReport(plan.plan).then(
     () => "",
     (error: unknown) => `; writing its report failed: ${errorText(error)}`,
   );
+  const covered = newlyCoveredWaves(plan, waves);
+  const ownerNotes = await appendOwnerNotes(plan.plan, covered).then(
+    (appended) => ({ appended, failure: "" }),
+    (error: unknown) => ({ appended: 0, failure: `; writing its owner notes failed: ${errorText(error)}` }),
+  );
   if (wave !== undefined) {
-    const landingCard = await planCard(plan.plan).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
+    const scope = { waves: covered.map((candidate) => candidate.declaration.id), ownerNotes: ownerNotes.appended };
+    const landingCard = await planCard(plan.plan, scope).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
     const renderFailure = landed.renderError === null ? "" : `; ${landed.renderError}`;
-    await noteToSupervisor(wave.declaration.id, `${landing}${renderFailure}${reportFailure}`, null, "plan", landingCard);
+    await noteToSupervisor(wave.declaration.id, `${landing}${renderFailure}${reportFailure}${ownerNotes.failure}`, null, "plan", landingCard);
   }
   try {
     await startApprovedPlan(plan.brainstormRepo, planNameOf(plan.plan), { origin, env });

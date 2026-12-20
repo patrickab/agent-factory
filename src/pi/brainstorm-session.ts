@@ -8,6 +8,8 @@
  * Everything read lives in the session branch, so a reload keeps it: the seqs read so far are the `details.logs` of its last
  * `brainstorm-diff` message; the seqs this session wrote are the `details.seqs` of its `brainstorm` tool results. `by` cannot
  * tell supervisor sessions apart: all of them write as `supervisor`.
+ * The tool's help names each field's format from the record schemas (src/plan/brainstorm.ts); its `data` description
+ * restates the one supervisors got wrong: lines fields are arrays.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fenced } from "../views/cards.ts";
@@ -27,6 +29,9 @@ type TurnDiffDetails = { repo: string; logs: Record<string, LogRange>; card: Fac
 /** The `details` of a `brainstorm` tool result: per log, the seqs the call appended. */
 type OwnWriteDetails = { repo: string; seqs: Record<string, number[]> };
 type ToolResultMessage = { role?: string; toolName?: string; details?: unknown };
+
+const DATA_DESCRIPTION =
+  'field values, each in the format its field names in the description; a lines field (today, requirements, constraints, from) is an array of single-line strings, e.g. {"today": ["first line", "second line"]}, never one string';
 
 const DIFF_HEADING = "The changes to this session's brainstorm records since your last turn (the user's edits through the views; your own writes as one line each):";
 const FACTORY_COUNTS_HEADING = "# the factory's writes per plan (read them with the brainstorm tool's list)";
@@ -62,8 +67,10 @@ type ToolParams = { record: string; op: string; id?: string; data?: Record<strin
 function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTool): RecordingTool {
   // Writes run one at a time: calls sent in parallel would read the same seq before and each take the first add after it.
   let previousWrite: Promise<unknown> = Promise.resolve();
+  const { parameters } = tool;
   return {
     ...tool,
+    parameters: { ...parameters, properties: { ...parameters.properties, data: { type: "object", description: DATA_DESCRIPTION } } },
     async execute(...args: Parameters<BrainstormTool["execute"]>) {
       const { record, op, id, data } = args[1] as ToolParams;
       if (record === "specification" && op === "edit" && id !== undefined) {

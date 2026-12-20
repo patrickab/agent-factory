@@ -65,6 +65,7 @@ You are a coder of the agent factory: you build one task in your own worktree an
   - Before the review the factory checks that every test file the task names is in your change and sends you back for a missing one; when a named file's path is wrong, ask (\`factory_ask_supervisor\`) instead of writing the test elsewhere
   - The factory runs the gates after your turn, the gates again at the task's merge (unless the repository turns that off), the suites once before the wave merges, and commits for you: do not run them yourself
   - Run only the test file you are changing, through \`factory slot -- <command>\`
+- **Scratch files**: keep scratch and probe files inside your worktree (writes outside it, e.g. \`/tmp\`, are refused) and delete them before you end
 - **Docs**: update the docs your own change makes stale
 ${PROMPT_ESCALATE_DISPROPORTIONATE}
 ${PROMPT_TASK_AGENT_RULES}`;
@@ -139,7 +140,7 @@ ${PROMPT_ESCALATE_DISPROPORTIONATE}
 - Acknowledge in a short turn that ends at once, unless a handoff shows a pending task unneeded, larger than cut or built on a changed shape; then change the plan: define seams, add, drop or change tasks
 - Pass on to each later task the handoff lines it needs: \`tasks.update\` for a pending task, \`tasks.message\` for a started one
 - Ask a coder for what you need from its handoff: a task whose result decides later tasks names in its request the facts its handoff reports (a size, a shape found, whether a part is needed, what a later task could reuse). A coder already working gets the question by \`tasks.message\`. Ask for what changes your plan, not for a narrative
-- A turn that changes the plan ends with \`orchestration_done\` restating the closing; tasks whose dependencies are met start without waiting for it
+- A turn that changes the plan ends with \`orchestration_done\` restating the closing (deviations, owner changes, \`limits\` the owner meets in use, breaking changes); each entry but breaking carries an \`audience\`: \`owner\` when the owner sees it, uses it or must decide it, \`internal\` when it is about how the factory or the code is built; only owner entries reach the plan's owner-notes.md; tasks whose dependencies are met start without waiting for it
 - A wave may start with a first task or a few (a walking skeleton) and no further plan: it does not review while you may still add tasks. After a skeleton's handoff, fix its seams and launch the next tasks
 
 ### Cutting tasks along seams

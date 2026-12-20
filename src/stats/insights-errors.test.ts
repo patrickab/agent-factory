@@ -1,8 +1,8 @@
-/** The `insights` failure sections (`insights-errors.ts`): incident counting, counts by kind and provider, tool order. */
+/** The `insights` failure sections (`insights-errors.ts`): incident counting, counts by kind and provider, tool order, probes. */
 import { describe, expect, test } from "bun:test";
 import type { ProviderEventKind } from "../answers.ts";
 import type { ProviderEvent, RunFacts } from "../base/run-facts.ts";
-import { errorsOf, failuresOf } from "./insights-errors.ts";
+import { errorsOf, failuresOf, probesOf } from "./insights-errors.ts";
 import type { InsightWave } from "./insights.ts";
 import type { ToolFailure } from "./tool-failures.ts";
 
@@ -23,8 +23,8 @@ function facts(coveredWaves: string[]): RunFacts {
   return { coveredWaves, launches: [], spans: [], gates: [], providerEvents, specInputs: [], merges: [], waves: [], contextChanges: [] };
 }
 
-function failure(tool: string, role: string): ToolFailure {
-  return { at: AT, role, agent: "session", tool, action: null, error: "failed" };
+function failure(tool: string, role: string, error = "failed"): ToolFailure {
+  return { at: AT, role, agent: "session", tool, action: null, error };
 }
 
 describe("errorsOf", () => {
@@ -49,5 +49,20 @@ describe("failuresOf", () => {
       { tool: "read", failures: 1, byRole: { coder: 1 } },
     ]);
     expect(failuresOf(null)).toBeNull();
+  });
+
+  test.each([
+    ["grep exit 1 with no output", "bash", "(no output)\n\nCommand exited with code 1", true],
+    ["cat of a missing path", "bash", "cat: src/x.ts: No such file or directory\n\n\nCommand exited with code 1", true],
+    ["ls of a missing path", "bash", "ls: cannot access 'tests': No such file or directory\n\n\nCommand exited with code 2", true],
+    ["read of a missing file", "read", "ENOENT: no such file or directory, access '/repo/x.md'", true],
+    ["exit 127", "bash", "/bin/bash: line 1: .venv/bin/ruff: No such file or directory\n\n\nCommand exited with code 127", false],
+    ["a refusal", "bash", "Refused by the read-only guard, nothing ran: only read-only git commands", false],
+    ["a timeout", "bash", "(no output)\n\nCommand timed out after 120 seconds", false],
+  ])("probes leave the failures: %s", (_case, tool, error, isProbe) => {
+    const entries = [failure(tool, "coder", error)];
+    const counted = { tool, byRole: { coder: 1 } };
+    expect(probesOf(entries)).toEqual(isProbe ? [{ ...counted, probes: 1 }] : []);
+    expect(failuresOf(entries)).toEqual(isProbe ? [] : [{ ...counted, failures: 1 }]);
   });
 });

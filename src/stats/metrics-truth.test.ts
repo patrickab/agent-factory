@@ -335,7 +335,7 @@ test("every cost, count and per-task number equals an independent sum over the s
   const landedReport = await report(home.stores.landed);
   const openReport = await report(home.stores.open);
   const otherReport = await report(home.stores.other);
-  const card: FactoryCard = await planCard(home.stores.landed);
+  const card: FactoryCard = await planCard(home.stores.landed, { waves: [], ownerNotes: 0 });
   const reviewerChecks = await Promise.all(
     home.reviewerFiles.map(async ({ wave, path }): Promise<Check> => {
       const { wave: view } = (await callAction("waves.get", { id: wave })) as { wave: WaveView & { taskReviews: { usage: { cost: number } }[] } };

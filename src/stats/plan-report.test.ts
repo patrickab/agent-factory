@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "../core.ts";
-import { approvedPlanStore, caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
+import { approvedPlanStore, caseDir, caseTests, fakeRecord, git, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { decisionsFactText } from "../wave/contracts.ts";
 import { waveContractName, writePlanContract } from "../wave/contracts.ts";
 import { writePlanReport } from "./plan-report.ts";
@@ -19,6 +19,8 @@ import { readMapReport, recordMapUse, type MapReport, type MapUse } from "../age
 import { appendWaveEvent, createWave } from "../wave/wave-store.ts";
 import { appendArchitectEvent } from "../plan/architect.ts";
 import { scoutDir, writeScoutDeclaration } from "../agents/scouts.ts";
+import { storeFeedback } from "../plan/feedback.ts";
+import { appendPoints } from "../plan/plan-points.ts";
 
 useCoreFixture();
 
@@ -26,16 +28,21 @@ const test = caseTests();
 const ORCHESTRATOR_OUTPUT = 4321;
 const ORCHESTRATOR_COST = 0.75;
 
-/** A plan with an orchestrated wave (level low, one pending task, one orchestrator turn) and a wave without a goal. */
+/**
+ * A plan with an orchestrated wave (level low, one pending task, one orchestrator turn) and a wave without a goal.
+ * Their `createdAt` is set one millisecond apart: two calls of `new Date()` may fall in one millisecond, and waves
+ * that tie are ordered by their random ids.
+ */
 async function planWithTwoWaves(): Promise<{ repo: string; store: string; orchestrated: string; plain: string; lone: string }> {
   mkdirSync(join(caseDir, "stores"));
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
   const { plan: store } = (await approvedPlanStore(repo)).plan;
+  const declaredAt = Date.now();
   const declare = async (n: number, extra: Record<string, unknown>) => {
     const id = crypto.randomUUID();
-    await createWave({ id, repo, tag: `plan/w${n}`, plan: store, title: "feat: w", request: "r", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {}, ...extra });
+    await createWave({ id, repo, tag: `plan/w${n}`, plan: store, title: "feat: w", request: "r", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: new Date(declaredAt + n).toISOString(), overrides: {}, ...extra });
     return id;
   };
   const orchestrated = await declare(1, { goal: "GOAL", thinking: "low" });
@@ -246,4 +253,42 @@ test("plans.report answers the wave's time to first task, average coders running
   expect(waveOf(orchestrated)).toMatchObject({ timeToFirstTaskMs: 10 * 60_000, averageCodersRunning: 30 / 50, approvalToMergeMs: 5 * 60_000, tasks: [{ approvalToMergeMs: 5 * 60_000 }] });
   const untouched = report.waves.find((wave) => wave.id !== orchestrated)!;
   expect(untouched).toMatchObject({ timeToFirstTaskMs: null, averageCodersRunning: null, approvalToMergeMs: null });
+});
+
+test("plans.report and run/report.md hold the plan's summary: the last closings, migrations, each distinct decision, frictions and open points", async () => {
+  const { repo, store, orchestrated, plain } = await planWithTwoWaves();
+  const closing = (value: string) => ({ kind: "orchestrated", summary: "s", goal: "g", deviations: [`DEVIATION-${value}`], owner_changes: [`OWNER-${value}`], breaking: [`BREAKING-${value}`], limits: [`LIMIT-${value}`], follow_ups: [`FOLLOW-${value}`] }) as Parameters<typeof appendWaveEvent>[1];
+  await appendWaveEvent(orchestrated, closing("OLD"));
+  await appendWaveEvent(orchestrated, closing("NEW"));
+  const mergedFrom = git(repo, "rev-parse", "HEAD");
+  mkdirSync(join(repo, "scripts"));
+  writeFileSync(join(repo, "scripts", "migrate-x.ts"), "\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "chore: migrate");
+  await appendWaveEvent(orchestrated, { kind: "merge", from: mergedFrom, to: git(repo, "rev-parse", "HEAD"), subjects: [] } as Parameters<typeof appendWaveEvent>[1]);
+  const decisionsFact = (decisions: string[]) => ({ op: "add", path: "decisions", description: "d", text: decisionsFactText(decisions.map((decision) => ({ decision, reason: "why" }))) });
+  await writePlanContract(store, waveContractName("plan/w1"), decisionsFact(["DECISION-A"]));
+  await writePlanContract(store, waveContractName("plan/w1"), decisionsFact(["DECISION-A", "DECISION-B"]));
+  await writePlanContract(store, waveContractName("plan/w2"), decisionsFact(["DECISION-B", "DECISION-C"]));
+  for (const what of ["slow", "slower"]) await storeFeedback(store, { kind: "runtime", what, cost: null, suggestion: null, task: null, wave: plain, role: "coder" });
+  const point = (id: string, state: "open" | "closed", file: string | null) => ({ id, kind: "risk" as const, state, text: `text-${id}`, file, line: file === null ? null : 7, waveId: orchestrated, wave: "plan/w1", task: null, why: null });
+  await appendPoints(store, [point("p1", "open", "src/a.ts"), point("p2", "closed", null)]);
+
+  const expected = [
+    { title: "deviations", items: ["DEVIATION-NEW"] },
+    { title: "owner changes", items: ["OWNER-NEW"] },
+    { title: "breaking changes", items: ["BREAKING-NEW"] },
+    { title: "limits", items: ["LIMIT-NEW"] },
+    { title: "migrations", items: ["run once at deploy: bun scripts/migrate-x.ts"] },
+    { title: "follow-ups", items: ["FOLLOW-NEW"] },
+    { title: "decisions", items: ["DECISION-A", "DECISION-B", "DECISION-C"] },
+    { title: "frictions", items: ["feedback: runtime 2"] },
+    { title: "open points", items: ["risk: text-p1 (src/a.ts:7)"] },
+  ];
+  const { summary } = (await callAction("plans.report", { plan: store })) as { summary: unknown };
+  expect(summary).toEqual(expected);
+  await writePlanReport(store);
+  const document = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
+  for (const item of expected.flatMap((section) => section.items)) expect(document).toContain(`- ${item}\n`);
+  expect(document).not.toContain("OLD");
 });

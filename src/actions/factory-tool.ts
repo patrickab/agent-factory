@@ -4,7 +4,7 @@
  *   description and schema from `factory --tool-spec` and imports no core module
  * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`),
  *   the supervisor's without the repair actions (`offeredActions`); those stay callable, reached by `help` and the CLI
- * - The orchestrator acts on its own wave only: its wave is set whatever it passed, a task named by key, and a decision
+ * - The orchestrator acts on its own wave only: its wave is set whatever it passed, a task named by its key or id in it, and a decision
  *   it settles is recorded under the wave's declaring session, as if that session took it; a message it sends a task
  *   is from the orchestrator, every other caller's from the supervisor
  * - `actionView` never throws: the agent must not retry what already happened
@@ -102,14 +102,16 @@ export async function callFactoryTool(params: unknown, role: ToolRole, options: 
 }
 
 /**
- * An orchestrator's call on its own wave (`waves.add`'s `id`, else `wave` where the action declares it, no task `id`),
- * taken as its declaring session.
+ * An orchestrator's call on its own wave (`waves.add`'s `id`, else `wave` where the action declares it, with the task
+ * `id` it passed: a key or id in that wave), taken as its declaring session.
  */
 async function onOwnWave(name: string, params: Record<string, unknown>, options: ToolCallOptions): Promise<{ rest: Record<string, unknown>; callOptions: CallOptions }> {
   const { wave } = options;
   if (wave === undefined) throw new FactoryError("refused", "an orchestrator's call needs its wave");
-  const { id: _id, wave: _wave, ...named } = params;
-  const ownWave = name === "waves.add" ? { id: wave } : Object.hasOwn(ACTIONS[name as ActionName].params.properties, "wave") ? { wave } : {};
+  const { id, wave: _wave, ...named } = params;
+  const declared = ACTIONS[name as ActionName].params.properties;
+  const taskInWave = Object.hasOwn(declared, "id") && id !== undefined ? { id } : {};
+  const ownWave = name === "waves.add" ? { id: wave } : Object.hasOwn(declared, "wave") ? { wave, ...taskInWave } : {};
   const rest = { ...named, ...ownWave };
   const { origin } = (await findWave(wave)).declaration;
   return { rest, callOptions: { cwd: options.cwd, signal: options.signal, env: options.env, origin: origin ?? undefined, sender: "orchestrator" } };

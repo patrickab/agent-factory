@@ -72,7 +72,8 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
  *   writes that file, as a reviewer that edits
  * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict; a JSON object
- *   there is the whole closing (`{summary, deviations, owner_changes, breaking, follow_ups}`)
+ *   there is orchestration_done's params (`{summary, deviations, owner_changes, breaking, follow_ups, limits}`, entries
+ *   `{text, audience}` or a plain string as internal), emitted as the closing the real tool gives for them
  * - architect: notes `architecting` with its prompt; with `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done: {decisions, specifications}}`) it runs
  *   the real `contract_write` per item and the real `architect_done` with `done`, emitting that call's
  *   `tool_execution_end`
@@ -183,7 +184,15 @@ const playReviewer = async (prompt, values, role, session) => {
   note("reviewed", { key, prompt, role, diff: values.FACTORY_REVIEW_DIFF ? readFileSync(values.FACTORY_REVIEW_DIFF, "utf8") : null, base: values.FACTORY_BASE, start, end: Date.now() });
   emit({ type: "session", id: session.id });
   const isOrchestrating = values.FAKE_ORCHESTRATION !== undefined && role === "orchestrator";
-  const closing = (text) => (text.startsWith("{") ? JSON.parse(text) : { summary: text });
+  // orchestration_done's params to its closing; a plain string entry is an internal one.
+  const closingOf = ({ breaking = [], ...params }) => {
+    const sections = { owner_changes: "can_do", deviations: "differs", limits: "limits", follow_ups: "open" };
+    const entries = (name) => (params[name] ?? []).map((entry) => (typeof entry === "string" ? { text: entry, audience: "internal" } : entry));
+    const texts = Object.fromEntries(Object.keys(sections).map((name) => [name, entries(name).map((entry) => entry.text)]));
+    const owner_notes = Object.entries(sections).flatMap(([name, section]) => entries(name).filter((entry) => entry.audience === "owner").map(({ text }) => ({ section, text })));
+    return { summary: params.summary, ...texts, breaking, owner_notes };
+  };
+  const closing = (text) => (text.startsWith("{") ? closingOf(JSON.parse(text)) : { summary: text });
   if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: closing(values.FAKE_ORCHESTRATION) } });
   else emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });

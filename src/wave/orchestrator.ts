@@ -11,7 +11,8 @@
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, what runs
  *   now (free pi-slots, the started tasks of the open waves on its target), the plan's scouts
- * - Its turn ends with `orchestration_done {summary, deviations, owner_changes, breaking, follow_ups}`; the wave runner (`wave-build.ts`) moves the stage
+ * - Its turn ends with `orchestration_done {summary, deviations, owner_changes, breaking, follow_ups, limits}`, the entries
+ *   marked owner also as `owner_notes`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
  * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
@@ -51,7 +52,7 @@ import { sessionFile } from "../agents/agent-runs.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { short } from "../base/util.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
-import { untoldContractChanges, untoldHandoffs, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type WaveEvent, type WaveFold } from "./wave-record.ts";
+import { untoldContractChanges, untoldHandoffs, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type OwnerNote, type WaveEvent, type WaveFold } from "./wave-record.ts";
 import { waveDir, appendWaveEvent, readWave, waveSlotDependencies } from "./wave-store.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 
@@ -69,7 +70,15 @@ export function orchestratorHome(waveId: string): { dir: string; sessionId: stri
 }
 
 /** The orchestrator's closing of a wave, restated in full by every `orchestration_done`. */
-export type OrchestrationClosing = { summary: string; deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
+export type OrchestrationClosing = {
+  summary: string;
+  deviations: string[];
+  owner_changes: string[];
+  breaking: string[];
+  follow_ups: string[];
+  limits: string[];
+  owner_notes: OwnerNote[];
+};
 
 /** What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it edited. */
 export type OrchestratorRun = { closing: OrchestrationClosing | null; edited: string[] };
@@ -84,7 +93,8 @@ export function orchestrationClosing(events: readonly PiEvent[]): OrchestrationC
     if (event.type !== "tool_execution_end" || event.toolName !== ORCHESTRATION_DONE_TOOL || event.isError) continue;
     const details = event.result?.details;
     if (details?.summary === undefined) continue;
-    closing = { summary: details.summary, deviations: details.deviations ?? [], owner_changes: details.owner_changes ?? [], breaking: details.breaking ?? [], follow_ups: details.follow_ups ?? [] };
+    const { summary, deviations = [], owner_changes = [], breaking = [], follow_ups = [], limits = [], owner_notes = [] } = details;
+    closing = { summary, deviations, owner_changes, breaking, follow_ups, limits, owner_notes };
   }
   return closing;
 }

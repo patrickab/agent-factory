@@ -36,6 +36,7 @@ import {
   type SpecificationOutcome,
   type Timeout,
   type ToolFailures,
+  type ToolProbes,
   type ToolInputShare,
   type WaveTable,
   type WaveTableRow,
@@ -160,11 +161,115 @@ export function cardTask({ key, title, state, interrupted, merged }: { key: stri
   return merged === null ? task : { ...task, commit: { sha: short(merged), subject: title } };
 }
 
+/** Lines a blocked task's notice keeps of its failure: the failed step, then the output from its first error line on. */
+const FAILURE_EXCERPT_LINES = 10;
+/** A line of a gate's output that names an error or a failed test. */
+const FAILURE_LINE = /\berror\b|\bfail/i;
+
+/**
+ * The first lines of a task's failure (`<argv> (exit N)` and its output), at most `FAILURE_EXCERPT_LINES`: the failed
+ * step, then the output from its first error line on (from its start when no line names one). Its first two lines are
+ * the failure's cause (`notify.ts` groups blocks by them).
+ */
+export function failureExcerpt(failure: string): string[] {
+  const [step, ...output] = failure.trimEnd().split("\n");
+  const firstError = Math.max(0, output.findIndex((line) => FAILURE_LINE.test(line)));
+  return [step, ...output.slice(firstError, firstError + FAILURE_EXCERPT_LINES - 1)];
+}
+
+/** Where a blocked task's failure is read whole: its session file, whose gate entry holds it. */
+function failureLogRow(task: TaskView): CardRow[] {
+  return row("log", task.sessionPath !== null && `${task.sessionPath} (the task's session file: its gate entry holds the failure)`);
+}
+
+/** A task's notice: its card, a blocked one's failure cut to its first error lines and the file that holds it whole. */
+export function taskNoticeCard(task: TaskView, title: string): FactoryCard {
+  const built = taskCard(task, title, "attention");
+  if (task.state !== "blocked" || task.failure === null) return built;
+  const rows = built.rows ?? [];
+  return { ...built, rows: [...rows.slice(0, -1), ...failureLogRow(task), ...rows.slice(-1)], text: fenced(failureExcerpt(task.failure).join("\n")) };
+}
+
+/** Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each): one card naming each and its log. */
+export function blockedTasksCard(tasks: readonly TaskView[], title: string): FactoryCard {
+  const [first] = tasks;
+  return card("task", "attention", title, {
+    tag: first.tag,
+    rows: [
+      ...tasks.map((task) => ({ label: `task ${short(task.id)}`, text: task.title })),
+      ...row("why", first.reason),
+      ...tasks.flatMap((task) => failureLogRow(task).map((log) => ({ ...log, label: `log ${short(task.id)}` }))),
+      next(first.actions),
+    ],
+    text: first.failure === null ? undefined : fenced(failureExcerpt(first.failure).join("\n")),
+  });
+}
+
+/** The failed gate run of a wave blocked by its gates. */
+const failedGateOf = (view: WaveView) => (view.stage === "blocked" && view.reason === "gates" ? view.gates.findLast((gate) => !gate.passed) : undefined);
+const isMultilineDetail = (view: WaveView): boolean => view.detail !== null && view.detail.includes("\n");
+
+/** A wave's open findings: its last review's and its tasks' notes, none once its points are counted. */
+function waveFindings(view: WaveView): CardFinding[] {
+  if (view.points !== null) return [];
+  return [...findingsOf(view.reviews.at(-1)?.findings ?? [], view.minors), ...view.notes.map((note) => ({ severity: "minor" as const, text: `${note.kind}: ${note.text} (task ${note.task})` }))];
+}
+
+/** A wave card's text: a multiline detail, the failed gate's output. */
+function waveText(view: WaveView): string {
+  const failedGate = failedGateOf(view);
+  return [isMultilineDetail(view) ? fenced(view.detail) : undefined, failedGate && (fenced(tail(failedGate.log ?? "")) ?? "no output")].filter(Boolean).join("\n\n");
+}
+
+/** A wave's last review as a row: the runs while it reviews, else the last verdict. */
+function reviewText(view: WaveView): string | undefined {
+  const last = view.reviews.at(-1);
+  return view.stage === "reviewing" ? `${view.reviews.length + 1} runs` : last && `${last.round}: ${last.verdict}${last.verdict === "failed" ? ` (${last.status})` : ""}`;
+}
+
+/** `done 2 · running 1 · pending 3`: a wave's tasks counted by state, in the order a state first occurs. */
+function taskCounts(tasks: WaveView["tasks"]): string {
+  const byState = Map.groupBy(tasks, (task) => (task.interrupted ? "interrupted" : task.state));
+  return [...byState].map(([state, members]) => `${state} ${members.length}`).join(" · ");
+}
+
+/**
+ * A wave as a notice shows it: one status row (its tasks by state), only the tasks named by `changed` (their keys;
+ * undefined: every started task), its scouts by id and state, and the facts of its stage. The whole view stays with
+ * `waves.get` (`waveCard`).
+ */
+export function waveNoticeCard(view: WaveView, title: string, tone: CardTone, changed?: ReadonlySet<string>): FactoryCard {
+  const isShown = (task: WaveView["tasks"][number]) => (changed === undefined ? task.state !== "pending" : changed.has(task.key));
+  return card("wave", tone, title, {
+    tag: view.tag,
+    id: short(view.id),
+    state: waveState(view),
+    cost: toCents(view.usage?.cost),
+    progress: { done: view.counts.done, total: view.counts.total },
+    tasks: view.tasks.filter(isShown).map(cardTask),
+    rows: [
+      ...row("wave", view.title),
+      ...row("status", taskCounts(view.tasks)),
+      ...row("interrupted", view.interrupted && `${view.stage}, no runner lives`),
+      ...row("why", [view.reason, isMultilineDetail(view) ? null : view.detail].filter((part) => part !== null).join(": ")),
+      ...row("waits for", view.stage === "queued" && view.after.map(short).join(", ")),
+      ...row("can never start", view.stage === "building" && unreachableTasks(view.tasks).join(", ")),
+      ...row("scouts", view.scouts.map((scout) => `${short(scout.id)} ${scout.state}`).join(", ")),
+      ...row("review", reviewText(view)),
+      ...row("gates failed", failedGateOf(view)?.phase),
+      ...row("merged", view.merge !== null && `${short(view.merge.from)}..${short(view.merge.to)} into ${view.target}`),
+      ...row("open points", view.points !== null && `${view.points.open} of this wave, ${view.points.planOpen} in the plan: plans.report lists them`),
+      next(view.actions),
+    ],
+    findings: waveFindings(view),
+    text: waveText(view),
+  });
+}
+
 /** A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings. */
 export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet", kind: CardKind = "wave"): FactoryCard {
-  const last = view.reviews.at(-1);
-  const multiline = view.detail !== null && view.detail.includes("\n");
-  const failedGate = view.stage === "blocked" && view.reason === "gates" ? view.gates.findLast((gate) => !gate.passed) : undefined;
+  const multiline = isMultilineDetail(view);
+  const failedGate = failedGateOf(view);
   return card(kind, tone, title, {
     tag: view.tag,
     id: short(view.id),
@@ -186,7 +291,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       // Parts under half a minute left out; no row before the wave built for one.
       ...row("time", view.time.total >= 30_000 && Object.entries(view.time).filter(([key, ms]) => key === "total" || ms >= 30_000).map(([key, ms]) => `${key} ${duration(ms)}`).join(" · ")),
       ...timeoutsRow(view.timeouts),
-      ...row("review", view.stage === "reviewing" ? `${view.reviews.length + 1} runs` : last && `${last.round}: ${last.verdict}${last.verdict === "failed" ? ` (${last.status})` : ""}`),
+      ...row("review", reviewText(view)),
       ...row("gates failed", failedGate?.phase),
       ...row("merged", view.merge !== null && `${short(view.merge.from)}..${short(view.merge.to)} into ${view.target}`),
       ...row("history", view.merge?.ref !== undefined && `${view.merge.ref} (${plural(view.merge.commits ?? 0, "commit")})`),
@@ -201,8 +306,8 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...row("open points", view.points !== null && `${view.points.open} of this wave, ${view.points.planOpen} in the plan: plans.report lists them`),
       next(view.actions),
     ],
-    findings: view.points !== null ? [] : [...findingsOf(last?.findings ?? [], view.minors), ...view.notes.map((note) => ({ severity: "minor" as const, text: `${note.kind}: ${note.text} (task ${note.task})` }))],
-    text: [multiline ? fenced(view.detail) : undefined, failedGate && (fenced(tail(failedGate.log ?? "")) ?? "no output")].filter(Boolean).join("\n\n"),
+    findings: waveFindings(view),
+    text: waveText(view),
   });
 }
 
@@ -309,6 +414,7 @@ const MEASURED_COLUMNS: Column<Measured>[] = [
   { name: "input_cache_write", cell: (item) => item.figures?.input.cacheWrite },
   { name: "input_uncached", cell: (item) => item.figures?.input.uncached },
   { name: "failed_calls", cell: (item) => item.figures?.failedCalls },
+  { name: "probes", cell: (item) => item.figures?.probes },
   { name: "turns", cell: (item) => item.figures?.turns },
   { name: "peak_context", cell: (item) => item.figures?.peakContext },
   { name: "waiting_ms", cell: (item) => item.figures?.waitingMs },
@@ -446,8 +552,8 @@ function outlierLines(roles: Insights["roles"]): string[] {
 export function insightsCard(answer: Insights): FactoryCard {
   const { scope, totals } = answer;
   const roleLines = Object.entries(answer.roles).map(([role, insight]) => {
-    const { agents, cost, wallMs, output, turns, failedCalls } = insight!;
-    return `${role}: ${plural(agents, "agent")}, ${dollars(cost)}, median wall ${knownDuration(wallMs.median)}, output ${output.total}, ${plural(turns, "turn")}, ${failedCalls} failed calls`;
+    const { agents, cost, wallMs, output, turns, failedCalls, probes } = insight!;
+    return `${role}: ${plural(agents, "agent")}, ${dollars(cost)}, median wall ${knownDuration(wallMs.median)}, output ${output.total}, ${plural(turns, "turn")}, ${failedCalls} failed calls, ${plural(probes, "probe")}`;
   });
   const outliers = outlierLines(answer.roles);
   const trendLines = (answer.trend ?? []).map(
@@ -467,6 +573,7 @@ export function insightsCard(answer: Insights): FactoryCard {
     ...overheadLines(answer.overhead),
     ...parallelismLines(answer.parallelism),
     ...failureLines(answer.failures),
+    ...probeLines(answer.probes),
     ...waitingLines(answer.waiting),
     ...errorLines(answer.errors),
     ...specificationOutcomeLines(answer.specifications),
@@ -559,11 +666,20 @@ export function parallelismLines({ waves, box }: ParallelismInsight): string[] {
 export function failureLines(failures: readonly ToolFailures[] | null): string[] {
   if (failures === null) return ["Failed tool calls: unknown: no tool-failure log covers the scope, or its wave predates the run facts"];
   if (failures.length === 0) return ["Failed tool calls: none"];
-  const lines = failures.slice(0, SHOWN_ITEMS).map(({ tool, failures: count, byRole }) => {
-    const roleTexts = Object.entries(byRole).map(([role, roleCount]) => `${role} ${roleCount}`);
-    return `  ${tool}: ${count} (${roleTexts.join(", ")})`;
-  });
+  const lines = failures.slice(0, SHOWN_ITEMS).map(({ tool, failures: count, byRole }) => toolCountLine(tool, count, byRole));
   return ["Failed tool calls:", ...lines, ...moreThanShown(failures.length).map((more) => `  ${more}`)];
+}
+
+function toolCountLine(tool: string, count: number, byRole: Partial<Record<string, number>>): string {
+  const roleTexts = Object.entries(byRole).map(([role, roleCount]) => `${role} ${roleCount}`);
+  return `  ${tool}: ${count} (${roleTexts.join(", ")})`;
+}
+
+/** The tools with most probes (failed results that only probed, no failures), by role; nothing without any. */
+function probeLines(probes: readonly ToolProbes[] | null): string[] {
+  if (probes === null || probes.length === 0) return [];
+  const lines = probes.slice(0, SHOWN_ITEMS).map(({ tool, probes: count, byRole }) => toolCountLine(tool, count, byRole));
+  return ["Probes (a grep without a match, a missing path; no failures):", ...lines, ...moreThanShown(probes.length).map((more) => `  ${more}`)];
 }
 
 /** Per role: the share of its wall time spent waiting, and its rows that waited the largest share. */

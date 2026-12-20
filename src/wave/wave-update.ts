@@ -8,7 +8,7 @@
  *   is neither done, cancelled nor merging: its coder is sent the changed parts of its rendering first, then the body is stored
  * - A wave's specifications are checked against its plan by the caller's plan step (`WavePlanSteps`): plan/ lies above wave
  */
-import { findTask, findTaskOrPending, isPending, messageTask, type TaskName } from "./wave-task-steps.ts";
+import { findTask, findTaskOrPending, findWaveTask, isPending, messageTask, type TaskName } from "./wave-task-steps.ts";
 import { resolveAfter } from "./wave-queue.ts";
 import { specificationIds, type WavePlanSteps } from "./wave-declare.ts";
 import { lookWave, taskView } from "./wave-views.ts";
@@ -74,8 +74,10 @@ export async function updateTask(update: TaskUpdate, env?: RunnerEnv): Promise<T
   const waveWanted = nonEmpty(update.wave)?.trim() || undefined;
   const keyWanted = nonEmpty(update.key)?.trim() || undefined;
   const isNamedById = wanted !== undefined && update.wave === undefined && update.key === undefined;
-  const isNamedByKey = update.id === undefined && waveWanted !== undefined && keyWanted !== undefined;
-  if (!isNamedById && !isNamedByKey) throw new FactoryError("invalid", "tasks.update names its task either by id (waves.get shows it) or by wave and key");
+  const nameInWave = update.id === undefined ? keyWanted : update.key === undefined ? wanted : undefined;
+  if (!isNamedById && (waveWanted === undefined || nameInWave === undefined)) {
+    throw new FactoryError("invalid", "tasks.update names its task either by id (waves.get shows it), or by wave and its key or id");
+  }
   const title = textParam("tasks.update", "title", update.title);
   const request = textParam("tasks.update", "request", update.request);
   const givenBody: BodyFields = Object.fromEntries(STRUCTURED_FIELDS.filter((field) => update[field] !== undefined).map((field) => [field, update[field]]));
@@ -86,9 +88,8 @@ export async function updateTask(update: TaskUpdate, env?: RunnerEnv): Promise<T
   if (title === undefined && !isBodyGiven && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, after, model or a body field (request, change, contracts, tests)");
 
   // A pending task lives only in its wave's log; a started one has its record.
-  const named = isNamedByKey && waveWanted !== undefined ? await findWave(waveWanted) : undefined;
-  const namedTask = named?.fold.tasks.find((task) => task.key === keyWanted);
-  const found = wanted !== undefined ? await findTaskOrPending(wanted) : namedTask?.started ? await findTask(namedTask.id) : undefined;
+  const named = !isNamedById && waveWanted !== undefined && nameInWave !== undefined ? await findWaveTask(waveWanted, nameInWave) : undefined;
+  const found = named === undefined ? await findTaskOrPending(wanted!) : named.task.started ? await findTask(named.task.id) : undefined;
   if (found !== undefined && !isPending(found)) {
     const record = found;
     if (record.wave === null) throw new FactoryError("refused", `task ${short(record.id)} belongs to no wave; send it a message with tasks.message`);
@@ -99,7 +100,7 @@ export async function updateTask(update: TaskUpdate, env?: RunnerEnv): Promise<T
     }
     return changeStartedBody(record, record.wave, givenBody, env);
   }
-  const { wave: waveId, key } = found ?? { wave: named!.declaration.id, key: keyWanted! };
+  const { wave: waveId, key } = found ?? { wave: named!.waveId, key: named!.task.key };
   const shown = short(waveId);
   // DECISION GATE: Task tier change: the supervisor via tasks.update `model`, checked against the wave's overrides
   if (model !== undefined) await requireModels({ coder: roleModel(resolveSettings([(await readWave(waveId)).declaration.overrides]), "coder", model) });

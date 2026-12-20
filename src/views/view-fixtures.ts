@@ -353,6 +353,7 @@ function tableRow(role: AgentType, id: string, wallMs: number, output: number, c
     input: { total: output * 10, cacheRead: output * 8, cacheWrite: output, uncached: output },
     tools: { read: { calls: 3, outTokens: 30, inTokens: 900 } },
     failedCalls: 1,
+    probes: 2,
     turns: 4,
     peakContext: output * 5,
     waitingMs: 0,
@@ -427,7 +428,10 @@ function insightsSample(): Insights {
     insightWave(WAVE_ID, "factory/w1", "2025-01-02T10:00:00.000Z", "2025-01-02T10:30:00.000Z", ["record", "store"], [SPECIFICATION.id]),
     insightWave("77b0c2e1-0000-4000-8000-000000000000", "factory/w0", "2025-01-02T09:00:00.000Z", "2025-01-02T09:40:00.000Z", ["fold"], []),
   ];
-  const failures: ToolFailure[] = [{ at: "2025-01-02T10:12:00.000Z", role: "coder", agent: CODER_SESSION, tool: "edit", action: null, error: "oldText not found" }];
+  const failures: ToolFailure[] = [
+    { at: "2025-01-02T10:12:00.000Z", role: "coder", agent: CODER_SESSION, tool: "edit", action: null, error: "oldText not found" },
+    { at: "2025-01-02T10:13:00.000Z", role: "coder", agent: CODER_SESSION, tool: "bash", action: null, error: "(no output)\n\nCommand exited with code 1" },
+  ];
   return insightsOf({ scope: "all", waves, landings: [{ plan: PLAN, landedAt: "2025-01-02T10:45:00.000Z" }], at: NOW, facts: insightRunFacts(), failures });
 }
 

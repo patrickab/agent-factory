@@ -2,10 +2,12 @@
  * A plan's numbers per wave and task, and its agents' failed tool calls: `waveReport` builds a wave's once for the action
  * `plans.report` and for the document `run/report.md` of the plan's store, which `writePlanReport` rewrites from state.
  * It is written when a wave of the plan merges (the wave runner) and when the plan lands; `plans.report` writes nothing.
- * The plan's landing card (`views/plan-card.ts`) builds on its wave reports, tool failures and decisions.
+ * Both hold the plan's summary: the orchestrators' closings, migrations, decisions, frictions and open points, which the
+ * lean landing card (`views/plan-card.ts`) only counts and points here for.
  * - Every cost and count derives in `metrics.ts` over the agents' runs (a final wave's from its kept record): dollars,
  *   unrounded, null when unknown; text formats them with `dollars`
  * - The map section counts overview deliveries, reads and writes only; file note lines of the map-use log count nowhere
+ * - Tool failures leave out probes (`isProbe` of `agents/session-figures.ts`), which are counted per role apart
  */
 import { join } from "node:path";
 import { findTask } from "../wave/wave-task-steps.ts";
@@ -17,13 +19,16 @@ import { planView } from "../plan/plan-views.ts";
 import { readColdResumes, recordColdResumes, type ColdResumeItem } from "./cold-resumes.ts";
 import { planSpecifications } from "../plan/plan-store.ts";
 import { planStageFields, planStageText, planWaves, servedSpecifications, specificationState } from "../views/plan-answer.ts";
-import { planPoints } from "../plan/plan-points.ts";
+import { planPoints, type Point } from "../plan/plan-points.ts";
 import { waveFeedback } from "../plan/feedback.ts";
 import { readMapUse, writeMapReport, type MapReport, type MapUseEntry } from "../agents/map-use.ts";
 import { orchestratorHome } from "../wave/orchestrator.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "../wave/contracts.ts";
 import { waveContractName } from "../wave/contracts.ts";
 import { withLock } from "../base/lock.ts";
+import type { CardSection } from "../base/card.ts";
+import { git } from "../base/git.ts";
+import { runCommand } from "../base/run.ts";
 import { readPlanState } from "../plan/plan-state.ts";
 import { factoryHome } from "../base/settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "../plan/architect.ts";
@@ -32,6 +37,7 @@ import { selectionText, type TestSelection } from "../task/gates.ts";
 import { facts, memoryStoreRoot } from "../base/store.ts";
 import { AGENT_ROLES, type AgentRole } from "../agents/agent-roles.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
+import { isProbe } from "../agents/session-figures.ts";
 import { tasksById, type TaskRecord } from "../task/tasks.ts";
 import { addUsage, cacheHitRate, dollars, duration, errorText, FactoryError, kiloTokens, short, writeAtomic } from "../base/util.ts";
 import type { WaveEvent, WaveFile } from "../wave/wave-record.ts";
@@ -166,12 +172,13 @@ export async function waveReport({ declaration, fold }: WaveFile, all: readonly 
 /** When a wave ran: null before it started, `ended` null until it ends. */
 export type WaveWindow = { began: string | null; ended: string | null };
 
-export type ToolFailureSummary = { role: string; count: number; failures: ToolFailure[] }[];
+/** `failures` (oldest first) and `count` leave out probes, `probes` counts them. */
+export type ToolFailureSummary = { role: string; count: number; probes: number; failures: ToolFailure[] }[];
 
 const SUPERVISOR_ROLE = "supervisor";
 
 /**
- * Per role with any, the plan's failed tool calls: its agents' from the plan's log, the supervisor's from the factory
+ * Per role with any, the plan's failed tool calls and probes: its agents' from the plan's log, the supervisor's from the factory
  * home's log while the plan's waves ran (from the first start to the last end, open while one has not ended).
  */
 export async function toolFailureSummary(store: string, windows: readonly WaveWindow[]): Promise<ToolFailureSummary> {
@@ -181,15 +188,18 @@ export async function toolFailureSummary(store: string, windows: readonly WaveWi
   const lastEnd = windows.map((window) => window.ended ?? "").sort().at(-1) ?? "";
   const isInPlanWindow = (at: string) => starts.length > 0 && at >= starts[0]! && (isOpen || at <= lastEnd);
   const supervisorFailures = (await readToolFailures(null)).filter((failure) => failure.role === SUPERVISOR_ROLE && isInPlanWindow(failure.at));
-  const failures = [...agentFailures, ...supervisorFailures];
+  const entries = [...agentFailures, ...supervisorFailures];
   return [...AGENT_ROLES, SUPERVISOR_ROLE].flatMap((role) => {
-    const ofRole = failures.filter((failure) => failure.role === role);
-    return ofRole.length === 0 ? [] : [{ role, count: ofRole.length, failures: ofRole }];
+    const ofRole = entries.filter((entry) => entry.role === role);
+    const failures = ofRole.filter((entry) => !isProbe(entry.tool, entry.error));
+    const probes = ofRole.length - failures.length;
+    return ofRole.length === 0 ? [] : [{ role, count: failures.length, probes, failures }];
   });
 }
 
 export function toolFailureText(summary: ToolFailureSummary): string {
-  return summary.length === 0 ? "none" : summary.map(({ role, count }) => `${role} ${count}`).join(", ");
+  const roleText = ({ role, count, probes }: ToolFailureSummary[number]) => `${role} ${count}${probes === 0 ? "" : ` (${probes} probes)`}`;
+  return summary.length === 0 ? "none" : summary.map(roleText).join(", ");
 }
 
 function toolFailureMarkdown(summary: ToolFailureSummary): string[] {
@@ -289,6 +299,7 @@ export async function planReport(store: string) {
   const map = await mapReport(plan.plan, waveResults);
   const points = await planPoints(plan.plan);
   const open = points.filter((point) => point.state === "open");
+  const toolFailures = await toolFailureSummary(plan.plan, waveWindows);
   // The plan's architect and scouts belong to no wave: counted once beside them.
   const planRuns = (await planView(plan.plan))?.agents ?? [];
   const runs = [...waveRuns, ...planRuns];
@@ -303,10 +314,11 @@ export async function planReport(store: string) {
     scouts: { cost: cost(runsOfType(planRuns, "scout")) },
     cache: wholeSessionCache(runs),
     coldResumes: coldResumeSummary(await readColdResumes(plan.plan)),
-    toolFailures: await toolFailureSummary(plan.plan, waveWindows),
+    toolFailures,
     specifications: specifications.map((specification) => ({ id: specification.id, title: specification.title, ...specificationState(specification, waveReports) })),
     waves: waveReports,
     points: { open, closed: points.length - open.length },
+    summary: await planSummary(plan.plan, waves, toolFailures, open),
     ...(map === undefined ? {} : { map }),
     unknown: unknownRuns(runs),
   };
@@ -353,8 +365,8 @@ function mapMarkdown(map: MapReport | undefined): string[] {
   ];
 }
 
-/** The plan's report document: its stage, minors waves, cold resumes, tool failures and map use, per wave its orchestrator, cost, review outcome and tasks. */
-function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary, map: MapReport | undefined): string {
+/** The plan's report document: its stage, minors waves, cold resumes, tool failures, summary and map use, per wave its orchestrator, cost, review outcome and tasks. */
+function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary, summary: readonly CardSection[], map: MapReport | undefined): string {
   const minorsWaves = plan.minorsWaves.length === 0 ? "none" : plan.minorsWaves.map(short).join(", ");
   const header = [
     `# Report of plan ${plan.plan}`,
@@ -365,7 +377,7 @@ function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldR
     `- tool failures: ${toolFailureText(toolFailures)}`,
     "",
   ];
-  return [...header, ...toolFailureMarkdown(toolFailures), ...mapMarkdown(map), ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
+  return [...header, ...toolFailureMarkdown(toolFailures), ...summaryMarkdown(summary), ...mapMarkdown(map), ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
 }
 
 /** Rewrites `run/report.md` of the plan's store from its plan state and the state of its waves; nothing for a store that is no plan. */
@@ -383,8 +395,70 @@ export async function writePlanReport(store: string): Promise<void> {
     const reports = waves.map((wave) => wave.report);
     const map = await mapReport(store, planWaveFiles.map((wave, index) => ({ wave, orchestratorReads: waves[index]!.orchestratorReads })));
     if (map !== undefined) await writeMapReport(store, map);
-    await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures, map));
+    const openPoints = (await planPoints(store)).filter((point) => point.state === "open");
+    const summary = await planSummary(store, planWaveFiles, toolFailures, openPoints);
+    await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures, summary, map));
   });
+}
+
+type OrchestratorClosing = { deviations: string[]; owner_changes: string[]; breaking: string[]; limits: string[]; follow_ups: string[] };
+
+/** The wave's closing: its last `orchestrated` event restates it whole; a field it lacks is []. */
+export function orchestratorClosing(wave: WaveFile): OrchestratorClosing {
+  const closing = wave.events.findLast((event) => event.kind === "orchestrated");
+  if (closing?.kind !== "orchestrated") return { deviations: [], owner_changes: [], breaking: [], limits: [], follow_ups: [] };
+  return { deviations: closing.deviations ?? [], owner_changes: closing.owner_changes ?? [], breaking: closing.breaking ?? [], limits: closing.limits ?? [], follow_ups: closing.follow_ups ?? [] };
+}
+
+/** The deploy line of each migration script the wave's merge added; a failed git call is a line of its own. */
+async function migrationLines(wave: WaveFile): Promise<string[]> {
+  const merge = wave.fold.merge;
+  if (merge === null) return [];
+  try {
+    const added = await git(runCommand, wave.declaration.repo, ["diff", "--name-only", "--diff-filter=A", merge.from, merge.to, "--", "scripts/migrate-*.ts"]);
+    return added.split("\n").filter(Boolean).map((path) => `run once at deploy: bun ${path}`);
+  } catch (error) {
+    return [`migrations: not known (${errorText(error)})`];
+  }
+}
+
+/** `<name> <count>, ...` per distinct name in order of first appearance. */
+function countText(names: readonly string[]): string {
+  return [...new Set(names)].map((name) => `${name} ${names.filter((other) => other === name).length}`).join(", ");
+}
+
+function pointItem(point: Point): string {
+  const place = point.file === null ? "" : ` (${point.file}${point.line === null ? "" : `:${point.line}`})`;
+  return `${point.kind}: ${point.text}${place}`;
+}
+
+/**
+ * The plan's closing summary, each section only with items: the orchestrators' closings, migrations, each distinct
+ * decision once (every orchestrator turn's `decisions` fact restates the earlier ones), frictions and open points.
+ */
+async function planSummary(store: string, waves: readonly WaveFile[], toolFailures: ToolFailureSummary, openPoints: readonly Point[]): Promise<CardSection[]> {
+  const closings = waves.map(orchestratorClosing);
+  const migrations = (await Promise.all(waves.map(migrationLines))).flat();
+  const decisions = (await Promise.all(waves.map((wave) => waveDecisions(store, wave)))).flat();
+  const feedback = (await Promise.all(waves.map((wave) => waveFeedback(store, wave.declaration.id)))).flat();
+  const feedbackFriction = feedback.length === 0 ? [] : [`feedback: ${countText(feedback.map((entry) => entry.kind))}`];
+  const toolFriction = toolFailures.length === 0 ? [] : [`tool failures: ${toolFailureText(toolFailures)}`];
+  const sections: CardSection[] = [
+    { title: "deviations", items: closings.flatMap((closing) => closing.deviations) },
+    { title: "owner changes", items: closings.flatMap((closing) => closing.owner_changes) },
+    { title: "breaking changes", items: closings.flatMap((closing) => closing.breaking) },
+    { title: "limits", items: closings.flatMap((closing) => closing.limits) },
+    { title: "migrations", items: migrations },
+    { title: "follow-ups", items: closings.flatMap((closing) => closing.follow_ups) },
+    { title: "decisions", items: [...new Set(decisions)] },
+    { title: "frictions", items: [...feedbackFriction, ...toolFriction] },
+    { title: "open points", items: openPoints.map(pointItem) },
+  ];
+  return sections.filter((section) => section.items.length > 0);
+}
+
+function summaryMarkdown(summary: readonly CardSection[]): string[] {
+  return summary.flatMap((section) => [`## ${section.title[0]!.toUpperCase()}${section.title.slice(1)}`, "", ...section.items.map((item) => `- ${item}`), ""]);
 }
 
 /** The decisions of the wave's own contract, every `decisions` fact of it. */

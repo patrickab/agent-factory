@@ -8,6 +8,8 @@
  * `sessions` names the factory sessions a record belongs to, set on add: the writing session's own, else the union of
  * its `from` records'; absent on records older than the field until a session's edit adopts them. No role's schema shows
  * or writes it.
+ * Every field's description starts with its value format, so the role tools' help names it; a write whose field has the
+ * wrong format is refused naming the field and one valid call, before memory-store's own check, which names neither.
  * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`, the check of a task's `from` ids `fromParam`, a record's owners `sessionsOf`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -19,6 +21,51 @@ import { memoryStoreRoot } from "../base/store.ts";
 import { factoryHome } from "../base/settings.ts";
 import { FactoryError, writeAtomic } from "../base/util.ts";
 
+/** How a value of `field` is written, e.g. `an array of single-line strings`. */
+function formatOf(field: Field): string {
+  switch (field.kind) {
+    case "line": return "a single-line string";
+    case "text": return "a string, may span lines";
+    case "number":
+    case "priority": return "a number";
+    case "choice": return `one of ${field.options!.map((option) => JSON.stringify(option)).join(", ")}`;
+    case "lines": return "an array of single-line strings";
+    case "boolean": return "true or false";
+    case "json": return "any JSON value";
+  }
+}
+
+/** A valid value of `field` in place of the refused `value`: a string sent for lines becomes its lines. */
+function exampleOf(field: Field, value: unknown): unknown {
+  switch (field.kind) {
+    case "line": return "one line";
+    case "text": return "some text";
+    case "number":
+    case "priority": return 1;
+    case "choice": return field.options![0];
+    case "lines": return typeof value === "string" ? value.split("\n").map((part) => part.trim()).filter((part) => part !== "") : ["first line", "second line"];
+    case "boolean": return true;
+    case "json": return null;
+  }
+}
+
+function isValidValue(field: Field, value: unknown): boolean {
+  try {
+    field.check(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A record whose every field's description starts with its value format. */
+function formattedRecord<F extends Fields>(name: string, definition: { describe: string; fields: F }): RecordType<F> {
+  const describedFields = Object.fromEntries(
+    Object.entries(definition.fields).map(([fieldName, field]) => [fieldName, { ...field, describe: [formatOf(field), field.describe].filter((part) => part !== "").join(": ") }]),
+  ) as F;
+  return record(name, { describe: definition.describe, fields: describedFields });
+}
+
 /** Each record gets its own `from` field: `record()` names the field object it is given. */
 const fromField = () => lines({ describe: "ids of the ideas, questions, decisions, plans or specifications this record comes from" });
 const sessionsField = () => lines({ describe: "origins of the factory sessions the record belongs to; only their turn diffs show it", editable: false });
@@ -28,7 +75,7 @@ export function sessionsOf(values: Record<string, unknown> | undefined): string[
   return (values?.sessions as string[] | undefined) ?? [];
 }
 
-const ideaRecord = record("idea", {
+const ideaRecord = formattedRecord("idea", {
   describe: "An idea for the repository, before it is worked out; it stays when questions are added to it.",
   fields: {
     title: line({ describe: "the idea in one line" }),
@@ -40,7 +87,7 @@ const ideaRecord = record("idea", {
   },
 });
 
-const questionRecord = record("question", {
+const questionRecord = formattedRecord("question", {
   describe: "A question raised by an idea; it is answered while a live decision's from names it.",
   fields: {
     title: line({ describe: "the question in one line" }),
@@ -50,7 +97,7 @@ const questionRecord = record("question", {
   },
 });
 
-const decisionRecord = record("decision", {
+const decisionRecord = formattedRecord("decision", {
   describe: "A decision taken; it answers the questions its from names. A changed decision is an edit of it, with a reason.",
   fields: {
     title: line({ describe: "the decision in one line" }),
@@ -61,7 +108,7 @@ const decisionRecord = record("decision", {
   },
 });
 
-const planRecord = record("plan", {
+const planRecord = formattedRecord("plan", {
   describe: "A plan the specifications are sent to once approved.",
   fields: {
     plan_name: line({ describe: "the plan's name" }),
@@ -74,7 +121,7 @@ const planRecord = record("plan", {
   },
 });
 
-const specificationRecord = record("specification", {
+const specificationRecord = formattedRecord("specification", {
   describe: "A goal of a plan: what is today, what must hold, and its limits; approving its plan declares its wave.",
   fields: {
     plan_name: line({ describe: "the plan the specification belongs to" }),
@@ -97,7 +144,7 @@ export type PointKind = (typeof POINT_KINDS)[number];
 
 const planFromField = () => lines({ describe: "the id of the plan record whose plan store it comes from" });
 
-const pointRecord = record("point", {
+const pointRecord = formattedRecord("point", {
   describe: "Something a reviewer or coder noted in a merged wave of a plan that no round acted on",
   fields: {
     key: line({ required: true, describe: "8 hex chars computed from the point's content" }),
@@ -115,7 +162,7 @@ const pointRecord = record("point", {
   },
 });
 
-const feedbackRecord = record("feedback", {
+const feedbackRecord = formattedRecord("feedback", {
   describe: "What cost an agent of a plan's wave runtime or context",
   fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line(), from: planFromField(), sessions: sessionsField() },
 });
@@ -144,16 +191,29 @@ class LinkedLog<F extends Fields> extends Log<F> {
   }
 
   override async add(data: Changes<F>, by: string, reason?: string): Promise<Item<F>> {
+    this.requireFormats(data, { op: "add" });
     const linkedItems = await this.requireLinkedItems(data);
     const sessions = this.origin === null ? [...new Set(linkedItems.flatMap(sessionsOf))] : [this.origin];
     return super.add({ ...data, sessions } as Changes<F>, by, reason);
   }
 
   override async edit(id: string, changes: Changes<F>, by: string, based_on_seq: number, reason?: string): Promise<Item<F>> {
+    this.requireFormats(changes, { op: "edit", id, based_on_seq });
     await this.requireLinkedItems(changes);
     const isAdopted = this.origin !== null && sessionsOf(await this.get(id)).length === 0;
     const ownedChanges = isAdopted ? { ...changes, sessions: [this.origin] } : changes;
     return super.edit(id, ownedChanges as Changes<F>, by, based_on_seq, reason);
+  }
+
+  /** Refuses a value of the wrong format, naming its field and the call with every such value made valid; unknown fields are left to `Log`. */
+  private requireFormats(values: Changes<F>, call: { op: "add" | "edit"; id?: string; based_on_seq?: number }): void {
+    const fields: Fields = this.record.fields;
+    const malformed = Object.entries(values as Record<string, unknown>).filter(([name, value]) => fields[name] !== undefined && !isValidValue(fields[name], value));
+    if (malformed.length === 0) return;
+    const validValues = Object.fromEntries(malformed.map(([name, value]) => [name, exampleOf(fields[name]!, value)]));
+    const validCall = { record: this.record.name, ...call, data: { ...values, ...validValues } };
+    const [name, value] = malformed[0]!;
+    throw new FactoryError("invalid", `${this.record.name} field ${name} must be ${formatOf(fields[name]!)}, got ${JSON.stringify(value)}; a valid call: ${JSON.stringify(validCall)}`);
   }
 
   private async requireLinkedItems(values: Changes<F>): Promise<Item[]> {

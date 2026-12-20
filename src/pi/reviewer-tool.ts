@@ -12,7 +12,8 @@
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `factory` (its own wave's tasks, `factory-tool.ts`),
  *   `scout`, `feedback`, `contract_write`, `map_read` (the repository's map, `map-tools.ts`), `ask_supervisor`
- *   and `orchestration_done`; its earlier tool results stay in its context
+ *   and `orchestration_done`; its earlier tool results stay in its context. Each closing entry but `breaking` carries an
+ *   audience: the closing's lists hold every entry's text, its `owner_notes` only the owner's (contract owner-notes)
  * - The orchestrator is told once per crossing of `ORCHESTRATOR_NOTICE_TOKENS` output tokens since its last result
  *   (`registerOutputNotice`); no stop
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
@@ -29,7 +30,8 @@ import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV } from "../plan/architect.ts";
 import { facts } from "../base/store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { headCommit } from "repo-map";
-import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../wave/orchestrator.ts";
+import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV, type OrchestrationClosing } from "../wave/orchestrator.ts";
+import type { OwnerNoteSection } from "../wave/wave-record.ts";
 import { factoryToolError } from "../views/agent-view.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../task/reviewer.ts";
 import { errorText, FactoryError, isRecord } from "../base/util.ts";
@@ -55,7 +57,9 @@ const failed = (error: unknown) => toolError(factoryToolError(error));
 const isBlank = (value: string) => value.trim() === "";
 /** The non-blank strings of an optional list param ([] when absent). */
 const stringList = (values: readonly string[] | undefined): string[] => (values ?? []).filter((value) => !isBlank(value));
-const CLOSING_PARAMS = ["deviations", "owner_changes", "breaking", "follow_ups"] as const;
+const AUDIENCES = ["owner", "internal"];
+/** The closing's audience-marked lists, each with its owner-notes section, in the order `owner_notes` lists them. */
+const OWNER_NOTE_SECTIONS = { owner_changes: "can_do", deviations: "differs", limits: "limits", follow_ups: "open" } as const satisfies Record<string, OwnerNoteSection>;
 
 const DECISION = obj({ decision: str(), reason: str() });
 const CONTRACT_NAMES = arr(str());
@@ -68,14 +72,38 @@ const CONTRACT_WRITE_PARAMS = obj({
   }),
 });
 
+// A plain string, checked in `closingOf`: a refusal there names the field with a valid example.
+const AUDIENCE = str({
+  description: "owner: the owner sees, uses or must decide it (it goes into the plan's owner notes); internal: how the factory or the code is built",
+});
+const entries = (description: string, options: { maxItems?: number } = {}) =>
+  opt(arr(obj({ text: str(), audience: AUDIENCE }), { ...options, description: `${description}; each {text, audience}` }));
+
 const ORCHESTRATION_DONE_PARAMS = obj({
   summary: str({ description: "What the wave builds and why, short" }),
   decisions: arr(DECISION, { minItems: 1, description: "The wave's decisions, each with the reason a later reader needs not to undo it" }),
-  deviations: opt(arr(str(), { description: "Each requirement not met or met differently, with its reason" })),
-  owner_changes: opt(arr(str(), { description: "What the owner sees or does differently and how to try it, one line each" })),
+  deviations: entries("Each requirement not met or met differently, with its reason"),
+  owner_changes: entries("What the owner sees or does differently and how to try it, one line each"),
   breaking: opt(arr(str(), { description: "Removed or renamed actions, fields, events, stored formats" })),
-  follow_ups: opt(arr(str(), { maxItems: 2, description: "Work the goal leaves for later" })),
+  follow_ups: entries("Work the goal leaves for later", { maxItems: 2 }),
+  limits: entries("Limits and risks the owner meets in use"),
 });
+type OrchestrationDoneParams = Static<typeof ORCHESTRATION_DONE_PARAMS>;
+
+/** The closing `params` give, without its summary; throws naming the first entry without a valid audience. */
+function closingOf(params: OrchestrationDoneParams): Omit<OrchestrationClosing, "summary"> {
+  const lists = Object.entries(OWNER_NOTE_SECTIONS).map(([name, section]) => {
+    const given = params[name as keyof typeof OWNER_NOTE_SECTIONS] ?? [];
+    given.forEach(({ audience }, index) => {
+      if (AUDIENCES.includes(audience)) return;
+      throw new Error(`${ORCHESTRATION_DONE_TOOL}: ${name}[${index}].audience must be "owner" or "internal", e.g. {"text": "waves.retry now resumes a blocked wave", "audience": "owner"}`);
+    });
+    return { name, section, given: given.filter(({ text }) => !isBlank(text)) };
+  });
+  const texts = Object.fromEntries(lists.map(({ name, given }) => [name, given.map(({ text }) => text)])) as Record<keyof typeof OWNER_NOTE_SECTIONS, string[]>;
+  const owner_notes = lists.flatMap(({ section, given }) => given.filter(({ audience }) => audience === "owner").map(({ text }) => ({ section, text })));
+  return { ...texts, breaking: stringList(params.breaking), owner_notes };
+}
 
 const QUESTION_PARAMS = obj({
   question: str({ description: "The question, self-contained; one line in a structured ask" }),
@@ -203,14 +231,20 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       "End your orchestrating or ruling turn: after an orchestrating turn the wave builds.",
       "- Call it exactly once, as your last action; a ruling turn (on a blocked task, a rejected wave or failed suites) ends with it too",
       "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer, the next orchestrating session and the plan's report; after a ruling, the decisions it took",
-      "- deviations, owner_changes, breaking and follow_ups: restate them in full for the goal, the code and the tasks as they stand on every call (after a ruling: as the ruling leaves them), since the latest call replaces the earlier ones; empty when nothing applies",
+      "- deviations, owner_changes, breaking, follow_ups and limits: restate them in full for the goal, the code and the tasks as they stand on every call (after a ruling: as the ruling leaves them), since the latest call replaces the earlier ones; empty when nothing applies",
+      "- Each entry of deviations, owner_changes, follow_ups and limits has an audience: owner when the owner sees, uses or must decide it (it goes into the plan's owner notes at its landing); internal when it is about how the factory or the code is built",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: ORCHESTRATION_DONE_PARAMS,
-    execute: (_toolCallId, params: Static<typeof ORCHESTRATION_DONE_PARAMS>) => serialized(async () => {
+    execute: (_toolCallId, params: OrchestrationDoneParams) => serialized(async () => {
       const { summary } = params;
       if (isBlank(summary)) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
-      const closing = Object.fromEntries(CLOSING_PARAMS.map((name) => [name, stringList(params[name])]));
+      let closing;
+      try {
+        closing = closingOf(params);
+      } catch (error) {
+        return toolError(errorText(error));
+      }
       try {
         const entries = decisionEntries(params.decisions, ORCHESTRATION_DONE_TOOL);
         const { tag } = (await findWave(ids.wave)).declaration;

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { card } from "../base/card.ts";
 import type { TaskView } from "../core.ts";
-import { orchestratorQuestionKey, pendingNotices, type Notice, type NoticeWave } from "./notify.ts";
+import { BLOCK_GROUP_WINDOW_MS, groupBlockedTasks, orchestratorQuestionKey, pendingNotices, type Notice, type NoticeWave } from "./notify.ts";
+import { claimNotices } from "./notified.ts";
 import { namespaceNotices } from "../actions/namespaces.ts";
 import type { WaveView } from "../answers.ts";
 import { SESSION, TASK_ID, WAVE_ID, proof, task as fixtureTask, wave as fixtureWave, waveTask } from "../views/view-fixtures.ts";
@@ -279,11 +280,73 @@ test("a notice's brief stays short and leaves its report to the transcript; a qu
   const cases: [string, Notice, boolean, string[], string[]][] = [
     ["a plan landed", landed, true, ["plan p landed", "plans.report plan=r/p"], ["OPEN-POINT-39"]],
     ["a wave blocked by its gates", blocked, true, ["merge", "notify > keeps the brief short", "waves.get"], ["LOG-LINE-199"]],
-    ["an orchestrator asks", asks, false, ["Which branch?\nmain or dev", "waves.message"], ["SCOUT-CONCERN"]],
   ];
+  expect(asks.brief).toContain("Which branch?\nmain or dev");
+  expect(asks.brief).toContain("waves.message");
   for (const [name, notice, isBounded, briefHolds, transcriptOnly] of cases) {
     if (isBounded) expect([name, notice.brief.length <= BRIEF_CHARS]).toEqual([name, true]);
     for (const part of briefHolds) expect([name, notice.brief]).toEqual([name, expect.stringContaining(part)]);
     for (const part of transcriptOnly) expect([name, notice.brief.includes(part), notice.text.includes(part) || JSON.stringify(notice.card).includes(part)]).toEqual([name, false, true]);
   }
+});
+
+test("a wave's ask names its scouts by id and state without their concern and shows only the tasks changed since its last notice", () => {
+  const scouts = [{ id: "5c0a7e11-1111-4222-8333-944445555666", concern: "SCOUT-CONCERN of the wave", state: "running" as const, usage: null, context: null }];
+  const waveTasks = [waveTask("a", "done"), waveTask("b", "running"), waveTask("c", "pending")];
+  const taskViews = [task({ id: waveTasks[0].id, wave: WAVE_ID, state: "done", at: "2025-01-02T10:00:00.000Z" }), task({ id: waveTasks[1].id, wave: WAVE_ID, state: "running", running: true, at: "2025-01-02T10:20:00.000Z" })];
+  const ask = { kind: "note", by: "orchestrator", taskId: null, text: "Q" };
+  const askOf = (noticedAt?: number) => {
+    const asking: NoticeWave = { ...wave({ goal: "g", scouts, tasks: waveTasks }, [{ kind: "tasks" }, { kind: "stage" }, ask]), ...(noticedAt === undefined ? {} : { noticedAt }) };
+    const [notice] = pendingNotices(taskViews, [asking]).filter((each) => each.key.includes(":note:"));
+    return notice;
+  };
+  const later = askOf(Date.parse("2025-01-02T10:10:00.000Z"));
+  for (const notice of [askOf(), later]) {
+    expect(JSON.stringify([notice.card, notice.text, notice.brief])).not.toContain("SCOUT-CONCERN");
+    expect(notice.card.rows).toContainEqual({ label: "scouts", text: "5c0a7e11 running" });
+    expect(notice.card.rows?.find((row) => row.label === "status")?.text).toBe("done 1 · running 1 · pending 1");
+  }
+  expect(askOf().card.tasks?.map((each) => each.key)).toEqual(["a", "b"]);
+  expect(later.card.tasks?.map((each) => each.key)).toEqual(["b"]);
+});
+
+const FAILURE = ["bun test (exit 1)", ...Array.from({ length: 30 }, (_, index) => `SETUP-LINE-${index}`), "error: expected 1, got 2", ...Array.from({ length: 30 }, (_, index) => `TRACE-LINE-${index}`)].join("\n");
+const T0 = Date.parse("2025-01-02T10:00:00.000Z");
+const minutes = (count: number) => new Date(T0 + count * 60_000).toISOString();
+const blockedTask = (id: string, at: string) => task({ id, state: "blocked", reason: "max_rounds: gates", failure: FAILURE, at });
+
+test("a blocked task's notice holds the first error lines of its failure, at most 10, and the file that holds it whole", () => {
+  const [notice] = pendingNotices([blockedTask(TASK_ID, minutes(0))], []);
+  const excerpt = notice.card.text ?? "";
+  expect(excerpt.split("\n").filter((line) => !line.startsWith("```")).length).toBeLessThanOrEqual(10);
+  expect(excerpt).toContain("bun test (exit 1)");
+  expect(excerpt).toContain("error: expected 1, got 2");
+  expect(excerpt).not.toContain("SETUP-LINE");
+  expect(notice.card.rows?.find((row) => row.label === "log")?.text).toContain(task().sessionPath!);
+});
+
+test("blocks of one cause within the window are one notice naming every task, held while the window is open and another task works, delivered once", async () => {
+  const ids = [1, 2, 3].map(() => crypto.randomUUID());
+  const blocked = ids.map((id, index) => blockedTask(id, minutes(index)));
+  const working = task({ id: crypto.randomUUID(), state: "running", running: true });
+  const tasks = [...blocked, working];
+  const pending = pendingNotices(tasks, []);
+  expect(pending).toHaveLength(3);
+  expect(groupBlockedTasks(pending, tasks, T0 + BLOCK_GROUP_WINDOW_MS - 1)).toEqual([]);
+  const grouped = groupBlockedTasks(pending, tasks, T0 + BLOCK_GROUP_WINDOW_MS);
+  expect(grouped).toHaveLength(1);
+  for (const id of ids) expect(grouped[0].card.title).toContain(id.slice(0, 8));
+  expect(await claimNotices(grouped)).toHaveLength(1);
+  expect(await claimNotices(grouped)).toEqual([]);
+  expect(await claimNotices(pending)).toEqual([]);
+});
+
+test("a lone block waits for its window only while another task works, and is delivered once it closes", () => {
+  const lone = blockedTask(crypto.randomUUID(), minutes(0));
+  const working = task({ id: crypto.randomUUID(), state: "running", running: true });
+  const pending = pendingNotices([lone], []);
+  const withinWindow = T0 + BLOCK_GROUP_WINDOW_MS - 1;
+  expect(groupBlockedTasks(pending, [lone, working], withinWindow)).toEqual([]);
+  expect(groupBlockedTasks(pending, [lone], withinWindow)).toEqual(pending);
+  expect(groupBlockedTasks(pending, [lone, working], T0 + BLOCK_GROUP_WINDOW_MS)).toEqual(pending);
 });

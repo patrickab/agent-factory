@@ -46,7 +46,6 @@ export const WAVES = namespace({
         overrides: opt(settingsSchema("wave")),
       },
       mutates: true,
-      repair: true,
       run: async (params, { cwd, env, origin }) => {
         tagParam("waves.start", params.tag);
         const repo = await primaryOf(params.repo, cwd);
@@ -95,7 +94,7 @@ export const WAVES = namespace({
         tag: opt(str({ description: "Only the waves under this tag" })),
         origin: opt(str({ description: "Only the waves this session declared" })),
         open: opt(bool({ description: "true: only the waves not merged or cancelled" })),
-        id: opt(str({ description: "Only this wave: its id or a unique prefix" })),
+        id: opt(str({ description: "Only this wave: its id, a unique prefix of it or its tag (the newest not cancelled)" })),
         plan: opt(str({ description: "Only this plan store's waves, ended or not" })),
         all: opt(bool({ description: "true: also the waves last written more than 24 hours ago" })),
       },

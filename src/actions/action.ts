@@ -136,7 +136,7 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
 
 export const REPO = str({ description: "A path inside the git repository. Default: the current directory" });
 export const ID = str({ description: "The task id or a unique prefix of it" });
-export const WAVE_ID = str({ description: "The wave id or a unique prefix of it" });
+export const WAVE_ID = str({ description: "The wave id, a unique prefix of it, or its tag (the newest wave with it that is not cancelled)" });
 /** The fields of a wave task besides its body. */
 const WAVE_TASK_FIELDS = {
   key: str({ description: "Unique in the wave (A-Z a-z 0-9 . _ -)" }),

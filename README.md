@@ -13,7 +13,7 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 | **gates** | The target's `factory.yaml` commands that must pass on exactly the tree that lands |
 | **wave** | Tasks on the branch `<target>-<tag with / as ->`, started by `after`, reviewed and landed by the runner as one commit, task commits under `refs/factory/waves/<tag>-<id>`; a `goal` wave gets an orchestrator writing its tasks |
 | **plan, specification** | A plan is approved in the brainstorm; each specification is one wave's goal. Its waves build on the plan's central branch. A plan over several repositories lands once every specification is merged, in builds-on order; a failure stops the rest with a notice; landing never rebases the plan's commits |
-| **dependency** | A wave's cross-repository dependency is a (repository, merged commit) pair, provided read-only at `.deps/<repo dir name>` in every directory of the wave (never committed), shared under `<home>/deps/<plan name>/`, removed once the plan landed. The pushed plan branch only serves git-URL pinning |
+| **dependency** | A wave's cross-repository dependency is a (repository, merged commit) pair, provided read-only at `.deps/<repo dir name>` in every directory of the wave (never committed), shared under `<home>/deps/<plan name>/`, removed once the plan landed. Pushed plan branch only serves git-URL pinning |
 | **point** | Something a reviewer or coder noted that no round acted on (minor finding, note, handover to an ended task), `open` or `closed`, kept in the brainstorm |
 | **contract** | Facts a wave's tasks work by, in the plan's store; architect and orchestrators write them, the supervisor changes them, a change reaches each wave listing it |
 | **map** | The repository's directory overviews and per-file notes, each unexplored, stale, check or current. Scouts, coders and documenters write notes; agents read it with `map_read`, launch contexts by role |
@@ -31,9 +31,9 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 - A wave never waits silently: what needs the supervisor is a resting stage saying why
 - Every notice is delivered once per key, across restarts; a changed state is a new key
 - A notice starts the supervisor's turn only when a plan is done, something failed or an agent addresses it; else one quiet line
-- Sessions on a repository hear each other's merges, settings and contract changes as peer notes, not a turn
+- Sessions on a repository hear each other's merges, settings and contract changes as peer notes
 - Interrupted work is retried once by its session; a second time it goes to the supervisor
-- A gate proof, land hook, scout or architect runs detached; `src/base/job.ts` tells running, ended, interrupted apart
+- A gate proof, land hook, scout or architect runs detached; `src/base/job.ts` tells its state
 - An agent writing nothing for 20 minutes is a notice needing an answer; nothing is stopped
 - A step hitting a limit records a timeout; an agent's cost is stored with its cause
 
@@ -55,14 +55,14 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 
 ## Numbers
 
-- Every cost, time and count comes from `src/agents/metrics.ts`
-- Costs are unrounded dollars in every answer; a card's `cost` is the one field in cents
+- Every cost, time and count: `src/agents/metrics.ts`
+- Costs are unrounded dollars; a card's `cost` is cents
 - What cannot be known (an agent's session file is gone) is `null`, never 0: left out of sums, named in `unknown`
 
 ## The supervisor's loop
 
 1. Declare the whole plan: approve its brainstorm plan record (one wave per specification), else `waves.start` per wave with `after`; settle shared interfaces in contracts
-2. Wait: in Pi, notices arrive by themselves; elsewhere `tasks.wait`
+2. Wait: in Pi notices arrive by themselves, elsewhere `tasks.wait`
 3. Decide from the view's `next:` line: answer, correct the plan, retry after fixing the cause, or cancel; then wait
 4. Read the plan's card when it lands and `plans.report` for the retro
 
@@ -100,8 +100,8 @@ bun run promote                    # the first release; again to run later landi
 ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
-- On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
-- The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set models first: `factory models.set '{"models":["provider/model"]}'`
+- On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
+- The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set models first with `factory models.set`
 
 ## Where state lives
 
@@ -115,12 +115,12 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/homes/<tag>/<id 8>/` | a wave's home without a plan store (same layout) |
 | `<home>/architects/<store>/` | the architect's lock, turn log and sessions |
 | `<home>/scouts/<caller>/<id>/` | a scout's brief, session and report; `queue.lock` per caller |
-| `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log`, `.runner.lock` |
-| `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit`, `.runner.lock` |
+| `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log` |
+| `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit` |
 | `<home>/deps/<plan>/` | shared read-only checkouts of a plan's dependencies, `<repo>/<commit>` |
 | `<home>/landings/` | plan landing logs |
 | `<home>/notified.jsonl` | every notice delivered |
-| `<home>/tool-failures.jsonl` | failed tool calls of planless agents |
+| `<home>/tool-failures.jsonl` | failed tool calls of planless agents (probes counted apart) |
 | `<home>/cache/sessions/` | a cache only |
 | `<home>/decisions/<origin>.jsonl` | the decisions recorded per origin session |
 | `<home>/brainstorm-sessions/<session id>.json` | marks a Pi session as a factory session |
@@ -131,19 +131,20 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state |
 | `<home>/releases/<commit>/`, `releases/current` | releases; current and previous |
 | `<root>/<repo>/` (map store) | its map |
-| `<root>/<repo>/brainstorm/run/` | brainstorm logs (idea, question, decision, plan, specification, point, feedback) |
+| `<root>/<repo>/brainstorm/run/` | brainstorm logs |
+| `<root>/<repo>/<plan>/owner-notes.md` | owner notes: four sections (can do, differs, limits, open), a line per `owner`-marked orchestrator entry, appended at landing once per wave; the supervisor edits by hand, the factory never rewrites a line |
 | `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan.fold`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
 | `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs, plans' central branches (`agent-worktree` places a plan's if on PATH) |
 
-The extensions every factory pi loads, the extension tools the reading roles see, the hidden tools and the prompt fragment files per role come from `defaults.yaml`'s `agents`; `<home>/agents.yaml` replaces each key it sets whole. A missing extension or fragment file fails the launch.
+`defaults.yaml`'s `agents` sets the extensions every factory pi loads, the reading roles' extension tools, hidden tools and prompt fragments per role; `<home>/agents.yaml` replaces each key it sets whole. A missing extension or fragment file fails the launch.
 
-An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl` (its launch context).
+An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl`.
 
 ## Run facts
 
-`src/base/run-facts.ts` records, append only, the facts the insights read: `wave`, `launch` (with `launch_parts`, `prices`), `span`, `gate`, `provider_event`, `merge`, `spec_inputs`, `context_change`. Layout and fields: that file's header. Texts (prompt parts, `factory.yaml`) are stored once per hash. A failed write is logged as a tool failure, never failing the work it records.
+`src/base/run-facts.ts` records, append only, the facts the insights read: `wave`, `launch` (with `launch_parts`, `prices`), `span`, `gate`, `provider_event`, `merge`, `spec_inputs`, `context_change`. Layout and fields: that file's header. Texts are stored once per hash. A failed write is logged as a tool failure, never failing the work.
 
 ## Read more
 

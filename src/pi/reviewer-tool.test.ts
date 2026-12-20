@@ -141,6 +141,40 @@ describe("reviewer tools", () => {
     });
   });
 
+  test("orchestration_done's closing holds every entry's text, its owner_notes only the owner entries with their sections; a bad audience is refused", async () => {
+    await withOrchestratedWave(async (registered) => {
+      const orchestrationDone = registered.get("orchestration_done");
+      const decisions = [{ decision: "d", reason: "r" }];
+      const owner = (text: string) => ({ text, audience: "owner" });
+      const internal = (text: string) => ({ text, audience: "internal" });
+      const refused = await call(orchestrationDone, { summary: "s", decisions, limits: [{ text: "l", audience: "user" }] });
+      expect(refused.isError).toBe(true);
+      const params = {
+        summary: "s",
+        decisions,
+        deviations: [internal("dev-internal"), owner("dev-owner")],
+        owner_changes: [owner("change-owner")],
+        breaking: ["field x removed"],
+        follow_ups: [internal("follow-internal")],
+        limits: [owner("limit-owner"), internal("limit-internal")],
+      };
+      const done = await call(orchestrationDone, params);
+      expect(done.details).toEqual({
+        summary: "s",
+        deviations: ["dev-internal", "dev-owner"],
+        owner_changes: ["change-owner"],
+        breaking: ["field x removed"],
+        follow_ups: ["follow-internal"],
+        limits: ["limit-owner", "limit-internal"],
+        owner_notes: [
+          { section: "can_do", text: "change-owner" },
+          { section: "differs", text: "dev-owner" },
+          { section: "limits", text: "limit-owner" },
+        ],
+      });
+    });
+  });
+
   test("the orchestrator's feedback lands in the plan's brainstorm, from its plan record; orchestration_done's decisions only in the wave's contract", async () => {
     const repo = makeRepo(true, "returns-repo");
     const { plan, planId } = await approvedPlanStore(repo);

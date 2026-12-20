@@ -47,6 +47,14 @@ A merged wave with a plan shows no findings but two rows: `minors` (the points t
 
 A wave blocked by a failed suite (`gates`) shows the suite's output tail.
 
+Wave actions (`waves.get`, `waves.table`, `waves.retry`, `waves.cancel`, `waves.list {id}`, …) take the wave's `id`, a unique prefix, or its tag (the newest wave with it not cancelled).
+
+**A wave's notice** is leaner than `waves.get` (`waveNoticeCard`): one `status` row (its tasks counted by state, `done 2 · running 1 · pending 3`), only the tasks that changed since the wave's last notice (the first notice: every started task), its scouts as `id state`, and the facts of its stage (why, review, failed gate, merge). The whole view stays with `waves.get`.
+
+**A blocked task's notice** (`taskNoticeCard`) shows the failed gate step and the output from its first error line on, at most 10 lines. Its `log` row names the task's Pi session file: its factory-gate entry holds the failing command, exit code and the last 4000 characters of output (no separate gate log file). Blocked-task notices with the same cause (same failed gate step and first error line) are held while `BLOCK_GROUP_WINDOW` is open and another task of the repository still runs; they then arrive as one notice naming every such task with its log (`blockedTasksCard`), each task delivered once (`notified.jsonl`).
+
+A `tasks.message` to a wave's task that has not started is queued and delivered when the task starts, like a message to a started task.
+
 A wave that names specifications (`specifications` of `waves.start`, `waves.update`) shows them in the row `specifications`, on every card of the wave. Grouping by specification is `plans.get` and `plans.report`; a timeline keeps its order.
 
 The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn. The question and `plan_failed` carry the wave's state.
@@ -105,7 +113,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
   follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
-- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/views/plan-card.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then one entry per specification of the plan (title, repository, dollar cost, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no specification), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions (the orchestrators', from the waves' contracts; deduplicated, at most 10 with a count of the rest), frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
+- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/views/plan-card.ts`), lean: the details are `plans.report`. Head: title, `landing` (target, commit, subject), cost, `time`. Rows are counts only, for the waves this landing covers first (a later landing never repeats an earlier one's): `deviations`, `decisions` (distinct), `open points`, `owner notes` (the new entries and the path of the plan's `owner-notes.md`), and `details` naming `plans.report <store>`. Its agent text is the card's rows. No wave ids, task ids or sibling lists
 - **Tones**: `attention` for what needs a ruling (a question, blocked, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
@@ -114,7 +122,8 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 One row per agent of a wave, read on demand with `waves.table` by the supervisor, the orchestrator (always its own wave, whatever `wave` it passes) and the reviewer (a factory pi only). No brief, notice or listing holds it.
 
 - Kept in the wave's `kept` event when it ends; an open wave's is computed on read; `scripts/backfill-wave-tables.ts` gave older waves theirs
-- Row: agent, tier, model, wall time, cost; output and input tokens by kind; per tool calls and tokens; failed calls, turns, peak context, `waitingMs`
+- Row: agent, tier, model, wall time, cost; output and input tokens by kind; per tool calls and tokens; failed calls, `probes`, turns, peak context, `waitingMs`
+- `probes`: failed calls that only probed (`isProbe`, `src/agents/session-figures.ts`: a bash command exiting 1 with no output, an `ls`/`cat` of a missing path, a read of a missing file), counted apart from `failed_calls`; `plans.report`'s tool-failure summary does the same. A Pi timeout still counts as a failure
 - `waitingMs`: time waiting on another party (a coder's question, `ask_supervisor`, a scout's report), never on the model
 - Role figures: coder (output before its first change, lines changed, lines per 1,000 output tokens, rounds with their trigger), orchestrator (cost before the first task, tasks cut, longest chain, relays that changed or only acknowledged), reviewer (findings, verdicts, tokens per review, findings that led to a change), scout (tokens per report)
 - Also sums by role and the flow: coders running and free, the longest `after` chain by state, idle time
@@ -124,7 +133,7 @@ One row per agent of a wave, read on demand with `waves.table` by the supervisor
 
 Notices (`factory-notice`) and the `factory` tool's calls and results are drawn as cards (`src/pi/cards-tui.ts`):
 icon `◆`, title (toned when it needs a ruling), tag, state, cost, progress, rows, findings by severity (collapsed to
-counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Collapsed, a plan card hides the specification bodies and the summary; expanded shows each specification's repository, its landed commits and tasks, and the summary sections. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
+counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
 a session that declared waves, a widget above the editor (`src/views/session-widget.ts`) draws the tree and the agents table
 that `waves.list {origin}` also answers: one assembly of the tree's input (`treeInput` in `src/views/tree-input.ts`) serves
 both (the widget reads it from `notices.pending`), and one view model (`src/views/view-rows.ts`) builds it, so for one

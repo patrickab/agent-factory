@@ -39,13 +39,25 @@ export async function linkDependencies(dir: string, plan: string, dependencies: 
 /** Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder). */
 export async function removePlanCheckouts(plan: string): Promise<void> {
   const plansDir = planCheckoutsDir(plan);
-  if (!existsSync(plansDir)) return;
   await withPlanLock(plan, async () => {
-    for (const repoDir of await readdir(plansDir)) {
-      for (const commit of await readdir(join(plansDir, repoDir))) await removeCheckout(join(plansDir, repoDir, commit));
+    for (const repoDir of await listDirectory(plansDir)) {
+      for (const commit of await listDirectory(join(plansDir, repoDir))) {
+        const checkout = join(plansDir, repoDir, commit);
+        if (existsSync(checkout)) await removeCheckout(checkout);
+      }
     }
     await rm(plansDir, { recursive: true, force: true });
   });
+}
+
+/** The entries of `path`, none when it does not exist (removed by hand or by another cleanup). */
+async function listDirectory(path: string): Promise<string[]> {
+  try {
+    return await readdir(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 async function withPlanLock<T>(plan: string, action: () => Promise<T>): Promise<T> {

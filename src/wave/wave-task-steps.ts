@@ -1,6 +1,7 @@
 /**
  * The steps of a task that read or change its wave: the one lookup of a task (an id or a unique prefix, or a wave and
- * key), the task lock, and the checked steps start, retry, cancel, remove and message take.
+ * the task's key or id in it), the task lock, and the checked steps start, retry, cancel, remove and message take.
+ * - A message to a wave's pending task is queued in its wave's log (`queueMessage`); `startWaveTasks` delivers it
  * - Each step throws the task's `refusal` (`task-views.ts`) for its action before it acts
  * - `cancelTask` stops a live runner first: two Pi processes never share a session; a wave's pending task is dropped
  *   in its wave's log instead (`cancelPendingWaveTask`)
@@ -22,7 +23,7 @@ import { droppedWork, sendToRestingTask } from "../task/task-steps.ts";
 import { refusal, type TaskActionName, type TaskView } from "../task/task-views.ts";
 import { listTasks, lockTask, taskLockPath, type TaskRecord } from "../task/tasks.ts";
 import { byId, FactoryError, nonEmpty, short } from "../base/util.ts";
-import { waveFinal, type NewWaveEvent } from "./wave-record.ts";
+import { waveFinal, type FoldedTask, type NewWaveEvent } from "./wave-record.ts";
 import { appendWaveEvents, findWave, listWaves, pokeWave } from "./wave-store.ts";
 import { lookWave, taskView, taskWave } from "./wave-views.ts";
 
@@ -50,7 +51,7 @@ export const isPending = (found: TaskRecord | PendingWaveTask): found is Pending
 export async function findTask(id: string): Promise<TaskRecord> {
   const found = await findTaskOrPending(id);
   if (!isPending(found)) return found;
-  throw new FactoryError("refused", `task ${short(found.id)} (${found.key} of wave ${short(found.wave)}) has not started yet: tasks.update changes it, tasks.cancel drops it, waves.get shows it`);
+  throw new FactoryError("refused", `task ${short(found.id)} (${found.key} of wave ${short(found.wave)}) has not started yet: tasks.update changes it, tasks.cancel drops it, tasks.message queues a message for it, waves.get shows it`);
 }
 
 /** What `tasks.cancel` answers for a wave's pending task. */
@@ -84,23 +85,28 @@ export async function cancelPendingWaveTask({ key, wave }: PendingWaveTask, env:
   return { wave: (await lookWave(wave)).view, key, waited };
 }
 
-/** A task as an action names it: by `id`, or by `wave` and `key`. */
+/** A task as an action names it: by `id`, or by `wave` and its `key` or `id` in that wave (an orchestrator's call). */
 export interface TaskName {
   id?: string;
   wave?: string;
   key?: string;
 }
 
-/** The id of the task `name` names, exactly one way; a key its wave lacks is `not_found`. */
-export async function namedTaskId(name: TaskName, action: string): Promise<string> {
-  const isNamedById = name.id !== undefined && name.wave === undefined && name.key === undefined;
-  const isNamedByKey = name.id === undefined && name.wave !== undefined && name.key !== undefined;
-  if (isNamedById) return name.id as string;
-  if (!isNamedByKey || name.wave === undefined) throw new FactoryError("invalid", `${action} names its task either by id or by wave and key`);
-  const file = await findWave(name.wave);
-  const task = file.fold.tasks.find((candidate) => candidate.key === name.key);
-  if (task === undefined) throw new FactoryError("not_found", `wave ${short(file.declaration.id)} has no task ${name.key}`);
-  return task.id;
+/** The task of `wave` whose key is `name`, else whose id is or starts with it; `not_found` when the wave has none. */
+export async function findWaveTask(wave: string, name: string): Promise<{ waveId: string; task: FoldedTask }> {
+  const { declaration, fold } = await findWave(wave);
+  const waveId = declaration.id;
+  const task = fold.tasks.find((candidate) => candidate.key === name) ?? byId(fold.tasks, (candidate) => candidate.id, name, `task of wave ${short(waveId)}`);
+  return { waveId, task };
+}
+
+/** The id of the task `name` names, exactly one way; a name its wave lacks is `not_found`. */
+export async function namedTaskId({ id, wave, key }: TaskName, action: string): Promise<string> {
+  const isNamedById = id !== undefined && wave === undefined && key === undefined;
+  if (isNamedById) return id;
+  const nameInWave = id === undefined ? key : key === undefined ? id : undefined;
+  if (wave === undefined || nameInWave === undefined) throw new FactoryError("invalid", `${action} names its task either by id, or by wave and its key or id`);
+  return (await findWaveTask(wave, nameInWave)).task.id;
 }
 
 /** Throws the task's refusal of `action`. */
@@ -198,9 +204,39 @@ const SENDER_LINES: Record<MessageSender, string> = { supervisor: "From the supe
  */
 export async function messageTask(record: TaskRecord, text: string, env: RunnerEnv | undefined, sender?: MessageSender): Promise<void> {
   await requireAction(record, await taskView(record), "tasks.message");
-  await deliverMessage(record, sender === undefined ? text : `${SENDER_LINES[sender]}\n${text}`, env);
+  await deliverMessage(record, sender === undefined ? text : fromSender(text, sender), env);
   if (sender === "supervisor") await tellOrchestrator(record, text);
   await pokeWaveOf(record, env);
+}
+
+const fromSender = (text: string, sender: MessageSender): string => `${SENDER_LINES[sender]}\n${text}`;
+
+/** What `tasks.message` answers for a wave's pending task: its message is queued until the task starts. */
+export interface QueuedMessage {
+  wave: WaveView;
+  key: string;
+  queued: true;
+}
+
+/**
+ * `tasks.message` to a wave's pending task: an `update` event holding the message with its sender line, which
+ * `startWaveTasks` delivers once the task started; a supervisor's is also a wave `message` its orchestrator is told.
+ */
+export async function queueMessage({ key, wave }: PendingWaveTask, text: string, env: RunnerEnv | undefined, sender: MessageSender): Promise<QueuedMessage> {
+  const shown = short(wave);
+  await appendWaveEvents(wave, (fold) => {
+    if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${shown} is ${fold.stage}, its tasks take no messages`);
+    // Found pending by `findTaskOrPending`, and a fold never loses a task.
+    const task = fold.tasks.find((candidate) => candidate.key === key)!;
+    if (task.dropped) throw new FactoryError("refused", `task ${key} of wave ${shown} is cancelled`);
+    // A launch in flight still delivers it: `startWaveTasks` reads the queue after the task's `task` event.
+    if (task.started) throw new FactoryError("refused", `task ${key} of wave ${shown} has started meanwhile: send the message again`);
+    const queued: NewWaveEvent = { kind: "update", key, message: fromSender(text, sender) };
+    if (sender !== "supervisor" || fold.goal === undefined) return [queued];
+    return [queued, { kind: "message", text: `The supervisor sent task ${key} this message, queued until it starts:\n${text}` }];
+  });
+  await pokeWave(wave, env).catch(() => undefined);
+  return { wave: (await lookWave(wave)).view, key, queued: true };
 }
 
 /** A supervisor's message to a task of an orchestrated wave, appended as a wave `message` its orchestrator is told. */
