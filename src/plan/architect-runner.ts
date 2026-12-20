@@ -17,7 +17,7 @@ async function architect(store: string, origin: string | null): Promise<void> {
   if (!(await architectPending(store))) return;
   const plan = await readPlanState(store);
   if (plan === null) throw new Error(`the store ${store} has no plan record`);
-  const { card } = await callFactoryTool({ action: "plans.get", plan: store }, "supervisor", { origin: origin ?? undefined });
+  const { card } = await callFactoryTool({ action: "plans.get", plan: store, full: true }, "supervisor", { origin: origin ?? undefined });
   const input = { plan: store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, origin };
   const error = await runArchitect(input, (text) => console.error(text), recordArchitecture);
   if (error !== null) throw new Error(`the architect failed: ${error}`);
