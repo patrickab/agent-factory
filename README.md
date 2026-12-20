@@ -17,7 +17,7 @@ Background coding for agents. A **task** is one request in its own git worktree 
 | **map** | The repository's directory overviews and per-file notes (unexplored, stale, check or current), written by scouts, coders and documenters, read with `map_read` |
 | **scout** | A read-only agent answering a concern from the map and code |
 | **card** | The readable form of an event (`VIEWS.md`) |
-| **release** | The factory's code as one landed commit; the CLI and runners run from it; only `bun run promote` moves the current one; `bun run rollback` returns to the previous |
+| **release** | The factory's code as one landed commit; only `bun run promote` moves the current one, `bun run rollback` the previous |
 | **pi-slot** | A worktree with one warm pi; a Pi agent runs in one |
 | **thread** | A read-only role child (scout, reviewer, orchestrator, architect) run in the t3 engine; coders and documenters stay on Pi |
 
@@ -61,8 +61,7 @@ A commit reaches every branch forked from it: each branch merges its source (tar
 
 ## Numbers
 
-- Every cost, time and count: `src/agents/metrics.ts`; costs are unrounded dollars, a card's `cost` cents
-- What cannot be known is `null`, never 0: left out of sums, named in `unknown`
+- Costs, times, counts: `src/agents/metrics.ts` (unrounded dollars); unknown is `null`, never 0, named in `unknown`
 
 ## The supervisor's loop
 
@@ -86,7 +85,7 @@ The repository's contract with the factory, read from a target-branch commit. Ex
 | `merge_gates` | every check and suite: once per wave at its review (default: `gates`) |
 | `protected` | globs the coder must not touch (default `.factory/**`) |
 | `push` | push a landed target upstream (default `true`) |
-| `render_map` | a landing first commits the rendered map if changed, before `push` and `after_land`; never blocks (default `true`) |
+| `render_map` | a landing first commits the changed rendered map; never blocks (default `true`) |
 | `preview` | clients only |
 
 Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails; a failed step reruns once, passing then is `flaky`.
@@ -104,7 +103,7 @@ bun run promote                    # the first release; again to run later landi
 ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
-- On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `systemd-run`, `memory-store`. Linux only
+- On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `systemd-run`, `memory-store`, `agent-worktree`. Linux only
 - Engine: with `engine: { url, token }` in `<home>/agents.yaml` read-only role children run as t3 threads; without it or if unreachable, on Pi in pi-slot hosts. The factory never starts the engine
 - The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set models first with `factory models.set`
 
@@ -119,6 +118,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/architects/<store>/` | the architect's state |
 | `<home>/scouts/<caller>/<id>/` | a scout's brief and report |
 | `<home>/threads/<engine session id>.json` | a thread's record, written before each run |
+| `<home>/sessions/<repo>/` | lone-task Pi sessions (default) |
 | `<home>/tool-server/` | the factory tool server's state |
 | `<home>/proofs/`, `land-hooks/` | gate proofs, `after_land` runs |
 | `<home>/deps/<plan>/` | shared read-only dependency checkouts |
@@ -137,13 +137,15 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 
 `defaults.yaml`'s `agents` sets the extensions every factory pi loads and per role the extension tools, hidden tools and prompt fragments; `<home>/agents.yaml` replaces each key it sets whole.
 
+An agent's session dir holds `system-prompt.md` and `contexts/`.
+
 Role files `roles/<role>.role.md` (scout, reviewer, orchestrator, architect) hold the fixed prompt (Pi and threads share it), the read-only built-in tools (`read`, `grep`, `find`, `ls`: the read-only guard), the `factory` tools served and the `handoff` schema (the typed result a thread ends with).
 
 The **tool server** is one per machine, started on demand by the first thread run, on a loopback port fixed in `<home>/tool-server/port`. A token sees only the tools its run was granted; each call is a child `src/agent-call.ts <tool> --session <id>`. Orchestrator threads resume across a wave's turns; the others end revoked.
 
 ## Run facts
 
-`src/base/run-facts.ts` appends the facts the insights read (layout: its header). A failed write is logged as a tool failure, never failing the work.
+`src/base/run-facts.ts` appends the facts the insights read (layout: its header). A failed write is a logged tool failure.
 
 ## Read more
 

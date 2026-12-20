@@ -26,13 +26,12 @@ const GREEN: TargetGate = { state: "green" };
 export const SYNC_DIFF_LINES = 400;
 
 /**
- * Whether `commit` of `target` may be synced. A commit no plan landed and no wave merged is proven (`baseProof`, a
+ * Whether `commit` of `target` may be synced. A commit no plan landed is proven (`baseProof`, which skips a wave's merge commit; a
  * passed, flaky or running proof reused) with `fallbackOrigin` told of its end: every commit the factory authored is
  * green already, so the author of an unproven commit is outside it.
  */
 export async function targetGate(repo: string, target: string, commit: string, fallbackOrigin: string | null, env: RunnerEnv): Promise<TargetGate> {
   const waves = await listWaves({ repo });
-  if (waves.some((wave) => wave.fold.merge?.to === commit)) return GREEN;
   if (await isLandedByPlan(waves, commit)) return GREEN;
   const red = await redProof(repo, commit);
   if (red !== undefined) return { state: "failing", proof: red.id, step: red.failing?.step ?? "" };
@@ -92,7 +91,7 @@ export interface SyncMessageInput {
  */
 export async function syncMessage({ cwd, from, to, files, conflicts }: SyncMessageInput): Promise<string> {
   const range = `${from.slice(0, 8)}..${to.slice(0, 8)}`;
-  const sections = [`The target's green commits ${range} were merged into your branch; they change files your work touches or imports.`];
+  const sections = [`The commits ${range} of your source branch were merged into your branch; they change files your work touches or imports.`];
   if (conflicts.length > 0) {
     sections.push(`Conflicts: these files hold conflict markers. Resolving them is the first work, before your own:\n${bulletList(conflicts)}`);
   }

@@ -146,9 +146,10 @@ async function affectedTask(wave: WaveFold, task: FoldedTask, views: ReadonlyMap
   return { key: task.key, files, conflicts };
 }
 
-/** The paths a task declared: its files, and the changed files under its declared directories (ending in `/`). */
+/** The paths a task declared: its files, and the changed files under its declared directories (ending in `/` or holding a changed file). */
 function declaredTouches(declared: readonly string[], changed: readonly string[]): string[] {
-  const directories = declared.filter((entry) => entry.endsWith("/"));
+  const isDirectory = (entry: string): boolean => entry.endsWith("/") || changed.some((path) => path.startsWith(`${entry}/`));
+  const directories = declared.filter(isDirectory).map((entry) => (entry.endsWith("/") ? entry : `${entry}/`));
   const underDirectory = changed.filter((path) => directories.some((directory) => path.startsWith(directory)));
-  return [...declared.filter((entry) => !entry.endsWith("/")), ...underDirectory];
+  return [...declared.filter((entry) => !isDirectory(entry)), ...underDirectory];
 }

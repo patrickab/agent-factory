@@ -274,8 +274,16 @@ export async function untoldTaskHandoffs(fold: WaveFold, events: readonly WaveEv
   return untoldHandoffs(events, handoffs);
 }
 
+export interface UntoldItems {
+  messages: ReturnType<typeof untoldMessages>;
+  contractChanges: ReturnType<typeof untoldContractChanges>;
+  handoffs: Awaited<ReturnType<typeof untoldTaskHandoffs>>;
+  syncMessages: string[];
+  isEmpty: boolean;
+}
+
 /** What the wave's orchestrator was not told yet: what its next turn is given, and what makes a building wave's relay due. */
-export async function untoldItems(fold: WaveFold, events: readonly WaveEvent[]) {
+export async function untoldItems(fold: WaveFold, events: readonly WaveEvent[]): Promise<UntoldItems> {
   const messages = untoldMessages(events);
   const contractChanges = untoldContractChanges(events, fold.id);
   const handoffs = await untoldTaskHandoffs(fold, events);
