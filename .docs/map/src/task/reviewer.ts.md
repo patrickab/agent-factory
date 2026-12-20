@@ -6,7 +6,7 @@ The reviewer child: shows the diff via read_diff, reads its verdict (Pi tool cal
 
 Consumes:
 - runRoleChild/rateLimitError, RoleRun.handoff (agents/role-child.ts)
-- connectEngine (base/engine.ts): whether the reviewer runs as a thread (no follow-up then)
+- agentEngine (base/engine.ts): whether the reviewer runs as a thread (no follow-up then)
 - TaskDiff (base/git.ts), GateData/ReviewStatus (task/state.ts)
 - Finding, UiCheck, UI_CHECK_RESULTS (answers.ts)
 - sessionFile (agents/agent-runs.ts)

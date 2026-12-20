@@ -118,12 +118,20 @@ test("a key of the machine file replaces the shipped value whole; the others sta
   });
 });
 
+test("engine.agents defaults to false and is read when set", async () => {
+  for (const [line, agents] of [["", false], ["  agents: true\n", true]] as const) {
+    await writeAgentsFile(`engine:\n  url: http://t3\n  token: secret\n${line}`);
+    expect(agentConfig().engine).toEqual({ url: "http://t3", token: "secret", agents });
+  }
+});
+
 test("an unknown key or a relative path in the machine file fails naming the file and the key", async () => {
   const invalid: [string, string][] = [
     ["readTools: [read]\n", "readTools"],
     ["extensions: [lens/index.ts]\n", "extensions"],
     ["fastPrompts:\n  coder: [rules/core.md]\n", "fastPrompts.coder"],
     ["hiddenTools: read\n", "hiddenTools"],
+    ["engine:\n  url: http://t3\n  token: secret\n  agents: yes please\n", "engine.agents"],
   ];
   for (const [text, key] of invalid) {
     await writeAgentsFile(text);

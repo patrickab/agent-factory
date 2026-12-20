@@ -1,7 +1,7 @@
 /**
  * The run of every read-only role child (reviewer, orchestrator, architect, scout): an agent that reads its folder,
  * never changes it. A run is its events, how it ended and, on a t3 thread, its typed handoff.
- * - With a t3 engine (`connectEngine`) a run is a thread of the role's file (`roles/<role>.role.md`, `runRole`), else
+ * - With agents on the t3 engine (`agentEngine`) a run is a thread of the role's file (`roles/<role>.role.md`, `runRole`), else
  *   an assignment of the slot's warm pi (`pi-slot-host.ts`); both run in a pi-slot (`withRoleSlot`) at a detached
  *   checkout, and a folder it changed is put back and the run reports what it changed (`edited`); the request's
  *   `dependencies` are the slot folder's `.deps` links
@@ -32,7 +32,7 @@ import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EngineError, loadRole, runRole, type Engine, type HarnessId, type Json, type JsonSchema, type ModelId, type Role, type SessionId, type TurnId, type TurnResult } from "harness-bridge";
 import type { ToolGrant, ToolServer } from "harness-bridge/tools";
-import { connectEngine } from "../base/engine.ts";
+import { agentEngine } from "../base/engine.ts";
 import { ROLES_DIR } from "./prompts.ts";
 import { revokeThread, threadRecordPath, TOOL_SERVER_NAME, toolServerFor, type ThreadRecord } from "./tool-server.ts";
 import { git, nulList, snapshotTree } from "../base/git.ts";
@@ -181,7 +181,7 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
  * - Null: cancelled between runs
  */
 export async function runRoleChild(role: ReadOnlyRole, input: RoleLaunch): Promise<RoleRun | null> {
-  const engine = await connectEngine(input.log);
+  const engine = await agentEngine(input.log);
   // A one-run role never resumes the thread of an earlier call: only one this call starts.
   const earlierThread = engine !== null && ONE_RUN_ROLES.has(role) ? await sessionThread({ dir: input.dir, id: input.sessionId }) : null;
   try {

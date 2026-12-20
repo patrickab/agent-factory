@@ -38,7 +38,7 @@ async function stopToolServer(): Promise<void> {
 async function restedThreadTask(request: string, settings: StoredSettings): Promise<{ repo: string; state: { state: string; reason: string } }> {
   const t3 = await startT3Server({ providerConfig: { "pi-bare": { binaryPath: await writeFakePiLauncher(mkdtempSync(join(caseDir, "fake-pi-"))) } } });
   try {
-    writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n`);
+    writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n  agents: true\n`);
     const modelsPath = join(caseDir, "agent", "factory", "models.yaml");
     writeFileSync(modelsPath, Bun.YAML.stringify([...(Bun.YAML.parse(readFileSync(modelsPath, "utf8")) as string[]), FAKE_PI_MODEL_ID]));
     const repo = makeRepo();

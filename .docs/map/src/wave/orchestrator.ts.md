@@ -2,11 +2,11 @@
 
 A wave's orchestrator: one resumed session per wave (Pi or t3 thread) for orchestrating, questions, rulings, relays.
 
-Launches orchestrator turns like the reviewer (`withRoleSlot` + `runRoleChild`) in a pi-slot at the wave branch's tip with the wave's `.deps` links, in the wave's own `orchestrator/` home, holding a turn lock. Builds the orchestrating brief (goal, tasks, plan document, contracts, earlier waves' contracts, running tasks, scouts) written to `brief.md`; other turns carry short prompts. Every turn is followed by what the orchestrator was not told yet (supervisor messages, contract changes, coders' handoffs, wave branch sync messages), recorded in one `told` event only if the turn settled. With a t3 engine the session is one thread per wave whose turns end with typed handoffs instead of the `orchestration_done` tool.
+Launches orchestrator turns like the reviewer (`withRoleSlot` + `runRoleChild`) in a pi-slot at the wave branch's tip with the wave's `.deps` links, in the wave's own `orchestrator/` home, holding a turn lock. Builds the orchestrating brief (goal, tasks, plan document, contracts, earlier waves' contracts, running tasks, scouts) written to `brief.md`; other turns carry short prompts. Every turn is followed by what the orchestrator was not told yet (supervisor messages, contract changes, coders' handoffs, wave branch sync messages), recorded in one `told` event only if the turn settled. When agents run on the t3 engine (engine.agents true) the session is one thread per wave whose turns end with typed handoffs instead of the `orchestration_done` tool.
 
 Consumes:
 - agents/role-child (runRoleChild, withRoleSlot, composedPrompt): the run and its `handoff`
-- base/engine connectEngine: whether the turn runs as a thread (adds the thread ending line)
+- base/engine agentEngine: whether the turn runs as a thread (adds the thread ending line)
 - contracts.ts readContract/contractNote/waveContractName
 - wave-record untoldMessages/untoldContractChanges/untoldHandoffs/untoldSyncMessages, DEFAULT_THINKING, OwnerNote
 - wave-store waveDir, appendWaveEvent, readWave, readWaveSyncs, waveSlotDependencies

@@ -2,13 +2,13 @@
 
 A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over.
 
-`nextReview` reviews the first started task resting `reviewing` whose round has no verdict and records a `task_review` event; `handOverVerdicts` delivers recorded verdicts as `/factory reviewed`. `reviewFit` is the one fit pass over the whole wave diff. On Pi both resume the wave's reviewer session (id = wave id); with a t3 engine each review is a fresh thread whose prompt carries earlier verdicts as text. Each runs in a pi-slot at the reviewed commit with the wave's `.deps` links; a task review whose change is user-visible runs there between the preview's start and stop (review-preview.ts). A change whose patch id an earlier round approved is approved again without a reviewer.
+`nextReview` reviews the first started task resting `reviewing` whose round has no verdict and records a `task_review` event; `handOverVerdicts` delivers recorded verdicts as `/factory reviewed`. `reviewFit` is the one fit pass over the whole wave diff. On Pi both resume the wave's reviewer session (id = wave id); when agents run on the t3 engine (engine.agents true) each review is a fresh thread whose prompt carries earlier verdicts as text. Each runs in a pi-slot at the reviewed commit with the wave's `.deps` links; a task review whose change is user-visible runs there between the preview's start and stop (review-preview.ts). A change whose patch id an earlier round approved is approved again without a reviewer.
 
 Consumes:
 - task/reviewer runReviewer, gatesSection, verdictEnding
 - review-preview.ts withTaskPreview, previewInstruction, recordedUiChecks
 - base/config loadTaskFiles: the role prompt at the wave's base, review_preview at the reviewed commit
-- base/engine connectEngine: thread or Pi form of the prompt
+- base/engine agentEngine: thread or Pi form of the prompt
 - agents/role-child withRoleSlot/composedPrompt, context-launcher compose, context-map taskMap
 - wave-store waveReviewsDir, appendWaveEvents, waveSlotDependencies
 - git helpers (changeId, taskBase, treeDiff); task session entries (factory-state entries with their timestamps) and task records

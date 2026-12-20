@@ -2,11 +2,11 @@
 
 Detached per-message process that runs a task's agent (Pi or t3 thread) in a pi-slot until the task rests.
 
-Entry `bun runner.ts <taskId> <sessionDir> <sessionId> <inboxPath> <role> <message>` (started by launch.ts `sendCommand`). `runTaskCommand` leases a pi-slot, records the agent launch, context and run facts, then either hands the run to `runThreadTask` (thread-task.ts) when a t3 engine is configured, or starts the agent in the slot's warm pi and feeds it inbox lines until it is idle and the task rests. Before releasing the lease it commits the task's work; on exit it pokes the task's wave and releases the task lock.
+Entry `bun runner.ts <taskId> <sessionDir> <sessionId> <inboxPath> <role> <message>` (started by launch.ts `sendCommand`). `runTaskCommand` leases a pi-slot, records the agent launch, context and run facts, then either hands the run to `runThreadTask` (thread-task.ts) when agents run on the t3 engine (engine.agents true), or starts the agent in the slot's warm pi and feeds it inbox lines until it is idle and the task rests. Before releasing the lease it commits the task's work; on exit it pokes the task's wave and releases the task lock.
 
 Consumes:
 - pi-slots acquireSlot, pi-slot-host startAgent/recordLaunch/isAssistantEnd
-- base/engine.ts connectEngine; thread-task.ts runThreadTask, LEAVES_REST
+- base/engine.ts agentEngine; thread-task.ts runThreadTask, LEAVES_REST
 - pi/task-session.ts sessionWave, retitleSessionTask (handed to the thread task)
 - plan/sync-facts.ts as a whole, handed to the thread task as its SyncFacts (the task tier may not import the plan tier)
 - tasks.ts readTask, session-inbox.ts, state.ts rebuild/isResting

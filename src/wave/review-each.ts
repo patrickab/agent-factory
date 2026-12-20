@@ -31,7 +31,7 @@ import { changeId, git, taskBase, treeDiff, type TaskDiff } from "../base/git.ts
 import { liveRunners, messageTask, type RunnerEnv } from "../task/launch.ts";
 import { composedPrompt, withRoleSlot, type ComposedPrompt } from "../agents/role-child.ts";
 import { gatesSection, runReviewer, STUB_PREFIX, verdictEnding, type ReviewerRun } from "../task/reviewer.ts";
-import { connectEngine } from "../base/engine.ts";
+import { agentEngine } from "../base/engine.ts";
 import type { Exec } from "../base/run.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import { sessionEntries } from "../task/session-inbox.ts";
@@ -192,7 +192,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const diff = await treeDiff(exec, fold.repo, since?.tree ?? base, tree);
   // A finding's `unchanged` claim is checked against the task's whole change, not the incremental diff.
   const changed = since === null ? diff.paths : (await git(exec, fold.repo, ["diff", "--name-only", base, tree])).split("\n").filter((path) => path !== "");
-  const isThread = (await connectEngine(deps.log)) !== null;
+  const isThread = (await agentEngine(deps.log)) !== null;
   const contracts = await contractsSection(fold, isThread);
   const followUps = followUpMessages(entries);
   // The gates of the task's last gated round: the state under review passed them.
@@ -234,7 +234,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
  * whole change (`diff`, against the target) behind `read_diff`. Null when cut short.
  */
 export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
-  const isThread = (await connectEngine(deps.log)) !== null;
+  const isThread = (await agentEngine(deps.log)) !== null;
   const contracts = await contractsSection(fold, isThread);
   const text = (lines: string[]): string => lines.join("\n").trim();
   const earlier = isThread

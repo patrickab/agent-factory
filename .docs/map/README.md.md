@@ -18,8 +18,8 @@ Provides:
 - Reference for state locations (tool-server ports/state files, <home>/supervisors/<session>.json, <home>/threads) and factory.yaml keys
 - Task gate runs get FACTORY_BASE and FACTORY_CHANGED; every other gate run gets neither
 - review_preview: fields, runs only around a task review touching user_visible, in the reviewer's slot
-- Engine rule: with engine {url, token} in agents.yaml every agent (read-only roles, coders, documenters) runs as a t3 thread, else on Pi unchanged
-- Coder threads: roles/coder.role.md, harnesses per tier (default pi-bare), runner holding run hooks, tool outbox drained at run end, task log of factory entries only, thread.json; views and cost read via harness-bridge without copies
+- Engine rule: engine {url, token} in agents.yaml serves the tool server and supervisor threads; only with agents: true do agents run as t3 threads, else (or unreachable) on Pi
+- Coder threads (engine.agents true): roles/coder.role.md, harnesses per tier (default pi-bare), runner holding run hooks, tool outbox drained at run end, task log of factory entries only, thread.json; views and cost read via harness-bridge without copies
 - Target sync: each branch merges its source; only the target is gated
 - Thread supervisor: CLI-only grants.issue/bind/revoke, supervisor kit server, wake line per notice look, digest at head of next answer
 

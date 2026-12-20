@@ -12,7 +12,7 @@
  * - Every run records its run facts (`recordLaunch`) before the agent starts: its system parts here, the plugin adds
  *   the role part and first message of a start (`ops.ts`); wave and plan from the task record
  * - A wave's task links the wave's cross-repository dependencies into its slot (`waveSlotDependencies`)
- * - With a t3 engine (`connectEngine`) the agent is a thread in the same slot, and this process runs the task flow the
+ * - With agents on the t3 engine (`agentEngine`) the agent is a thread in the same slot, and this process runs the task flow the
  *   factory plugin runs on Pi (`thread-task.ts`); run facts and records as on Pi
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
@@ -24,7 +24,7 @@ import { compose, factParts } from "../agents/context-launcher.ts";
 import { recordContext } from "../agents/agent-contexts.ts";
 import { acquireSlot, lookPiSlots, type PiSlot } from "../pool/pi-slots.ts";
 import { isAssistantEnd, recordLaunch, startAgent, type AgentRun, type Assignment, type PiEvent, type SlotWait } from "../pool/pi-slot-host.ts";
-import { connectEngine } from "../base/engine.ts";
+import { agentEngine } from "../base/engine.ts";
 import { retitleSessionTask, sessionWave } from "../pi/task-session.ts";
 import * as syncFacts from "../plan/sync-facts.ts";
 import { LEAVES_REST, runThreadTask } from "./thread-task.ts";
@@ -153,7 +153,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       const cacheShare = cacheHitRate(piUsage((event.message as { usage?: unknown }).usage));
       firstAnswerRecord = recordContext(contextSession, { type: "first_answer", cacheShare });
     };
-    const engine = await connectEngine((line) => console.error(`runner: ${line}`));
+    const engine = await agentEngine((line) => console.error(`runner: ${line}`));
     if (engine !== null) {
       const code = await runThreadTask(
         {

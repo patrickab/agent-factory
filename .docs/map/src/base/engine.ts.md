@@ -25,11 +25,22 @@ The t3 engine of this process, through `harness-bridge/t3` only: no t3 type reac
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`connectEngine`](#interface-connectEngine) | function | ×7 | ×8 | The engine of this process; null when it is not configured or cannot be reached. | `src/base/engine.ts:21-31` |
+| [`agentEngine`](#interface-agentEngine) | function | ×5 | ×6 | The engine agents run on as threads: null unless `engine.agents` is true and the engine is reached. | `src/base/engine.ts:23-30` |
+| [`connectEngine`](#interface-connectEngine) | function | ×2 | ×2 | The engine of this process; null when it is not configured or cannot be reached. | `src/base/engine.ts:39-49` |
+
+<a id="interface-agentEngine"></a>
+
+**`agentEngine`** · `src/base/engine.ts:23-30` · function · ×5 files · ×6 uses
+
+```ts
+export async function agentEngine(log: (line: string) => void): Promise<Engine | null>
+```
+
+The engine agents run on as threads: null unless `engine.agents` is true and the engine is reached.
 
 <a id="interface-connectEngine"></a>
 
-**`connectEngine`** · `src/base/engine.ts:21-31` · function · ×7 files · ×8 uses
+**`connectEngine`** · `src/base/engine.ts:39-49` · function · ×2 files · ×2 uses
 
 ```ts
 export function connectEngine(log: (line: string) => void): Promise<Engine | null>

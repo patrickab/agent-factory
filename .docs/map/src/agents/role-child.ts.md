@@ -2,10 +2,10 @@
 
 Runs every read-only role child in a leased pi-slot, as a t3 thread or on Pi, restoring any edit.
 
-withRoleSlot leases a slot, preferring the session's last one and pointing the session folder at it. runRoleChild connects the engine. With an engine a run is a t3 thread of roles/<role>.role.md (harness-bridge runRole) on the tier's harness, else an assignment of the slot host's warm pi. Rate-limit reruns, the detached-checkout check, the snapshot and put-back, the agent record, run facts and recorded context are the same on both paths. A thread run answers a typed handoff; when its turn ended its transcript is mapped to Pi events (thread-transcript.ts) and delivered to onEvent; nothing is written to a session file.
+withRoleSlot leases a slot, preferring the session's last one and pointing the session folder at it. runRoleChild asks agentEngine whether agents run on the engine. With it a run is a t3 thread of roles/<role>.role.md (harness-bridge runRole) on the tier's harness, else an assignment of the slot host's warm pi. Rate-limit reruns, the detached-checkout check, the snapshot and put-back, the agent record, run facts and recorded context are the same on both paths. A thread run answers a typed handoff; when its turn ended its transcript is mapped to Pi events (thread-transcript.ts) and delivered to onEvent; nothing is written to a session file.
 
 Consumes:
-- connectEngine from src/base/engine.ts; threadHarness from src/base/settings.ts
+- agentEngine from src/base/engine.ts (engine only with engine.agents true); threadHarness from src/base/settings.ts
 - loadRole, runRole, EngineError and engine types from harness-bridge; ToolServer and ToolGrant types from harness-bridge/tools
 - transcriptItems, piMessages, piEvents from src/agents/thread-transcript.ts
 - toolServerFor, revokeThread, threadRecordPath, TOOL_SERVER_NAME from src/agents/tool-server.ts

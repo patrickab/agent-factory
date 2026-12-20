@@ -95,7 +95,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `systemd-run`, `memory-store`, `agent-worktree`; Linux
-- Engine: with `engine: { url, token }` in `<home>/agents.yaml` every agent runs as a t3 thread; else, or if unreachable, on Pi (unchanged). The factory never starts the engine
+- Engine: `engine: { url, token }` in `<home>/agents.yaml` serves the tool server and supervisor threads; with `agents: true` agents are t3 threads, else (or unreachable) on Pi. The factory never starts the engine
 - The target branch needs a committed `factory.yaml` (`/factory init` drafts one)
 
 ## Where state lives
@@ -125,7 +125,7 @@ Role files `roles/<role>.role.md` hold a reading role's fixed prompt (Pi and thr
 
 The **tool server** (one per machine, started on demand, port in `<home>/tool-server/port`) serves a run's token only its granted tools, each call in a child `src/agent-call.ts`. Orchestrator and coder threads resume across turns; others end revoked.
 
-**Coder threads** (`engine` set; the Pi path is otherwise unchanged):
+**Coder threads** (`engine.agents` true; the Pi path is otherwise unchanged):
 - `roles/coder.role.md` is the coder's and documenter's prompt, built-in and served tools (no `handoff`, no factory Pi extension)
 - Harness per tier: `harnesses` in `agents.yaml` (tier → harness id, default `pi-bare`) for every thread
 - The task runner steers the one thread through harness-bridge run hooks: a write outside the worktree is denied, `outputStopTokens` stops the round, and at a run end it syncs the target and runs the round's pipeline (gates, review, merge) as on Pi, then continues the thread or ends

@@ -323,7 +323,7 @@ async function stopToolServer(): Promise<void> {
 test("an orchestrating turn as a thread ends with its closing handoff, its decisions in the wave contract", async () => {
   const t3 = await startT3Server({ providerConfig: { "pi-bare": { binaryPath: await writeFakePiLauncher(mkdtempSync(join(caseDir, "fake-pi-"))) } } });
   try {
-    writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n`);
+    writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n  agents: true\n`);
     const handoff = {
       summary: "THREAD-SUMMARY",
       decisions: [{ decision: "THREAD-DECISION", reason: "THREAD-REASON" }],

@@ -60,7 +60,7 @@ import { untoldContractChanges, untoldHandoffs, untoldMessages, untoldSyncMessag
 import { waveDir, appendWaveEvent, readWave, readWaveSyncs, waveSlotDependencies } from "./wave-store.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 import type { Json, JsonSchema } from "harness-bridge";
-import { connectEngine } from "../base/engine.ts";
+import { agentEngine } from "../base/engine.ts";
 
 export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
 export const ORCHESTRATOR_PLAN_ENV = ROLES.orchestrator.planValue;
@@ -362,7 +362,7 @@ async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise
  */
 async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; subject: OrchestratorTurn; prompt: (folder: string, map: MapContext) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null; handoff?: ThreadHandoff }, deps: TurnDeps): Promise<TurnRun | null> {
   const handoff = turn.handoff ?? CLOSING_HANDOFF;
-  const isThread = (await connectEngine(deps.log)) !== null;
+  const isThread = (await agentEngine(deps.log)) !== null;
   const endingSection = isThread ? ["", handoff.ending] : [];
   const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });

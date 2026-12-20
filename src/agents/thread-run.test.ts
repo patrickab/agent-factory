@@ -80,7 +80,7 @@ test(
   async () => {
     const t3 = await startT3Server({ providerConfig: { "pi-bare": { binaryPath: await writeFakePiLauncher(mkdtempSync(join(caseDir, "fake-pi-"))) } } });
     try {
-      writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n`);
+      writeFileSync(agentConfigPath(), `engine:\n  url: ${t3.url}\n  token: ${t3.token}\n  agents: true\n`);
       const prompt = fakePiPrompt(
         callServerTool("factory", "bash", { command: 'printf %s "$FACTORY_SCOUT_ID"' }),
         writeFileToolCall("stray.txt", "an edit"),

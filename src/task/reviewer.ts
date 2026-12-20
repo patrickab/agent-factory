@@ -16,7 +16,7 @@ import type { TaskDiff } from "../base/git.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import { rateLimitError, runRoleChild, type RoleLaunch, type RoleRun } from "../agents/role-child.ts";
-import { connectEngine } from "../base/engine.ts";
+import { agentEngine } from "../base/engine.ts";
 import { UI_CHECK_RESULTS, type AgentLaunch, type Finding, type Severity, type UiCheck, type UiCheckResult, type Usage } from "../answers.ts";
 import type { GateData, ReviewStatus } from "./state.ts";
 import { addUsage, isRecord, NO_USAGE, piUsage } from "../base/util.ts";
@@ -236,7 +236,7 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
   if (first === null) return abortedRun(input.agent);
   const firstOutput = runOutput(first);
   // A thread is gone after its run, and its turn already failed when its handoff missed the schema.
-  const isThread = (await connectEngine(input.log)) !== null;
+  const isThread = (await agentEngine(input.log)) !== null;
   const isFollowUpDue = !isThread && isVerdictMissing(first, firstOutput, input);
   const last = isFollowUpDue ? await runRoleChild("reviewer", { ...input, values, prompt: VERDICT_FOLLOW_UP, promptParts: undefined }) : first;
   if (last === null) return abortedRun(input.agent);

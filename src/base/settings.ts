@@ -117,7 +117,8 @@ export function agentDir(): string {
  * - `readingTools`: loaded tools every role with an `otherTools` list sees beside it
  * - `hiddenTools`: tools no role sees
  * - `prompts`, `fastPrompts`: per role the fragment files leading its (fast-lane) system prompt
- * - `engine`: the machine's t3 engine (`base/engine.ts`); absent: agents run on Pi
+ * - `engine`: the machine's t3 engine (`base/engine.ts`): tool server, supervisor threads, transcripts; `agents: true`
+ *   also runs every agent as a thread, else agents run on Pi
  * - `harnesses`: tier -> harness id of the threads the factory starts (`threadHarness`); absent: pi-bare
  */
 export interface AgentConfig {
@@ -130,7 +131,7 @@ export interface AgentConfig {
   harnesses?: Partial<Record<Tier, string>>;
 }
 
-export type EngineConfig = { url: string; token: string };
+export type EngineConfig = { url: string; token: string; agents: boolean };
 
 const DEFAULT_THREAD_HARNESS = "pi-bare";
 
@@ -191,8 +192,10 @@ function stringList(value: unknown, name: string): string[] {
 
 function engineConfig(value: unknown, name: string): EngineConfig {
   const isEngineConfig = isRecord(value) && typeof value.url === "string" && typeof value.token === "string";
-  if (!isEngineConfig) throw new Error(`${name} must be a map of url and token, both strings`);
-  return { url: value.url as string, token: value.token as string };
+  if (!isEngineConfig) throw new Error(`${name} must be a map of url and token, both strings, and optional agents`);
+  const agents = value.agents ?? false;
+  if (typeof agents !== "boolean") throw new Error(`${name}.agents must be true or false`);
+  return { url: value.url as string, token: value.token as string, agents };
 }
 
 function tierHarnesses(value: unknown, name: string): Partial<Record<Tier, string>> {
