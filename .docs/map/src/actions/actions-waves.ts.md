@@ -2,7 +2,7 @@
 
 waves.* actions: start, add, get, table, list, retry, cancel, remove, message, update.
 
-Turns params into typed input for the wave steps (wave-declare, wave-update, wave-retry, wave-cancel, wave-remove, wave-message) and formats answers via views/wave-answers.ts. `start`/`update` get the plan's steps (WAVE_PLAN_STEPS); `retry` gets waveRetryBase so a plan wave syncs its plan's target first. `start` and `add` are repair-marked (callable, not in the supervisor's factory tool). `list` is a published answer (waves.list with version); default window open waves + last 24 h, `all` for history. `table` answers a wave's agent table on demand.
+Turns params into typed input for the wave steps (wave-declare, wave-update, wave-retry, wave-cancel, wave-remove, wave-message) and formats answers via views/wave-answers.ts. `start`/`update` get the plan's steps (WAVE_PLAN_STEPS); `retry` gets waveRetryBase so a plan wave syncs its plan's target first. `add` is repair-marked (callable, not in the supervisor's factory tool); `start` is offered to the supervisor. `list` is a published answer (waves.list with version); default window open waves + last 24 h, `all` for history. `table` answers a wave's agent table on demand.
 
 Consumes:
 - declareWave, addWaveTasks from src/wave/wave-declare.ts
@@ -10,7 +10,7 @@ Consumes:
 - retryWave, cancelWave, removeWaveWithTasks, messageOrchestrator from src/wave
 - WAVE_PLAN_STEPS, waveRetryBase from src/plan/plan-store.ts
 - listWaveAnswer, waveDetail from src/views/wave-answers.ts
-- waveTable from src/wave/wave-table.ts (the one table builder) and findWave to resolve an id prefix
+- waveTable from src/wave/wave-table.ts (the one table builder) and findWave to resolve an id, prefix or tag
 - waveTableCard from src/views/cards.ts
 - waveCause, orchestratorQuestionCause from src/notify/decisions.ts
 
@@ -20,6 +20,7 @@ Provides:
 Invariants:
 - waves.list shape is a published answer: change additively or raise ANSWER_VERSIONS
 - waves.table names its param `wave` so an orchestrator's call is forced onto its own wave (factory-tool.ts onOwnWave)
+- Every wave param accepts an id, a unique id prefix or a tag; the wave steps resolve it through findWave
 
 ## Directory
 
@@ -54,11 +55,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`WAVES`](#interface-WAVES) | constant | ×1 | ×1 |  | `src/actions/actions-waves.ts:28-198` |
+| [`WAVES`](#interface-WAVES) | constant | ×1 | ×1 |  | `src/actions/actions-waves.ts:28-197` |
 
 <a id="interface-WAVES"></a>
 
-**`WAVES`** · `src/actions/actions-waves.ts:28-198` · constant · ×1 files · ×1 uses
+**`WAVES`** · `src/actions/actions-waves.ts:28-197` · constant · ×1 files · ×1 uses
 
 ```ts
 export const WAVES

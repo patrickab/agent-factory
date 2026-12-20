@@ -58,7 +58,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`toolError`](#interface-toolError) | constant | ×7 | ×21 |  | `src/pi/tool.ts:28` |
+| [`toolError`](#interface-toolError) | constant | ×7 | ×22 |  | `src/pi/tool.ts:28` |
 | [`toolText`](#interface-toolText) | constant | ×6 | ×23 | A Pi tool's text result, and its error form. | `src/pi/tool.ts:27` |
 | [`factoryCall`](#interface-factoryCall) | function | ×4 | ×13 | Runs one core action in the checkout's CLI (`--call`); throws the core's `FactoryError`. | `src/pi/tool.ts:103-110` |
 | [`registerFactoryTool`](#interface-registerFactoryTool) | function | ×2 | ×8 | `view`: the session's card switch (`registerCardRenderers`), shared with the notices. `exposure`: a supervisor session… | `src/pi/tool.ts:128-168` |
@@ -73,7 +73,7 @@ Invariants:
 
 <a id="interface-toolError"></a>
 
-**`toolError`** · `src/pi/tool.ts:28` · constant · ×7 files · ×21 uses
+**`toolError`** · `src/pi/tool.ts:28` · constant · ×7 files · ×22 uses
 
 ```ts
 export const toolError

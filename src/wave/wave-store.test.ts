@@ -94,6 +94,12 @@ describe("wave records", () => {
     expect((await listWaves()).map((wave) => wave.declaration.id)).toEqual([rewritten]);
   });
 
+  test("waves declared in the same millisecond are listed by id", async () => {
+    const ids = [uuid(32), uuid(31), uuid(33)];
+    for (const [index, id] of ids.entries()) await createWave(declaration(id, { tag: `t/${index}`, createdAt: "2026-01-01T00:00:00.000Z" }));
+    expect((await listWaves({ scope: "all" })).map((wave) => wave.declaration.id)).toEqual([...ids].sort());
+  });
+
   test("concurrent compare-and-appends of two processes each decide from the fold with every earlier append in it", async () => {
     await createWave(declaration(ONE));
     const appendsPerProcess = 10;

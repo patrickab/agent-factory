@@ -139,7 +139,11 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
     // Judged from the waves checked above: a wave declared since is still open, the landing must not cover it.
     const landedAt = plan.landed?.at;
     const isLandedAlready = landedAt !== undefined && waves.every((wave) => wave.declaration.createdAt <= landedAt);
-    if (!isLandedAlready) await appendPlanEvent(plan.plan, { kind: "landed", target, commit: landedTip });
+    if (!isLandedAlready) {
+      // The new event covers every wave declared before it: their owner notes are written first.
+      await appendOwnerNotes(plan.plan, newlyCoveredWaves(plan, waves));
+      await appendPlanEvent(plan.plan, { kind: "landed", target, commit: landedTip });
+    }
     return { plan: plan.plan, branch: plan.branch, target, commit: landedTip, alreadyLanded: true };
   }
   const slot = nextFixSlot(plan, waves);

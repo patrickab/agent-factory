@@ -97,7 +97,8 @@ export function groupBlockedTasks(pending: readonly Notice[], tasks: readonly Ta
     let rest = sameCause;
     while (rest.length > 0) {
       const windowEnd = Date.parse(rest[0].at ?? "") + BLOCK_GROUP_WINDOW_MS;
-      const group = rest.filter((each) => Date.parse(each.at ?? "") < windowEnd);
+      // The first always belongs: an unparsable `at` would otherwise make an empty group and loop forever.
+      const group = [rest[0], ...rest.slice(1).filter((each) => Date.parse(each.at ?? "") < windowEnd)];
       rest = rest.slice(group.length);
       const members = group.map((each) => blockKeys.get(each.key)!);
       const isOthersAtWork = tasks.some((task) => task.repo === members[0].repo && !members.includes(task) && isAtWork(task));

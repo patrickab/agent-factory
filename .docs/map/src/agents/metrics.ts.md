@@ -54,7 +54,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`sumKnown`](#interface-sumKnown) | function | ×8 | ×16 | The sum of the known values; null when none is known. | `src/agents/metrics.ts:62-65` |
+| [`sumKnown`](#interface-sumKnown) | function | ×7 | ×15 | The sum of the known values; null when none is known. | `src/agents/metrics.ts:62-65` |
 | [`cost`](#interface-cost) | function | ×6 | ×16 | The runs' known costs summed; null when none is known. A run of unknown usage is never summed as 0: `unknownRuns` names… | `src/agents/metrics.ts:78-80` |
 | [`callUsage`](#interface-callUsage) | function | ×4 | ×4 | The usage of the model call `entry` holds, null for any other entry. | `src/agents/metrics.ts:31-33` |
 | [`runsUsage`](#interface-runsUsage) | function | ×4 | ×5 | The known usages summed; null when none is known. | `src/agents/metrics.ts:73-75` |
@@ -80,7 +80,7 @@ Invariants:
 
 <a id="interface-sumKnown"></a>
 
-**`sumKnown`** · `src/agents/metrics.ts:62-65` · function · ×8 files · ×16 uses
+**`sumKnown`** · `src/agents/metrics.ts:62-65` · function · ×7 files · ×15 uses
 
 ```ts
 export function sumKnown(values: readonly (number | null)[]): number | null

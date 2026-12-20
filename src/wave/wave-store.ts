@@ -252,8 +252,8 @@ export async function readWave(id: string): Promise<WaveFile> {
 }
 
 /**
- * The waves `filter` chooses (`WaveFilter`), oldest first; waves declared in the same millisecond by id,
- * never in the varying order the directories are read in. A wave whose link dangles is left out.
+ * The waves `filter` chooses (`WaveFilter`), oldest first; waves declared in the same millisecond by id (stable, not
+ * their declaration order), never in the varying order the directories are read in. A wave whose link dangles is left out.
  */
 export async function listWaves(filter: WaveFilter = {}): Promise<WaveFile[]> {
   const chosen = await chosenWaves(filter);

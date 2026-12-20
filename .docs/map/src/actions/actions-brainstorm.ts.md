@@ -43,11 +43,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`BRAINSTORM`](#interface-BRAINSTORM) | constant | ×1 | ×1 |  | `src/actions/actions-brainstorm.ts:49-137` |
+| [`BRAINSTORM`](#interface-BRAINSTORM) | constant | ×1 | ×1 |  | `src/actions/actions-brainstorm.ts:49-138` |
 
 <a id="interface-BRAINSTORM"></a>
 
-**`BRAINSTORM`** · `src/actions/actions-brainstorm.ts:49-137` · constant · ×1 files · ×1 uses
+**`BRAINSTORM`** · `src/actions/actions-brainstorm.ts:49-138` · constant · ×1 files · ×1 uses
 
 ```ts
 export const BRAINSTORM

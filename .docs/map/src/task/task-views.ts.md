@@ -82,7 +82,7 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`TaskView`](#interface-TaskView) | interface | ×16 | ×37 | A task as every client sees it. `running`: a live runner holds the task. | `src/task/task-views.ts:26-102` |
+| [`TaskView`](#interface-TaskView) | interface | ×16 | ×46 | A task as every client sees it. `running`: a live runner holds the task. | `src/task/task-views.ts:26-102` |
 | [`readScouts`](#interface-readScouts) | function | ×5 | ×6 | The scouts started for `caller`, oldest first; their sessions from the caller's agent records. | `src/task/task-views.ts:248-258` |
 | [`sessionSummary`](#interface-sessionSummary) | function | ×4 | ×4 | The summary of the session file `sessionPath` (none: empty), parsed again only when its size or mtime changed. A… | `src/task/task-views.ts:219-242` |
 | [`refusal`](#interface-refusal) | function | ×3 | ×3 | Why the task refuses `action`, null when it takes it: the one check of each task action, which its handler throws and… | `src/task/task-views.ts:360-389` |
@@ -106,7 +106,7 @@ State:
 
 <a id="interface-TaskView"></a>
 
-**`TaskView`** · `src/task/task-views.ts:26-102` · interface · ×16 files · ×37 uses
+**`TaskView`** · `src/task/task-views.ts:26-102` · interface · ×16 files · ×46 uses
 
 ```ts
 export interface TaskView

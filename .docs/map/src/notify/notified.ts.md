@@ -15,6 +15,7 @@ Provides:
 Invariants:
 - Claim is written before the send: a crash loses at most one sending, never doubles one
 - A key's first line is its delivery, more are reminders
+- A notice's `covers` keys are claimed with its key, all or none: one already sent leaves the notice out, unclaimed keys return in a later look
 
 ## Directory
 
@@ -34,25 +35,26 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`claimNotices`](#interface-claimNotices) | function | ×2 | ×3 | Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and… | `src/notify/notified.ts:39-48` |
-| [`Sending`](#interface-Sending) | type | ×1 | ×1 | How often a notice was sent and when, first and last (epoch ms). | `src/notify/notified.ts:23` |
-| [`readDelivered`](#interface-readDelivered) | function | ×1 | ×1 |  | `src/notify/notified.ts:25-33` |
-| [`notifiedPath`](#interface-notifiedPath) | function | ×0 | ×0 |  | `src/notify/notified.ts:14-16` |
+| [`claimNotices`](#interface-claimNotices) | function | ×2 | ×3 | Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and… | `src/notify/notified.ts:41-52` |
+| [`Sending`](#interface-Sending) | type | ×1 | ×2 | How often a notice was sent and when, first and last (epoch ms). | `src/notify/notified.ts:24` |
+| [`readDelivered`](#interface-readDelivered) | function | ×1 | ×1 |  | `src/notify/notified.ts:26-34` |
+| [`notifiedPath`](#interface-notifiedPath) | function | ×0 | ×0 |  | `src/notify/notified.ts:15-17` |
 
 <a id="interface-claimNotices"></a>
 
-**`claimNotices`** · `src/notify/notified.ts:39-48` · function · ×2 files · ×3 uses
+**`claimNotices`** · `src/notify/notified.ts:41-52` · function · ×2 files · ×3 uses
 
 ```ts
-export async function claimNotices<N extends Pick<Notice, "key"> & { sent?: number }>(notices: readonly N[]): Promise<N[]>
+export async function claimNotices<N extends Pick<Notice, "key" | "covers"> & { sent?: number }>(notices: readonly N[]): Promise<N[]>
 ```
 
 Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and
-answers them, in order; one sent meanwhile by another session is left out.
+answers them, in order; one sent meanwhile by another session is left out. A notice's `covers` are first sendings
+claimed with its key: one of them sent already leaves the notice out.
 
 <a id="interface-Sending"></a>
 
-**`Sending`** · `src/notify/notified.ts:23` · type · ×1 files · ×1 uses
+**`Sending`** · `src/notify/notified.ts:24` · type · ×1 files · ×2 uses
 
 ```ts
 export type Sending
@@ -62,7 +64,7 @@ How often a notice was sent and when, first and last (epoch ms).
 
 <a id="interface-readDelivered"></a>
 
-**`readDelivered`** · `src/notify/notified.ts:25-33` · function · ×1 files · ×1 uses
+**`readDelivered`** · `src/notify/notified.ts:26-34` · function · ×1 files · ×1 uses
 
 ```ts
 export async function readDelivered(): Promise<Map<string, Sending>>
@@ -70,7 +72,7 @@ export async function readDelivered(): Promise<Map<string, Sending>>
 
 <a id="interface-notifiedPath"></a>
 
-**`notifiedPath`** · `src/notify/notified.ts:14-16` · function · ×0 files · ×0 uses
+**`notifiedPath`** · `src/notify/notified.ts:15-17` · function · ×0 files · ×0 uses
 
 ```ts
 export function notifiedPath(): string

@@ -87,10 +87,10 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`RunnerEnv`](../base/spawn.ts.md#interface-RunnerEnv) | re-export | ×14 | ×27 | from src/base/spawn.ts | `src/task/launch.ts:37` |
+| [`RunnerEnv`](../base/spawn.ts.md#interface-RunnerEnv) | re-export | ×14 | ×29 | from src/base/spawn.ts | `src/task/launch.ts:37` |
 | [`liveRunners`](#interface-liveRunners) | function | ×6 | ×6 | The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. | `src/task/launch.ts:381-384` |
+| [`messageTask`](#interface-messageTask) | function | ×5 | ×5 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:315-373` |
 | [`localBranchExists`](#interface-localBranchExists) | function | ×4 | ×4 |  | `src/task/launch.ts:39-42` |
-| [`messageTask`](#interface-messageTask) | function | ×4 | ×4 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:315-373` |
 | [`stopRunners`](#interface-stopRunners) | function | ×4 | ×4 | Ends the task's runners (SIGTERM: the runner aborts its run and frees its pi-slot). | `src/task/launch.ts:387-389` |
 | [`deleteTask`](#interface-deleteTask) | function | ×3 | ×3 | Removes the task's own branch (through git), its record, its runner log, its lock and its inbox. The session file stays. | `src/task/launch.ts:417-424` |
 | [`requireTarget`](#interface-requireTarget) | function | ×3 | ×3 | Refuses a `branch` that does not exist in `repo` or holds no committed `factory.yaml`. | `src/task/launch.ts:45-50` |
@@ -112,7 +112,7 @@ Facts:
 
 <a id="interface-RunnerEnv"></a>
 
-**`RunnerEnv`** · `src/task/launch.ts:37` · re-export · ×14 files · ×27 uses
+**`RunnerEnv`** · `src/task/launch.ts:37` · re-export · ×14 files · ×29 uses
 
 Defined in [`src/base/spawn.ts`](../base/spawn.ts.md#interface-RunnerEnv)
 
@@ -126,17 +126,9 @@ export async function liveRunners(record: Pick<TaskRecord, "id" | "sessionId">):
 
 The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list.
 
-<a id="interface-localBranchExists"></a>
-
-**`localBranchExists`** · `src/task/launch.ts:39-42` · function · ×4 files · ×4 uses
-
-```ts
-export async function localBranchExists(repo: string, branch: string): Promise<boolean>
-```
-
 <a id="interface-messageTask"></a>
 
-**`messageTask`** · `src/task/launch.ts:315-373` · function · ×4 files · ×4 uses
+**`messageTask`** · `src/task/launch.ts:315-373` · function · ×5 files · ×5 uses
 
 ```ts
 export async function messageTask(record: TaskRecord, text: string, env?: RunnerEnv): Promise<void>
@@ -151,6 +143,14 @@ keeps Pi open for a line it holds, so a line already in the inbox is left there 
 (`refused`, one sentence) while the task merges (line not yet appended), before it has a state, or when it is final
 (a line appended meanwhile is taken back), a `busy` FactoryError while another holds its lock; a line already
 appended is never refused, it goes with the next runner. A done task outside a wave is not final here: it runs again.
+
+<a id="interface-localBranchExists"></a>
+
+**`localBranchExists`** · `src/task/launch.ts:39-42` · function · ×4 files · ×4 uses
+
+```ts
+export async function localBranchExists(repo: string, branch: string): Promise<boolean>
+```
 
 <a id="interface-stopRunners"></a>
 

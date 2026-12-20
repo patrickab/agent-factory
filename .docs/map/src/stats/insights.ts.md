@@ -38,8 +38,8 @@ The `insights` answer (contract insights-answer): what the waves' tables hold, a
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`InsightWave`](#interface-InsightWave) | type | ×5 | ×19 | One wave as the core reads it. `began`/`ended` ISO, `ended` null while it runs; `titles`: its tasks' titles by key. | `src/stats/insights.ts:34-45` |
-| [`insights`](#interface-insights) | function | ×1 | ×1 | The `insights` answer: every final wave with a kept record, or the wave `wave` (an id or its prefix; `not_found` when… | `src/stats/insights.ts:93-104` |
-| [`insightsOf`](#interface-insightsOf) | function | ×1 | ×1 | The `Insights` of `input`'s waves. | `src/stats/insights.ts:60-90` |
+| [`insights`](#interface-insights) | function | ×1 | ×1 | The `insights` answer: every final wave with a kept record, or the wave `wave` (an id or its prefix; `not_found` when… | `src/stats/insights.ts:94-105` |
+| [`insightsOf`](#interface-insightsOf) | function | ×1 | ×1 | The `Insights` of `input`'s waves. | `src/stats/insights.ts:60-91` |
 | [`InsightsInput`](#interface-InsightsInput) | type | ×0 | ×0 | `at`: ISO, now; a live wave's wall time runs to it. `facts`: the scope's run facts; `failures`: the scope's… | `src/stats/insights.ts:52` |
 | [`PlanLanding`](#interface-PlanLanding) | type | ×0 | ×0 | A landed plan store and when it landed (ISO). | `src/stats/insights.ts:47` |
 
@@ -55,7 +55,7 @@ One wave as the core reads it. `began`/`ended` ISO, `ended` null while it runs; 
 
 <a id="interface-insights"></a>
 
-**`insights`** · `src/stats/insights.ts:93-104` · function · ×1 files · ×1 uses
+**`insights`** · `src/stats/insights.ts:94-105` · function · ×1 files · ×1 uses
 
 ```ts
 export async function insights(wave?: string): Promise<Insights>
@@ -65,7 +65,7 @@ The `insights` answer: every final wave with a kept record, or the wave `wave` (
 
 <a id="interface-insightsOf"></a>
 
-**`insightsOf`** · `src/stats/insights.ts:60-90` · function · ×1 files · ×1 uses
+**`insightsOf`** · `src/stats/insights.ts:60-91` · function · ×1 files · ×1 uses
 
 ```ts
 export function insightsOf(input: InsightsInput): Insights

@@ -42,6 +42,7 @@ Invariants:
 - [`src/pi/tool.ts`](../pi/tool.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
+- [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
 - [`src/views/plan-card.ts`](../views/plan-card.ts.md)
 - [`src/wave/wave-process.ts`](../wave/wave-process.ts.md)
@@ -52,20 +53,20 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`card`](#interface-card) | function | ×17 | ×56 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
-| [`FactoryCard`](#interface-FactoryCard) | interface | ×13 | ×53 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
-| [`CardRow`](#interface-CardRow) | type | ×3 | ×11 |  | `src/base/card.ts:9` |
-| [`CardTask`](#interface-CardTask) | type | ×3 | ×5 | A wave's task; `commit` the one it landed, absent when it landed none. | `src/base/card.ts:14` |
-| [`CardFinding`](#interface-CardFinding) | type | ×2 | ×4 |  | `src/base/card.ts:10` |
-| [`CardSpecification`](#interface-CardSpecification) | type | ×2 | ×3 | One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. | `src/base/card.ts:16-27` |
-| [`CardCommit`](#interface-CardCommit) | type | ×1 | ×1 | A commit: `sha` short (8 characters), `subject` its subject line. | `src/base/card.ts:12` |
+| [`card`](#interface-card) | function | ×17 | ×58 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`FactoryCard`](#interface-FactoryCard) | interface | ×13 | ×56 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
+| [`CardRow`](#interface-CardRow) | type | ×3 | ×12 |  | `src/base/card.ts:9` |
+| [`CardFinding`](#interface-CardFinding) | type | ×2 | ×5 |  | `src/base/card.ts:10` |
+| [`CardTask`](#interface-CardTask) | type | ×2 | ×3 | A wave's task; `commit` the one it landed, absent when it landed none. | `src/base/card.ts:14` |
 | [`CardKind`](#interface-CardKind) | type | ×1 | ×2 | The card model: the one view model of every factory event (contract `cards`), its types and `card()`, which builds one.… | `src/base/card.ts:7` |
-| [`CardSection`](#interface-CardSection) | type | ×1 | ×2 | One section of a plan's summary; `items` is never empty. | `src/base/card.ts:29` |
-| [`CardTone`](#interface-CardTone) | type | ×1 | ×4 |  | `src/base/card.ts:8` |
+| [`CardSection`](#interface-CardSection) | type | ×1 | ×4 | One section of a plan's summary; `items` is never empty. | `src/base/card.ts:29` |
+| [`CardSpecification`](#interface-CardSpecification) | type | ×1 | ×1 | One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. | `src/base/card.ts:16-27` |
+| [`CardTone`](#interface-CardTone) | type | ×1 | ×5 |  | `src/base/card.ts:8` |
+| [`CardCommit`](#interface-CardCommit) | type | ×0 | ×0 | A commit: `sha` short (8 characters), `subject` its subject line. | `src/base/card.ts:12` |
 
 <a id="interface-card"></a>
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×56 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×58 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard
@@ -75,7 +76,7 @@ The card with no undefined field, no empty list and no empty text, inside its sp
 
 <a id="interface-FactoryCard"></a>
 
-**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×53 uses
+**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×56 uses
 
 ```ts
 export interface FactoryCard
@@ -85,49 +86,29 @@ Version 1 (contract `cards`). A renderer ignores fields it does not know.
 
 <a id="interface-CardRow"></a>
 
-**`CardRow`** · `src/base/card.ts:9` · type · ×3 files · ×11 uses
+**`CardRow`** · `src/base/card.ts:9` · type · ×3 files · ×12 uses
 
 ```ts
 export type CardRow
 ```
 
+<a id="interface-CardFinding"></a>
+
+**`CardFinding`** · `src/base/card.ts:10` · type · ×2 files · ×5 uses
+
+```ts
+export type CardFinding
+```
+
 <a id="interface-CardTask"></a>
 
-**`CardTask`** · `src/base/card.ts:14` · type · ×3 files · ×5 uses
+**`CardTask`** · `src/base/card.ts:14` · type · ×2 files · ×3 uses
 
 ```ts
 export type CardTask
 ```
 
 A wave's task; `commit` the one it landed, absent when it landed none.
-
-<a id="interface-CardFinding"></a>
-
-**`CardFinding`** · `src/base/card.ts:10` · type · ×2 files · ×4 uses
-
-```ts
-export type CardFinding
-```
-
-<a id="interface-CardSpecification"></a>
-
-**`CardSpecification`** · `src/base/card.ts:16-27` · type · ×2 files · ×3 uses
-
-```ts
-export type CardSpecification
-```
-
-One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`.
-
-<a id="interface-CardCommit"></a>
-
-**`CardCommit`** · `src/base/card.ts:12` · type · ×1 files · ×1 uses
-
-```ts
-export type CardCommit
-```
-
-A commit: `sha` short (8 characters), `subject` its subject line.
 
 <a id="interface-CardKind"></a>
 
@@ -144,7 +125,7 @@ The cards of each event and their text live in `views/cards.ts`; every area may 
 
 <a id="interface-CardSection"></a>
 
-**`CardSection`** · `src/base/card.ts:29` · type · ×1 files · ×2 uses
+**`CardSection`** · `src/base/card.ts:29` · type · ×1 files · ×4 uses
 
 ```ts
 export type CardSection
@@ -152,10 +133,30 @@ export type CardSection
 
 One section of a plan's summary; `items` is never empty.
 
+<a id="interface-CardSpecification"></a>
+
+**`CardSpecification`** · `src/base/card.ts:16-27` · type · ×1 files · ×1 uses
+
+```ts
+export type CardSpecification
+```
+
+One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`.
+
 <a id="interface-CardTone"></a>
 
-**`CardTone`** · `src/base/card.ts:8` · type · ×1 files · ×4 uses
+**`CardTone`** · `src/base/card.ts:8` · type · ×1 files · ×5 uses
 
 ```ts
 export type CardTone
 ```
+
+<a id="interface-CardCommit"></a>
+
+**`CardCommit`** · `src/base/card.ts:12` · type · ×0 files · ×0 uses
+
+```ts
+export type CardCommit
+```
+
+A commit: `sha` short (8 characters), `subject` its subject line.

@@ -36,23 +36,23 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`Notice`](notify/notify.ts.md#interface-Notice) | type | ×9 | ×15 | `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole… | `src/notify/notify.ts:28` |
+| [`Notice`](notify/notify.ts.md#interface-Notice) | type | ×9 | ×15 | `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole… | `src/notify/notify.ts:32` |
 | [`Cause`](notify/decisions.ts.md#interface-Cause) | type | ×2 | ×4 | What a decision answers: the notice key it settles, absent when it settles nothing open. | `src/notify/decisions.ts:25` |
 | [`appendDecision`](notify/decisions.ts.md#interface-appendDecision) | function | ×2 | ×2 |  | `src/notify/decisions.ts:102-104` |
-| [`scoutNoticeKey`](notify/notify.ts.md#interface-scoutNoticeKey) | function | ×2 | ×2 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:216-218` |
+| [`scoutNoticeKey`](notify/notify.ts.md#interface-scoutNoticeKey) | function | ×2 | ×2 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:285-287` |
 | [`waveCause`](notify/decisions.ts.md#interface-waveCause) | function | ×2 | ×5 | The cause of an action on wave `id`. `stages`: only a wave in one of them is settled (null: not a decision). | `src/notify/decisions.ts:66-71` |
-| [`LookedItems`](notify/notify.ts.md#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:34` |
-| [`NamespaceNotices`](notify/notify.ts.md#interface-NamespaceNotices) | type | ×1 | ×1 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:37` |
+| [`LookedItems`](notify/notify.ts.md#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:41` |
+| [`NamespaceNotices`](notify/notify.ts.md#interface-NamespaceNotices) | type | ×1 | ×1 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:44` |
 | [`OnBehalf`](notify/decisions.ts.md#interface-OnBehalf) | type | ×1 | ×2 | A decision taken on the owner's behalf: what was decided, the option rejected, the record id it belongs to. | `src/notify/decisions.ts:28` |
-| [`SeenSettings`](notify/notice-look.ts.md#interface-SeenSettings) | type | ×1 | ×1 | Each repository's stored settings as a session last saw them: JSON by key. | `src/notify/notice-look.ts:35` |
-| [`claimNotices`](notify/notified.ts.md#interface-claimNotices) | function | ×1 | ×1 | Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and… | `src/notify/notified.ts:39-48` |
+| [`SeenSettings`](notify/notice-look.ts.md#interface-SeenSettings) | type | ×1 | ×1 | Each repository's stored settings as a session last saw them: JSON by key. | `src/notify/notice-look.ts:38` |
+| [`claimNotices`](notify/notified.ts.md#interface-claimNotices) | function | ×1 | ×1 | Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and… | `src/notify/notified.ts:41-52` |
 | [`contractCause`](notify/decisions.ts.md#interface-contractCause) | function | ×1 | ×1 | The latest rejection or block among the waves of `plan` that list the contract `name`. | `src/notify/decisions.ts:80-91` |
-| [`lookNotices`](notify/notice-look.ts.md#interface-lookNotices) | function | ×1 | ×1 | `notices.pending`: what is due to a session claimed, with what the plugin draws and watches. | `src/notify/notice-look.ts:130-171` |
+| [`lookNotices`](notify/notice-look.ts.md#interface-lookNotices) | function | ×1 | ×1 | `notices.pending`: what is due to a session claimed, with what the plugin draws and watches. | `src/notify/notice-look.ts:143-190` |
 | [`orchestratorQuestionCause`](notify/decisions.ts.md#interface-orchestratorQuestionCause) | function | ×1 | ×1 | The cause of `waves.message` on wave `id`: the orchestrator's open question. | `src/notify/decisions.ts:74-77` |
 | [`readDecisions`](notify/decisions.ts.md#interface-readDecisions) | function | ×1 | ×1 | The decisions of `origin` in the order they were taken; none without a log. | `src/notify/decisions.ts:107-116` |
 | [`taskCause`](notify/decisions.ts.md#interface-taskCause) | function | ×1 | ×4 | The cause of an action on task `id`. `asked`: only a task in `waiting_answer` or `blocked` is settled (null: not a… | `src/notify/decisions.ts:57-63` |
 
-**`Notice`** · `src/notify/notify.ts:28` · type · ×9 files · ×15 uses
+**`Notice`** · `src/notify/notify.ts:32` · type · ×9 files · ×15 uses
 
 ```ts
 export type Notice
@@ -77,7 +77,7 @@ What a decision answers: the notice key it settles, absent when it settles nothi
 export async function appendDecision(origin: string, card: FactoryCard, onBehalf?: OnBehalf): Promise<void>
 ```
 
-**`scoutNoticeKey`** · `src/notify/notify.ts:216-218` · function · ×2 files · ×2 uses
+**`scoutNoticeKey`** · `src/notify/notify.ts:285-287` · function · ×2 files · ×2 uses
 
 ```ts
 export function scoutNoticeKey(id: string): string
@@ -93,7 +93,7 @@ export async function waveCause(id: string, stages?: readonly WaveStage[]): Prom
 
 The cause of an action on wave `id`. `stages`: only a wave in one of them is settled (null: not a decision).
 
-**`LookedItems`** · `src/notify/notify.ts:34` · type · ×1 files · ×1 uses
+**`LookedItems`** · `src/notify/notify.ts:41` · type · ×1 files · ×1 uses
 
 ```ts
 export type LookedItems
@@ -101,7 +101,7 @@ export type LookedItems
 
 Items a look read, by the name of the namespace (or other reader) they are for.
 
-**`NamespaceNotices`** · `src/notify/notify.ts:37` · type · ×1 files · ×1 uses
+**`NamespaceNotices`** · `src/notify/notify.ts:44` · type · ×1 files · ×1 uses
 
 ```ts
 export type NamespaceNotices
@@ -117,7 +117,7 @@ export type OnBehalf
 
 A decision taken on the owner's behalf: what was decided, the option rejected, the record id it belongs to.
 
-**`SeenSettings`** · `src/notify/notice-look.ts:35` · type · ×1 files · ×1 uses
+**`SeenSettings`** · `src/notify/notice-look.ts:38` · type · ×1 files · ×1 uses
 
 ```ts
 export type SeenSettings
@@ -125,14 +125,15 @@ export type SeenSettings
 
 Each repository's stored settings as a session last saw them: JSON by key.
 
-**`claimNotices`** · `src/notify/notified.ts:39-48` · function · ×1 files · ×1 uses
+**`claimNotices`** · `src/notify/notified.ts:41-52` · function · ×1 files · ×1 uses
 
 ```ts
-export async function claimNotices<N extends Pick<Notice, "key"> & { sent?: number }>(notices: readonly N[]): Promise<N[]>
+export async function claimNotices<N extends Pick<Notice, "key" | "covers"> & { sent?: number }>(notices: readonly N[]): Promise<N[]>
 ```
 
 Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and
-answers them, in order; one sent meanwhile by another session is left out.
+answers them, in order; one sent meanwhile by another session is left out. A notice's `covers` are first sendings
+claimed with its key: one of them sent already leaves the notice out.
 
 **`contractCause`** · `src/notify/decisions.ts:80-91` · function · ×1 files · ×1 uses
 
@@ -142,7 +143,7 @@ export async function contractCause(plan: string, name: string): Promise<Cause>
 
 The latest rejection or block among the waves of `plan` that list the contract `name`.
 
-**`lookNotices`** · `src/notify/notice-look.ts:130-171` · function · ×1 files · ×1 uses
+**`lookNotices`** · `src/notify/notice-look.ts:143-190` · function · ×1 files · ×1 uses
 
 ```ts
 export async function lookNotices(request: LookRequest, namespaceNotices: NamespaceNotices): Promise<NoticeLook>

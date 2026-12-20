@@ -2,16 +2,18 @@
 
 A wave's log, kept fold, per-repo index, markers, lock and poke; the one place waves are read and appended.
 
-One memory-store `Log` per wave (`wave.jsonl` in its home; seq 1 = declaration), with a kept fold (`WAVE_FOLD`) so readers never fold. `appendWaveEvents` is a compare-and-append under the log lock, then touches the `.changed` marker and syncs the repo index. `listWaves` reads index entries by scope (open/recent/all) or a plan's store. Also owns the runner lock, poke marker and runner start (`pokeWave`), removal of a wave's links and markers, the plan name of a store, and the cross-repository dependencies of a plan store and of a wave's pi-slots.
+One memory-store `Log` per wave (`wave.jsonl` in its home; seq 1 = declaration), with a kept fold (`WAVE_FOLD`) so readers never fold. `appendWaveEvents` is a compare-and-append under the log lock, then touches the `.changed` marker and syncs the repo index. `listWaves` reads index entries by scope (open/recent/all) or a plan's store. `findWave` is where a wave name (id, id prefix or tag) resolves. Also owns the runner lock, poke marker and runner start (`pokeWave`), removal of a wave's links and markers, the plan name of a store, and the cross-repository dependencies of a plan store and of a wave's pi-slots.
 
 Consumes:
 - wave-record applyWaveEvent/initialFold
 - memory-store Log/record/Fold; base/lock (lockFile, lockRunner, startRunner, withLock), base/spawn stopProcesses
-- task/tasks listTasks
+- task/tasks listTasks, tagInGroup
 - SlotDependencies type from pool/pi-slots-folder
 
 Provides:
 - createWave, appendWaveEvent(s), readWave, listWaves, findWave, readWaveFolds, removeWave, rebuildWaveState
+- listWaves: oldest first by declaration createdAt, ties (same millisecond) broken by id
+- findWave(name): an id or unique id prefix first; else the newest wave with exactly that tag that is not cancelled; else not_found
 - pokeWave, pokeWaveRunner, clearPoke, lockWave, liveWaveRunners, stopWaveRunners
 - paths: waveDir, wavePath, waveLockPath, wavePokePath, waveChangedPath, waveReviewsDir, waveLogPath; waveHome
 - waveRecords, noteToSupervisor (optional structured `ask` written onto the note event only when given), WAVE_RUNNER_PATH, RECENT_WAVES_MS
@@ -26,10 +28,15 @@ Invariants:
 - The index is updated under its own lock, never under a wave log's
 - An appendWaveEvents chooser must not append to the same wave (deadlock)
 - Slot dependencies are keyed by the plan name, never the store path
+- findWave reads every wave (scope all) only for a name no linked id starts with; an id prefix wins over a tag
+- listWaves order is total and deterministic, never the directory-read order: the plan report's decision order and the notifier's notice order rely on it
 
 State:
 - `<factoryHome>/waves/`: links, `<id>.log/.lock/.changed/.poke`, `index/<repo>.json`
 - wave home: `wave.jsonl`, `wave.fold`, `reviews/`, `sessions/`, `orchestrator/`
+
+Facts:
+- A home is `<tag>/<first 8 chars of id>`: two waves with one tag need ids differing in their first 8 characters
 
 ## Directory
 
@@ -62,6 +69,7 @@ State:
 - [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/plan/architect-runner.ts`](../plan/architect-runner.ts.md)
+- [`src/plan/owner-notes.ts`](../plan/owner-notes.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
 - [`src/plan/plan-points.ts`](../plan/plan-points.ts.md)
@@ -108,25 +116,25 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`listWaves`](#interface-listWaves) | function | ×25 | ×33 | The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out. | `src/wave/wave-store.ts:255-263` |
+| [`listWaves`](#interface-listWaves) | function | ×25 | ×33 | The waves `filter` chooses (`WaveFilter`), oldest first; waves declared in the same millisecond by id (stable, not… | `src/wave/wave-store.ts:258-268` |
 | [`readWave`](#interface-readWave) | function | ×20 | ×37 | The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. | `src/wave/wave-store.ts:247-252` |
-| [`appendWaveEvents`](#interface-appendWaveEvents) | function | ×15 | ×24 | Appends events to an existing wave in one write under its log's lock. `events` may be a function of the wave's fold… | `src/wave/wave-store.ts:229-244` |
-| [`findWave`](#interface-findWave) | function | ×14 | ×19 | The wave whose id is `id` or starts with it. | `src/wave/wave-store.ts:432-435` |
-| [`planNameOf`](#interface-planNameOf) | function | ×11 | ×19 | The plan name of a store `&lt;repo dir>/&lt;plan name>`. | `src/wave/wave-store.ts:286-288` |
-| [`pokeWave`](#interface-pokeWave) | function | ×8 | ×10 | Makes the wave's runner look at the wave: the marker, then a new runner with `env` (default `process.env`) unless a… | `src/wave/wave-store.ts:99-112` |
+| [`appendWaveEvents`](#interface-appendWaveEvents) | function | ×16 | ×26 | Appends events to an existing wave in one write under its log's lock. `events` may be a function of the wave's fold… | `src/wave/wave-store.ts:229-244` |
+| [`findWave`](#interface-findWave) | function | ×14 | ×18 | The wave `name` names: its id or a unique prefix of it, else its tag (the newest wave carrying it that is not… | `src/wave/wave-store.ts:440-449` |
+| [`planNameOf`](#interface-planNameOf) | function | ×12 | ×20 | The plan name of a store `&lt;repo dir>/&lt;plan name>`. | `src/wave/wave-store.ts:291-293` |
+| [`pokeWave`](#interface-pokeWave) | function | ×8 | ×11 | Makes the wave's runner look at the wave: the marker, then a new runner with `env` (default `process.env`) unless a… | `src/wave/wave-store.ts:99-112` |
 | [`appendWaveEvent`](#interface-appendWaveEvent) | function | ×6 | ×10 | Appends one event to an existing wave. Returns the event as written. | `src/wave/wave-store.ts:218-221` |
 | [`liveWaveRunners`](#interface-liveWaveRunners) | function | ×6 | ×6 | The wave's live runner: the holder of its lock (`lockRunner`), named by the wave id; as a list. | `src/wave/wave-store.ts:124-127` |
-| [`noteToSupervisor`](#interface-noteToSupervisor) | function | ×6 | ×12 | The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. | `src/wave/wave-store.ts:443-445` |
+| [`noteToSupervisor`](#interface-noteToSupervisor) | function | ×6 | ×12 | The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. | `src/wave/wave-store.ts:457-459` |
 | [`stopWaveRunners`](#interface-stopWaveRunners) | function | ×5 | ×5 | Ends the wave's runners (SIGTERM: the runner cancels its commands and lets the lock go). | `src/wave/wave-store.ts:130-132` |
 | [`waveDir`](#interface-waveDir) | function | ×5 | ×6 | The wave's entry in `wavesDir()`: a link to its home. | `src/wave/wave-store.ts:57-59` |
-| [`storeDependencies`](#interface-storeDependencies) | function | ×4 | ×4 | The plan store's dependencies: those of its most recently declared wave that has any; [] when none has. | `src/wave/wave-store.ts:297-301` |
+| [`storeDependencies`](#interface-storeDependencies) | function | ×4 | ×4 | The plan store's dependencies: those of its most recently declared wave that has any; [] when none has. | `src/wave/wave-store.ts:302-306` |
 | [`waveLockPath`](#interface-waveLockPath) | function | ×4 | ×6 | The wave runner's lock: whoever holds it is the wave's one runner. | `src/wave/wave-store.ts:71-73` |
-| [`waveSlotDependencies`](#interface-waveSlotDependencies) | function | ×4 | ×4 | The `.deps` links of a wave's pi-slots: its declaration's dependencies as shared checkouts of its plan; undefined… | `src/wave/wave-store.ts:291-294` |
+| [`waveSlotDependencies`](#interface-waveSlotDependencies) | function | ×4 | ×4 | The `.deps` links of a wave's pi-slots: its declaration's dependencies as shared checkouts of its plan; undefined… | `src/wave/wave-store.ts:296-299` |
 | [`lockWave`](#interface-lockWave) | function | ×3 | ×4 | Takes the wave runner's lock for this process: a `busy` FactoryError while a live runner holds it. | `src/wave/wave-store.ts:91-93` |
-| [`waveRecords`](#interface-waveRecords) | function | ×3 | ×3 | The records of the wave's tasks (those it started and that were not removed). | `src/wave/wave-store.ts:438-440` |
+| [`waveRecords`](#interface-waveRecords) | function | ×3 | ×3 | The records of the wave's tasks (those it started and that were not removed). | `src/wave/wave-store.ts:452-454` |
 | [`createWave`](#interface-createWave) | function | ×2 | ×4 | Makes a new wave's home with its log holding its declaration and its index entry, then links it from `wavesDir()`.… | `src/wave/wave-store.ts:204-215` |
 | [`pokeWaveRunner`](#interface-pokeWaveRunner) | function | ×2 | ×3 | Pokes the wave's runner; a runner that cannot start is `failed`. | `src/wave/wave-store.ts:115-121` |
-| [`removeWave`](#interface-removeWave) | function | ×2 | ×2 | Removes the wave's link, its index entry, its runner log, its lock, its change and poke markers. Its home, tasks and… | `src/wave/wave-store.ts:406-417` |
+| [`removeWave`](#interface-removeWave) | function | ×2 | ×2 | Removes the wave's link, its index entry, its runner log, its lock, its change and poke markers. Its home, tasks and… | `src/wave/wave-store.ts:411-422` |
 | [`wavePath`](#interface-wavePath) | function | ×2 | ×5 |  | `src/wave/wave-store.ts:61-63` |
 | [`wavePokePath`](#interface-wavePokePath) | function | ×2 | ×3 | The poke marker: present while a poke has not been looked at yet. | `src/wave/wave-store.ts:81-83` |
 | [`waveReviewsDir`](#interface-waveReviewsDir) | function | ×2 | ×3 | The reviewer's sessions and patch files of the wave. | `src/wave/wave-store.ts:86-88` |
@@ -134,23 +142,24 @@ State:
 | [`RECENT_WAVES_MS`](#interface-RECENT_WAVES_MS) | constant | ×1 | ×1 | How long a final wave, from its last write, stays in the default listing and in its repository's index. | `src/wave/wave-store.ts:142` |
 | [`clearPoke`](#interface-clearPoke) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:134-136` |
 | [`isWaveId`](#interface-isWaveId) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:41-43` |
-| [`readWaveFolds`](#interface-readWaveFolds) | function | ×1 | ×1 | The kept fold of every wave linked from `wavesDir()`: one read of its kept fold each while current. A dangling link is… | `src/wave/wave-store.ts:327-333` |
+| [`readWaveFolds`](#interface-readWaveFolds) | function | ×1 | ×1 | The kept fold of every wave linked from `wavesDir()`: one read of its kept fold each while current. A dangling link is… | `src/wave/wave-store.ts:332-338` |
 | [`WAVE_RUNNER_PATH`](#interface-WAVE_RUNNER_PATH) | constant | ×0 | ×0 | `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory. | `src/wave/wave-store.ts:36` |
 | [`WaveFilter`](#interface-WaveFilter) | type | ×0 | ×0 | Which waves `listWaves` reads. | `src/wave/wave-store.ts:176` |
-| [`rebuildWaveState`](#interface-rebuildWaveState) | function | ×0 | ×0 | Replays the wave's whole log into its kept fold and index entry, for a script that rewrote the log underneath while… | `src/wave/wave-store.ts:423-429` |
+| [`rebuildWaveState`](#interface-rebuildWaveState) | function | ×0 | ×0 | Replays the wave's whole log into its kept fold and index entry, for a script that rewrote the log underneath while… | `src/wave/wave-store.ts:428-434` |
 | [`waveChangedPath`](#interface-waveChangedPath) | function | ×0 | ×0 | Rewritten empty after every append to the wave's log (`appendWaveEvents`): a watch of `wavesDir()` hears it. | `src/wave/wave-store.ts:76-78` |
 | [`waveHome`](#interface-waveHome) | function | ×0 | ×0 | A new wave's home: `&lt;store>/run/waves/&lt;tag>/&lt;id 8>` when its plan's store exists, else `&lt;factory home>/homes/&lt;tag>/&lt;id… | `src/wave/wave-store.ts:50-54` |
 | [`waveLogPath`](#interface-waveLogPath) | function | ×0 | ×0 | Where the detached runner of a wave writes its stdout and stderr. | `src/wave/wave-store.ts:66-68` |
 
 <a id="interface-listWaves"></a>
 
-**`listWaves`** · `src/wave/wave-store.ts:255-263` · function · ×25 files · ×33 uses
+**`listWaves`** · `src/wave/wave-store.ts:258-268` · function · ×25 files · ×33 uses
 
 ```ts
 export async function listWaves(filter: WaveFilter = {}): Promise<WaveFile[]>
 ```
 
-The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out.
+The waves `filter` chooses (`WaveFilter`), oldest first; waves declared in the same millisecond by id (stable, not
+their declaration order), never in the varying order the directories are read in. A wave whose link dangles is left out.
 
 <a id="interface-readWave"></a>
 
@@ -164,7 +173,7 @@ The wave's file. A missing wave is a `not_found` `FactoryError`; a log without i
 
 <a id="interface-appendWaveEvents"></a>
 
-**`appendWaveEvents`** · `src/wave/wave-store.ts:229-244` · function · ×15 files · ×24 uses
+**`appendWaveEvents`** · `src/wave/wave-store.ts:229-244` · function · ×16 files · ×26 uses
 
 ```ts
 export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fold: WaveFold) => NewWaveEvent[] | null | Promise<NewWaveEvent[] | null>)): Promise<WaveEvent[] | null>
@@ -177,17 +186,18 @@ the function returned null.
 
 <a id="interface-findWave"></a>
 
-**`findWave`** · `src/wave/wave-store.ts:432-435` · function · ×14 files · ×19 uses
+**`findWave`** · `src/wave/wave-store.ts:440-449` · function · ×14 files · ×18 uses
 
 ```ts
-export async function findWave(id: string): Promise<WaveFile>
+export async function findWave(name: string): Promise<WaveFile>
 ```
 
-The wave whose id is `id` or starts with it.
+The wave `name` names: its id or a unique prefix of it, else its tag (the newest wave carrying it that is not
+cancelled, as `after` resolves one). An id prefix wins over a tag: only a name no id starts with reads every wave.
 
 <a id="interface-planNameOf"></a>
 
-**`planNameOf`** · `src/wave/wave-store.ts:286-288` · function · ×11 files · ×19 uses
+**`planNameOf`** · `src/wave/wave-store.ts:291-293` · function · ×12 files · ×20 uses
 
 ```ts
 export function planNameOf(store: string): string
@@ -197,7 +207,7 @@ The plan name of a store `<repo dir>/<plan name>`.
 
 <a id="interface-pokeWave"></a>
 
-**`pokeWave`** · `src/wave/wave-store.ts:99-112` · function · ×8 files · ×10 uses
+**`pokeWave`** · `src/wave/wave-store.ts:99-112` · function · ×8 files · ×11 uses
 
 ```ts
 export async function pokeWave(id: string, env: RunnerEnv = process.env): Promise<boolean>
@@ -228,7 +238,7 @@ The wave's live runner: the holder of its lock (`lockRunner`), named by the wave
 
 <a id="interface-noteToSupervisor"></a>
 
-**`noteToSupervisor`** · `src/wave/wave-store.ts:443-445` · function · ×6 files · ×12 uses
+**`noteToSupervisor`** · `src/wave/wave-store.ts:457-459` · function · ×6 files · ×12 uses
 
 ```ts
 export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed", card?: FactoryCard, ask?: DecisionAsk): Promise<void>
@@ -258,7 +268,7 @@ The wave's entry in `wavesDir()`: a link to its home.
 
 <a id="interface-storeDependencies"></a>
 
-**`storeDependencies`** · `src/wave/wave-store.ts:297-301` · function · ×4 files · ×4 uses
+**`storeDependencies`** · `src/wave/wave-store.ts:302-306` · function · ×4 files · ×4 uses
 
 ```ts
 export async function storeDependencies(store: string): Promise<WaveDependency[]>
@@ -278,7 +288,7 @@ The wave runner's lock: whoever holds it is the wave's one runner.
 
 <a id="interface-waveSlotDependencies"></a>
 
-**`waveSlotDependencies`** · `src/wave/wave-store.ts:291-294` · function · ×4 files · ×4 uses
+**`waveSlotDependencies`** · `src/wave/wave-store.ts:296-299` · function · ×4 files · ×4 uses
 
 ```ts
 export function waveSlotDependencies(wave: Pick<WaveDeclaration, "plan" | "dependencies">): SlotDependencies | undefined
@@ -298,7 +308,7 @@ Takes the wave runner's lock for this process: a `busy` FactoryError while a liv
 
 <a id="interface-waveRecords"></a>
 
-**`waveRecords`** · `src/wave/wave-store.ts:438-440` · function · ×3 files · ×3 uses
+**`waveRecords`** · `src/wave/wave-store.ts:452-454` · function · ×3 files · ×3 uses
 
 ```ts
 export async function waveRecords(id: string): Promise<TaskRecord[]>
@@ -328,7 +338,7 @@ Pokes the wave's runner; a runner that cannot start is `failed`.
 
 <a id="interface-removeWave"></a>
 
-**`removeWave`** · `src/wave/wave-store.ts:406-417` · function · ×2 files · ×2 uses
+**`removeWave`** · `src/wave/wave-store.ts:411-422` · function · ×2 files · ×2 uses
 
 ```ts
 export async function removeWave(id: string): Promise<void>
@@ -400,7 +410,7 @@ export function isWaveId(id: string): boolean
 
 <a id="interface-readWaveFolds"></a>
 
-**`readWaveFolds`** · `src/wave/wave-store.ts:327-333` · function · ×1 files · ×1 uses
+**`readWaveFolds`** · `src/wave/wave-store.ts:332-338` · function · ×1 files · ×1 uses
 
 ```ts
 export async function readWaveFolds(): Promise<WaveFold[]>
@@ -433,7 +443,7 @@ Which waves `listWaves` reads.
 
 <a id="interface-rebuildWaveState"></a>
 
-**`rebuildWaveState`** · `src/wave/wave-store.ts:423-429` · function · ×0 files · ×0 uses
+**`rebuildWaveState`** · `src/wave/wave-store.ts:428-434` · function · ×0 files · ×0 uses
 
 ```ts
 export async function rebuildWaveState(id: string): Promise<WaveFold>

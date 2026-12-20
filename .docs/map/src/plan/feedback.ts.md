@@ -35,20 +35,19 @@ Invariants:
 - [`src/pi/feedback-tool.ts`](../pi/feedback-tool.ts.md)
 - [`src/plan/plan-points.ts`](plan-points.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
-- [`src/views/plan-card.ts`](../views/plan-card.ts.md)
 - [`src/views/wave-answers.ts`](../views/wave-answers.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`waveFeedback`](#interface-waveFeedback) | function | ×3 | ×3 | The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan. | `src/plan/feedback.ts:39-53` |
+| [`waveFeedback`](#interface-waveFeedback) | function | ×2 | ×3 | The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan. | `src/plan/feedback.ts:39-53` |
 | [`storeFeedback`](#interface-storeFeedback) | function | ×1 | ×1 | Adds the entry to the brainstorm of `plan`'s plan record: true when it landed, false when there is no plan to keep it. | `src/plan/feedback.ts:29-36` |
 | [`storePlanRecord`](#interface-storePlanRecord) | function | ×1 | ×1 | The plan record of the plan store `plan` and its brainstorm; null when the store is no plan. | `src/plan/feedback.ts:17-26` |
 
 <a id="interface-waveFeedback"></a>
 
-**`waveFeedback`** · `src/plan/feedback.ts:39-53` · function · ×3 files · ×3 uses
+**`waveFeedback`** · `src/plan/feedback.ts:39-53` · function · ×2 files · ×3 uses
 
 ```ts
 export async function waveFeedback(plan: string | null, wave: string): Promise<FeedbackEntry[]>

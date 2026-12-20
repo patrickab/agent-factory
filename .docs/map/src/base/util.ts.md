@@ -82,6 +82,7 @@ Invariants:
 - [`src/plan/brainstorm-graph.ts`](../plan/brainstorm-graph.ts.md)
 - [`src/plan/brainstorm.ts`](../plan/brainstorm.ts.md)
 - [`src/plan/feedback.ts`](../plan/feedback.ts.md)
+- [`src/plan/owner-notes.ts`](../plan/owner-notes.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
 - [`src/plan/plan-points.ts`](../plan/plan-points.ts.md)
@@ -153,16 +154,16 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×251 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×44 | ×104 |  | `src/base/util.ts:52-54` |
-| [`short`](#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×256 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×43 | ×106 |  | `src/base/util.ts:52-54` |
+| [`short`](#interface-short) | function | ×29 | ×130 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`ifMissing`](#interface-ifMissing) | re-export | ×21 | ×47 |  | `src/base/util.ts:14` |
 | [`isRecord`](#interface-isRecord) | function | ×21 | ×53 |  | `src/base/util.ts:56-58` |
-| [`ifMissing`](#interface-ifMissing) | re-export | ×20 | ×46 |  | `src/base/util.ts:14` |
-| [`writeAtomic`](#interface-writeAtomic) | re-export | ×17 | ×20 |  | `src/base/util.ts:14` |
+| [`writeAtomic`](#interface-writeAtomic) | re-export | ×18 | ×21 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
-| [`plural`](#interface-plural) | function | ×10 | ×35 |  | `src/base/util.ts:81-83` |
+| [`plural`](#interface-plural) | function | ×10 | ×36 |  | `src/base/util.ts:81-83` |
 | [`isBusy`](#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
 | [`NO_USAGE`](#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
 | [`addUsage`](#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
@@ -170,7 +171,7 @@ Invariants:
 | [`cacheHitRate`](#interface-cacheHitRate) | function | ×5 | ×5 | Cache reads over all input tokens (input + cacheRead + cacheWrite), 0..1; null without input tokens. | `src/base/util.ts:126-130` |
 | [`kiloTokens`](#interface-kiloTokens) | function | ×5 | ×11 | `115k`. | `src/base/util.ts:100-102` |
 | [`FactoryErrorCode`](#interface-FactoryErrorCode) | type | ×4 | ×4 |  | `src/base/util.ts:25` |
-| [`byId`](#interface-byId) | function | ×4 | ×4 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
+| [`byId`](#interface-byId) | function | ×4 | ×5 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`duration`](#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
 | [`piUsage`](#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
 | [`jsonLines`](#interface-jsonLines) | re-export | ×3 | ×4 |  | `src/base/util.ts:14` |
@@ -179,13 +180,13 @@ Invariants:
 | [`checked`](#interface-checked) | function | ×2 | ×2 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
 | [`fileStamp`](#interface-fileStamp) | function | ×2 | ×5 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
 | [`splitTitle`](#interface-splitTitle) | function | ×2 | ×4 | A title split at its conventional prefix; no prefix leaves `prefix` empty. | `src/base/util.ts:89-92` |
-| [`toCents`](#interface-toCents) | function | ×2 | ×4 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
+| [`toCents`](#interface-toCents) | function | ×2 | ×5 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
 | [`withoutPaths`](#interface-withoutPaths) | function | ×2 | ×2 | Every absolute path in free text as `&lt;path>` (one rule for the agent view and a wave's stage details). | `src/base/util.ts:156-158` |
 | [`ERROR_TAIL_CHARS`](#interface-ERROR_TAIL_CHARS) | constant | ×1 | ×1 | How much of a failed command's output an error message keeps. | `src/base/util.ts:23` |
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×251 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×256 uses
 
 ```ts
 export class FactoryError extends Error
@@ -195,7 +196,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×44 files · ×104 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×106 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -203,13 +204,17 @@ export function errorText(error: unknown): string
 
 <a id="interface-short"></a>
 
-**`short`** · `src/base/util.ts:95-97` · function · ×29 files · ×122 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×29 files · ×130 uses
 
 ```ts
 export function short(id: string | null | undefined): string
 ```
 
 An id as the views show it: its first 8 characters.
+
+<a id="interface-ifMissing"></a>
+
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×21 files · ×47 uses
 
 <a id="interface-isRecord"></a>
 
@@ -219,13 +224,9 @@ An id as the views show it: its first 8 characters.
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
-<a id="interface-ifMissing"></a>
-
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×20 files · ×46 uses
-
 <a id="interface-writeAtomic"></a>
 
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×17 files · ×20 uses
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×18 files · ×21 uses
 
 <a id="interface-oneLine"></a>
 
@@ -257,7 +258,7 @@ The trimmed end of a command's output, `"killed"` when it printed nothing.
 
 <a id="interface-plural"></a>
 
-**`plural`** · `src/base/util.ts:81-83` · function · ×10 files · ×35 uses
+**`plural`** · `src/base/util.ts:81-83` · function · ×10 files · ×36 uses
 
 ```ts
 export function plural(count: number, word: string): string
@@ -325,7 +326,7 @@ export type FactoryErrorCode
 
 <a id="interface-byId"></a>
 
-**`byId`** · `src/base/util.ts:140-149` · function · ×4 files · ×4 uses
+**`byId`** · `src/base/util.ts:140-149` · function · ×4 files · ×5 uses
 
 ```ts
 export function byId<T>(items: readonly T[], idOf: (item: T) => string, id: unknown, noun: string): T
@@ -410,7 +411,7 @@ A title split at its conventional prefix; no prefix leaves `prefix` empty.
 
 <a id="interface-toCents"></a>
 
-**`toCents`** · `src/base/util.ts:66-68` · function · ×2 files · ×4 uses
+**`toCents`** · `src/base/util.ts:66-68` · function · ×2 files · ×5 uses
 
 ```ts
 export function toCents(dollars: number | null | undefined): number | undefined

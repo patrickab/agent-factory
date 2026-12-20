@@ -37,29 +37,18 @@ Invariants:
 - [`src/actions/actions-plans.ts`](../actions/actions-plans.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/views/brainstorm-answer.ts`](brainstorm-answer.ts.md)
-- [`src/views/plan-card.ts`](plan-card.ts.md)
 - [`src/views/view-fixtures.ts`](view-fixtures.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`servedSpecifications`](#interface-servedSpecifications) | function | ×3 | ×3 | The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. | `src/views/plan-answer.ts:34-37` |
 | [`planStageFields`](#interface-planStageFields) | function | ×2 | ×2 |  | `src/views/plan-answer.ts:22-24` |
 | [`planStageText`](#interface-planStageText) | function | ×2 | ×3 | The plan's stage in one line, alike in `plans.get`, `plans.report` and `run/report.md`. | `src/views/plan-answer.ts:27-31` |
+| [`servedSpecifications`](#interface-servedSpecifications) | function | ×2 | ×2 | The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. | `src/views/plan-answer.ts:34-37` |
 | [`specificationState`](#interface-specificationState) | function | ×2 | ×2 | A wave counts whole in every specification it serves, so their costs need not add up to the plan's total. | `src/views/plan-answer.ts:40-43` |
 | [`planAnswer`](#interface-planAnswer) | function | ×1 | ×1 | The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. | `src/views/plan-answer.ts:46-65` |
 | [`planWaves`](#interface-planWaves) | function | ×1 | ×1 | The plan of the store `store` and its waves, oldest first; `not_found` when the store is no plan. | `src/views/plan-answer.ts:14-20` |
-
-<a id="interface-servedSpecifications"></a>
-
-**`servedSpecifications`** · `src/views/plan-answer.ts:34-37` · function · ×3 files · ×3 uses
-
-```ts
-export function servedSpecifications(declared: string[] | undefined, specifications: readonly { id: string }[]): string[]
-```
-
-The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none.
 
 <a id="interface-planStageFields"></a>
 
@@ -78,6 +67,16 @@ export function planStageText({ stage, landed, landingFailure }: PlanStageFields
 ```
 
 The plan's stage in one line, alike in `plans.get`, `plans.report` and `run/report.md`.
+
+<a id="interface-servedSpecifications"></a>
+
+**`servedSpecifications`** · `src/views/plan-answer.ts:34-37` · function · ×2 files · ×2 uses
+
+```ts
+export function servedSpecifications(declared: string[] | undefined, specifications: readonly { id: string }[]): string[]
+```
+
+The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none.
 
 <a id="interface-specificationState"></a>
 

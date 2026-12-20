@@ -73,7 +73,7 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`TaskRecord`](#interface-TaskRecord) | interface | ×18 | ×61 |  | `src/task/tasks.ts:14-50` |
+| [`TaskRecord`](#interface-TaskRecord) | interface | ×17 | ×61 |  | `src/task/tasks.ts:14-50` |
 | [`listTasks`](#interface-listTasks) | function | ×11 | ×15 | Every task, oldest first; only those of `repo` when given. Files that are no valid task record are skipped. | `src/task/tasks.ts:113-121` |
 | [`tasksById`](#interface-tasksById) | function | ×11 | ×12 | Every task record by its id. | `src/task/tasks.ts:124-126` |
 | [`readTask`](#interface-readTask) | function | ×6 | ×9 | The record in `&lt;id>.json`. Throws an `Error` naming the file when `id` is no task id or the file is invalid. | `src/task/tasks.ts:100-110` |
@@ -91,7 +91,7 @@ State:
 
 <a id="interface-TaskRecord"></a>
 
-**`TaskRecord`** · `src/task/tasks.ts:14-50` · interface · ×18 files · ×61 uses
+**`TaskRecord`** · `src/task/tasks.ts:14-50` · interface · ×17 files · ×61 uses
 
 ```ts
 export interface TaskRecord

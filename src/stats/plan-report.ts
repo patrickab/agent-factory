@@ -22,7 +22,7 @@ import { planStageFields, planStageText, planWaves, servedSpecifications, specif
 import { planPoints, type Point } from "../plan/plan-points.ts";
 import { waveFeedback } from "../plan/feedback.ts";
 import { readMapUse, writeMapReport, type MapReport, type MapUseEntry } from "../agents/map-use.ts";
-import { orchestratorHome } from "../wave/orchestrator.ts";
+import { type OrchestrationClosing, orchestratorHome } from "../wave/orchestrator.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "../wave/contracts.ts";
 import { waveContractName } from "../wave/contracts.ts";
 import { withLock } from "../base/lock.ts";
@@ -401,7 +401,7 @@ export async function writePlanReport(store: string): Promise<void> {
   });
 }
 
-type OrchestratorClosing = { deviations: string[]; owner_changes: string[]; breaking: string[]; limits: string[]; follow_ups: string[] };
+type OrchestratorClosing = Pick<OrchestrationClosing, "deviations" | "owner_changes" | "breaking" | "limits" | "follow_ups">;
 
 /** The wave's closing: its last `orchestrated` event restates it whole; a field it lacks is []. */
 export function orchestratorClosing(wave: WaveFile): OrchestratorClosing {

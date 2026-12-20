@@ -30,11 +30,11 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`ANSWER_SAMPLES`](#interface-ANSWER_SAMPLES) | constant | ×0 | ×0 |  | `src/answer-samples.ts:8-3279` |
+| [`ANSWER_SAMPLES`](#interface-ANSWER_SAMPLES) | constant | ×0 | ×0 |  | `src/answer-samples.ts:8-3292` |
 
 <a id="interface-ANSWER_SAMPLES"></a>
 
-**`ANSWER_SAMPLES`** · `src/answer-samples.ts:8-3279` · constant · ×0 files · ×0 uses
+**`ANSWER_SAMPLES`** · `src/answer-samples.ts:8-3292` · constant · ×0 files · ×0 uses
 
 ```ts
 export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer; insights: Insights }

@@ -9,7 +9,7 @@
 ├── .gitignore                       Git ignore list: node_modules/ and .runs/.
 ├── AGENTS.md                        Rules every change keeps: design, safety, formats, simplicity, decision gates, tests, directory/tier layout.
 ├── README.md                        Concepts, invariants, lifecycles, factory.yaml keys, install, state layout and run facts of the agent factory.
-├── VIEWS.md                         The view contract: agent text, FactoryCard shape, wave table, Pi card/widget/tree/agents-table grid, details.
+├── VIEWS.md                         The view contract: agent text, FactoryCard shape, notices, wave table, Pi card/widget/tree/agents-table grid, details.
 ├── bun.lock                         ?
 ├── bunfig.toml                      Bun config: preloads src/test-preload.ts before every test file.
 ├── defaults.yaml                    Default model tiers, per-role tiers and empty agents config; repository settings resolve over it.
@@ -109,6 +109,7 @@
 │   │   ├── brainstorm-graph.ts      Pure relation graph of brainstorm records, waves, tasks and agents with status, cost, tokens and timeline.
 │   │   ├── brainstorm.ts            A repository's brainstorm: seven memory-store Logs, role schemas, record ownership by session, marks, `from` checks.
 │   │   ├── feedback.ts              Stores and reads agents' feedback as brainstorm `feedback` records tied to a plan store's plan record.
+│   │   ├── owner-notes.ts           The plan's owner notes (contract `owner-notes`): `owner-notes.md` in the plan's store, what the owner of the change…
 │   │   ├── plan-approval.ts         Starts an approved plan: plan stores, one wave per ready specification, goal updates, stuck notice; guards spec edits.
 │   │   ├── plan-landing.ts          `plans.finish`: lands a plan's proven central branch on its target, or declares a fix wave on a stop.
 │   │   ├── plan-points.ts           A plan's list of points (minors, handovers, risks, contract changes) kept as brainstorm `point` records.
@@ -133,8 +134,8 @@
 │   │   ├── insights-runtime.ts      The `runtime` section of the `insights` answer (contract insights-sections): each covered wave's wall time split into…
 │   │   ├── insights-specs.ts        The `specifications` section of the `insights` answer (contract insights-sections): per specification served by the…
 │   │   ├── insights.ts              The `insights` answer (contract insights-answer): what the waves' tables hold, aggregated per role, per task and per…
-│   │   ├── plan-report.ts           A plan's per-wave and per-task numbers, tool failures, cold resumes and map use: `plans.report` and run/report.md.
-│   │   └── tool-failures.ts         Records agents' failed tool calls to a jsonl log and reads them back.
+│   │   ├── plan-report.ts           A plan's numbers, tool failures, cold resumes, map use and closing summary: `plans.report` and run/report.md.
+│   │   └── tool-failures.ts         Records agents' failed tool calls and probes to a jsonl log and reads them back.
 │   ├── task/                        ?
 │   │   ├── commitmsg.ts             Pure commit-message rules: conventional title check, the coder's ask prompt, answer parser and git text.
 │   │   ├── core-test-kit.ts         Shared test fixture: scratch dir, scripted fake `pi` (json and pi-slot rpc modes), real git repos and wave/plan helpers.
@@ -161,7 +162,7 @@
 │   │   ├── brainstorm-answer.ts     Builds the brainstorm answer (`brainstorm.get`): logs plus a relation graph over plans, waves, tasks and agents.
 │   │   ├── cards.ts                 The card of each factory event (task, wave, insights, scout, proof, release, contract, decision) and its agent text
 │   │   ├── plan-answer.ts           The `plans.get` answer and what plan views and the report share: stage text, served specifications, specification costs.
-│   │   ├── plan-card.ts             The plan's landing card for the supervisor: landing, time, specifications with commits, minors and closings summary.
+│   │   ├── plan-card.ts             The plan's lean landing card for the supervisor: commit, cost, time, counts, new owner notes and where the details are.
 │   │   ├── session-widget.ts        Pure drawing and click model of the session widget: the factory tree and agents table on one grid, windowed by height.
 │   │   ├── task-detail.ts           Markdown detail views of a task, a wave's orchestrator and reviewer and a plan's architect.
 │   │   ├── tree-input.ts            The one assembly of the factory tree's input over wave looks (`waves.list`, Pi widget), plus the notifier's inputs.

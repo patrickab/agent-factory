@@ -26,7 +26,7 @@ Cross-repository dependencies of a plan wave as read-only shared checkouts, link
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`linkDependencies`](#interface-linkDependencies) | function | ×3 | ×3 | Makes `&lt;dir>/.deps/` hold exactly a link per dependency to its shared read-only checkout of `plan` (the plan name),… | `src/base/dependency-checkouts.ts:28-37` |
-| [`removePlanCheckouts`](#interface-removePlanCheckouts) | function | ×1 | ×1 | Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder). | `src/base/dependency-checkouts.ts:40-49` |
+| [`removePlanCheckouts`](#interface-removePlanCheckouts) | function | ×1 | ×1 | Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder). | `src/base/dependency-checkouts.ts:40-51` |
 
 <a id="interface-linkDependencies"></a>
 
@@ -40,7 +40,7 @@ Makes `<dir>/.deps/` hold exactly a link per dependency to its shared read-only 
 
 <a id="interface-removePlanCheckouts"></a>
 
-**`removePlanCheckouts`** · `src/base/dependency-checkouts.ts:40-49` · function · ×1 files · ×1 uses
+**`removePlanCheckouts`** · `src/base/dependency-checkouts.ts:40-51` · function · ×1 files · ×1 uses
 
 ```ts
 export async function removePlanCheckouts(plan: string): Promise<void>

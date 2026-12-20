@@ -100,7 +100,7 @@ bun run promote                    # the first release; again to run later landi
 ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
-- On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
+- On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
 - The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set models first with `factory models.set`
 
 ## Where state lives
@@ -115,12 +115,12 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/homes/<tag>/<id 8>/` | a wave's home without a plan store (same layout) |
 | `<home>/architects/<store>/` | the architect's lock, turn log and sessions |
 | `<home>/scouts/<caller>/<id>/` | a scout's brief, session and report; `queue.lock` per caller |
-| `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log` |
-| `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit` |
+| `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log`, `.runner.lock` |
+| `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit`, `.runner.lock` |
 | `<home>/deps/<plan>/` | shared read-only checkouts of a plan's dependencies, `<repo>/<commit>` |
 | `<home>/landings/` | plan landing logs |
 | `<home>/notified.jsonl` | every notice delivered |
-| `<home>/tool-failures.jsonl` | failed tool calls of planless agents (probes counted apart) |
+| `<home>/tool-failures.jsonl` | failed tool calls of planless agents |
 | `<home>/cache/sessions/` | a cache only |
 | `<home>/decisions/<origin>.jsonl` | the decisions recorded per origin session |
 | `<home>/brainstorm-sessions/<session id>.json` | marks a Pi session as a factory session |

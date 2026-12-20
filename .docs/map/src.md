@@ -38,26 +38,26 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`AnswerShapes`](src/views/view-fixtures.ts.md#interface-AnswerShapes) | type | ×1 | ×1 | The shape file `answer-shapes.json`: one shape per action. | `src/views/view-fixtures.ts:445` |
+| [`AnswerShapes`](src/views/view-fixtures.ts.md#interface-AnswerShapes) | type | ×1 | ×1 | The shape file `answer-shapes.json`: one shape per action. | `src/views/view-fixtures.ts:449` |
 | [`CommandRunner`](src/base/run.ts.md#interface-CommandRunner) | class | ×1 | ×1 |  | `src/base/run.ts:158-188` |
 | [`SCENARIOS_DIR`](src/release.ts.md#interface-SCENARIOS_DIR) | constant | ×1 | ×1 | The end-to-end scenario tests, relative to the repository. | `src/release.ts:152` |
-| [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:461-473` |
-| [`answerSamples`](src/views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:437-440` |
+| [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:466-478` |
+| [`answerSamples`](src/views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:441-444` |
 | [`computeWaveTable`](src/wave/wave-table.ts.md#interface-computeWaveTable) | function | ×1 | ×1 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:50-79` |
 | [`ifMissing`](src/base/util.ts.md#interface-ifMissing) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
 | [`isWaveId`](src/wave/wave-store.ts.md#interface-isWaveId) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:41-43` |
 | [`lookWave`](src/wave/wave-views.ts.md#interface-lookWave) | function | ×1 | ×1 | The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and runs.… | `src/wave/wave-views.ts:156-216` |
 | [`readWave`](src/wave/wave-store.ts.md#interface-readWave) | function | ×1 | ×1 | The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. | `src/wave/wave-store.ts:247-252` |
-| [`regeneratedShapes`](src/views/view-fixtures.ts.md#interface-regeneratedShapes) | function | ×1 | ×1 | The shape file after regenerating it from the samples' shapes (contract `answer-version`): | `src/views/view-fixtures.ts:475-483` |
+| [`regeneratedShapes`](src/views/view-fixtures.ts.md#interface-regeneratedShapes) | function | ×1 | ×1 | The shape file after regenerating it from the samples' shapes (contract `answer-version`): | `src/views/view-fixtures.ts:479-487` |
 | [`rerunsTrailer`](src/task/gates.ts.md#interface-rerunsTrailer) | function | ×1 | ×1 | The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran… | `src/task/gates.ts:99-101` |
-| [`sampleShapes`](src/views/view-fixtures.ts.md#interface-sampleShapes) | function | ×1 | ×1 | The shape of each published sample, as JSON carries it. | `src/views/view-fixtures.ts:464-467` |
+| [`sampleShapes`](src/views/view-fixtures.ts.md#interface-sampleShapes) | function | ×1 | ×1 | The shape of each published sample, as JSON carries it. | `src/views/view-fixtures.ts:468-471` |
 | [`waveDir`](src/wave/wave-store.ts.md#interface-waveDir) | function | ×1 | ×2 | The wave's entry in `wavesDir()`: a link to its home. | `src/wave/wave-store.ts:57-59` |
 | [`wavePath`](src/wave/wave-store.ts.md#interface-wavePath) | function | ×1 | ×3 |  | `src/wave/wave-store.ts:61-63` |
 | [`wavesDir`](src/wave/wave-store.ts.md#interface-wavesDir) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:45-47` |
 | [`withLock`](src/base/lock.ts.md#interface-withLock) | re-export | ×1 | ×1 |  | `src/base/lock.ts:18` |
 | [`writeAtomic`](src/base/util.ts.md#interface-writeAtomic) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
 
-**`AnswerShapes`** · `src/views/view-fixtures.ts:445` · type · ×1 files · ×1 uses
+**`AnswerShapes`** · `src/views/view-fixtures.ts:449` · type · ×1 files · ×1 uses
 
 ```ts
 export type AnswerShapes
@@ -79,13 +79,13 @@ export const SCENARIOS_DIR
 
 The end-to-end scenario tests, relative to the repository.
 
-**`WaveTable`** · `src/answers.ts:461-473` · interface · ×1 files · ×1 uses
+**`WaveTable`** · `src/answers.ts:466-478` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface WaveTable
 ```
 
-**`answerSamples`** · `src/views/view-fixtures.ts:437-440` · function · ×1 files · ×1 uses
+**`answerSamples`** · `src/views/view-fixtures.ts:441-444` · function · ×1 files · ×1 uses
 
 ```ts
 export function answerSamples(): AnswerSamples
@@ -126,7 +126,7 @@ export async function readWave(id: string): Promise<WaveFile>
 
 The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it.
 
-**`regeneratedShapes`** · `src/views/view-fixtures.ts:475-483` · function · ×1 files · ×1 uses
+**`regeneratedShapes`** · `src/views/view-fixtures.ts:479-487` · function · ×1 files · ×1 uses
 
 ```ts
 export function regeneratedShapes(committed: AnswerShapes, fresh: AnswerShapes): AnswerShapes
@@ -145,7 +145,7 @@ export function rerunsTrailer(flaky: readonly string[], reran: readonly string[]
 
 The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran nothing.
 
-**`sampleShapes`** · `src/views/view-fixtures.ts:464-467` · function · ×1 files · ×1 uses
+**`sampleShapes`** · `src/views/view-fixtures.ts:468-471` · function · ×1 files · ×1 uses
 
 ```ts
 export function sampleShapes(samples: AnswerSamples): AnswerShapes

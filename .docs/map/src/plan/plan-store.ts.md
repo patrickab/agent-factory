@@ -63,7 +63,6 @@ Invariants:
 - [`src/task/core-test-kit.ts`](../task/core-test-kit.ts.md)
 - [`src/views/brainstorm-answer.ts`](../views/brainstorm-answer.ts.md)
 - [`src/views/plan-answer.ts`](../views/plan-answer.ts.md)
-- [`src/views/plan-card.ts`](../views/plan-card.ts.md)
 - [`src/views/tree-input.ts`](../views/tree-input.ts.md)
 
 ## Interfaces
@@ -71,9 +70,9 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`WAVE_PLAN_STEPS`](#interface-WAVE_PLAN_STEPS) | constant | ×4 | ×6 | The plan steps of declaring and updating a plan's wave, handed to `declareWave` and `updateWave`. | `src/plan/plan-store.ts:201-209` |
-| [`planSpecifications`](#interface-planSpecifications) | function | ×4 | ×4 | The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan… | `src/plan/plan-store.ts:62-67` |
 | [`isPlanLanded`](#interface-isPlanLanded) | function | ×3 | ×4 | Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan. | `src/plan/plan-store.ts:232-237` |
 | [`lastEndedWave`](#interface-lastEndedWave) | function | ×3 | ×4 | The wave whose final stage came last; undefined for no wave. | `src/plan/plan-store.ts:225-229` |
+| [`planSpecifications`](#interface-planSpecifications) | function | ×3 | ×3 | The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan… | `src/plan/plan-store.ts:62-67` |
 | [`wavesOfPlan`](#interface-wavesOfPlan) | function | ×3 | ×3 | The waves of the plan, oldest first. | `src/plan/plan-store.ts:220-222` |
 | [`createPlanStore`](#interface-createPlanStore) | function | ×2 | ×2 | The plan store `&lt;basename(repo)>/&lt;planName>` with its central branch `planName` off the branch checked out in `repo`,… | `src/plan/plan-store.ts:131-152` |
 | [`planNamesByStore`](#interface-planNamesByStore) | function | ×2 | ×2 | The plan name each store in the plan records' `factory_plans` belongs to: that of the first record claiming it. | `src/plan/plan-store.ts:25-31` |
@@ -102,16 +101,6 @@ export const WAVE_PLAN_STEPS: WavePlanSteps
 
 The plan steps of declaring and updating a plan's wave, handed to `declareWave` and `updateWave`.
 
-<a id="interface-planSpecifications"></a>
-
-**`planSpecifications`** · `src/plan/plan-store.ts:62-67` · function · ×4 files · ×4 uses
-
-```ts
-export async function planSpecifications(plan: string): Promise<PlanSpecification[]>
-```
-
-The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan record.
-
 <a id="interface-isPlanLanded"></a>
 
 **`isPlanLanded`** · `src/plan/plan-store.ts:232-237` · function · ×3 files · ×4 uses
@@ -131,6 +120,16 @@ export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined
 ```
 
 The wave whose final stage came last; undefined for no wave.
+
+<a id="interface-planSpecifications"></a>
+
+**`planSpecifications`** · `src/plan/plan-store.ts:62-67` · function · ×3 files · ×3 uses
+
+```ts
+export async function planSpecifications(plan: string): Promise<PlanSpecification[]>
+```
+
+The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan record.
 
 <a id="interface-wavesOfPlan"></a>
 

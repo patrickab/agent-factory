@@ -2,13 +2,14 @@
 
 The wave runner's scheduler: launches every startable pending task and records its `task` event.
 
-`startWaveTasks` reads the wave, returns nothing unless the stage starts tasks and the proof gate passed, then for each startable key (from `wave-tasks.ts`) prepares the launch one after another (adopting an orphaned record, claiming the spec through `launchSpec`, a stack commit for stacked tasks, conflict-task branch moves) and launches all together via `launchTask` on the wave's branch with the wave's frozen overrides. Failures throw after all settle, naming every failed key.
+`startWaveTasks` reads the wave, returns nothing unless the stage starts tasks and the proof gate passed, then for each startable key (from `wave-tasks.ts`) prepares the launch one after another (adopting an orphaned record, claiming the spec through `launchSpec`, a stack commit for stacked tasks, conflict-task branch moves) and launches all together via `launchTask` on the wave's branch with the wave's frozen overrides. After each `task` event it delivers the messages queued for the task while pending. Failures throw after all settle, naming every failed key.
 
 Consumes:
 - wave-tasks startableKeys/stackOf/passedReview
 - wave-update launchSpec, wave-proof-gate proofGate, wave-fixes conflictBranch/markersCommit
-- task/launch launchTask, stackCommit; contracts contractsForLaunch
+- task/launch launchTask, stackCommit, messageTask (delivery); contracts contractsForLaunch
 - wave-views waveTaskViews
+- wave-store appendWaveEvent(s)
 
 Provides:
 - startWaveTasks(id, env?, signal?) → started keys
@@ -19,6 +20,8 @@ Invariants:
 - Preparations are sequential (a conflict branch move must not race a worktree branching off it); launches are concurrent
 - Tasks launch with the wave's declared overrides, never later stored settings
 - An abort signal undoes launches in flight and resolves with keys started; a stack whose reviewed changes conflict is skipped this step
+- Queued messages are read and marked delivered (`update` with `delivered`) under the log lock after the `task` event, then sent as follow-ups: never twice, lost on a crash between the two
+- A failed delivery counts as a failure of that key's start, though the task started
 
 ## Directory
 
@@ -48,11 +51,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`startWaveTasks`](#interface-startWaveTasks) | function | ×1 | ×1 | The scheduler: starts every pending task of the wave whose stack (`stackOf`) has passed its review, through… | `src/wave/wave-task-start.ts:35-109` |
+| [`startWaveTasks`](#interface-startWaveTasks) | function | ×1 | ×1 | The scheduler: starts every pending task of the wave whose stack (`stackOf`) has passed its review, through… | `src/wave/wave-task-start.ts:37-116` |
 
 <a id="interface-startWaveTasks"></a>
 
-**`startWaveTasks`** · `src/wave/wave-task-start.ts:35-109` · function · ×1 files · ×1 uses
+**`startWaveTasks`** · `src/wave/wave-task-start.ts:37-116` · function · ×1 files · ×1 uses
 
 ```ts
 export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: AbortSignal): Promise<string[]>

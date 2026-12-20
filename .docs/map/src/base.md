@@ -53,27 +53,27 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×240 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](base/util.ts.md#interface-errorText) | function | ×39 | ×95 |  | `src/base/util.ts:52-54` |
-| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×32 | ×142 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
-| [`short`](base/util.ts.md#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`git`](base/git.ts.md#interface-git) | function | ×27 | ×134 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
-| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×40 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
+| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×245 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](base/util.ts.md#interface-errorText) | function | ×38 | ×97 |  | `src/base/util.ts:52-54` |
+| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×33 | ×142 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`short`](base/util.ts.md#interface-short) | function | ×29 | ×130 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`git`](base/git.ts.md#interface-git) | function | ×28 | ×134 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×42 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×20 | ×22 |  | `src/base/settings.ts:203-205` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×19 | ×47 |  | `src/base/util.ts:56-58` |
-| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×56 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
-| [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×16 | ×38 |  | `src/base/util.ts:14` |
+| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×58 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×17 | ×39 |  | `src/base/util.ts:14` |
 | [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
-| [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×53 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
-| [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×13 | ×15 |  | `src/base/util.ts:14` |
+| [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×14 | ×16 |  | `src/base/util.ts:14` |
+| [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×56 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`recordRunFact`](base/run-facts.ts.md#interface-recordRunFact) | function | ×11 | ×14 | Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on. | `src/base/run-facts.ts:196-202` |
+| [`memoryStoreRoot`](base/store.ts.md#interface-memoryStoreRoot) | function | ×10 | ×14 | Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. | `src/base/store.ts:19-21` |
 | [`outputTail`](base/util.ts.md#interface-outputTail) | function | ×10 | ×13 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
-| [`plural`](base/util.ts.md#interface-plural) | function | ×10 | ×35 |  | `src/base/util.ts:81-83` |
+| [`plural`](base/util.ts.md#interface-plural) | function | ×10 | ×36 |  | `src/base/util.ts:81-83` |
 | [`resolveSettings`](base/settings.ts.md#interface-resolveSettings) | function | ×10 | ×12 | Each key: the last layer that sets it, else the table's default. `models` and `roles` merge per name over… | `src/base/settings.ts:264-275` |
 | [`withLock`](base/lock.ts.md#interface-withLock) | re-export | ×10 | ×11 |  | `src/base/lock.ts:18` |
 | [`loadSettings`](base/settings.ts.md#interface-loadSettings) | function | ×9 | ×9 | A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key. | `src/base/settings.ts:235-243` |
-| [`memoryStoreRoot`](base/store.ts.md#interface-memoryStoreRoot) | function | ×9 | ×13 | Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. | `src/base/store.ts:19-21` |
 | [`unlockFile`](base/lock.ts.md#interface-unlockFile) | re-export | ×9 | ×11 |  | `src/base/lock.ts:18` |
 | [`CommandResult`](base/run.ts.md#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`isBusy`](base/util.ts.md#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
@@ -100,7 +100,7 @@
 | [`FactoryConfig`](base/config.ts.md#interface-FactoryConfig) | interface | ×4 | ×7 |  | `src/base/config.ts:15-44` |
 | [`FactoryErrorCode`](base/util.ts.md#interface-FactoryErrorCode) | type | ×4 | ×4 |  | `src/base/util.ts:25` |
 | [`WAVE_TIERS`](base/settings.ts.md#interface-WAVE_TIERS) | constant | ×4 | ×5 | The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks. | `src/base/settings.ts:25` |
-| [`byId`](base/util.ts.md#interface-byId) | function | ×4 | ×4 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
+| [`byId`](base/util.ts.md#interface-byId) | function | ×4 | ×5 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`checkedOutBranch`](base/git.ts.md#interface-checkedOutBranch) | function | ×4 | ×4 | The short name of the branch checked out in `cwd`: a linked worktree answers its own. | `src/base/git.ts:44-49` |
 | [`duration`](base/util.ts.md#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
 | [`mergeTrees`](base/git.ts.md#interface-mergeTrees) | function | ×4 | ×6 | `git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths. | `src/base/git.ts:56-61` |
@@ -109,8 +109,7 @@
 | [`readJob`](base/job.ts.md#interface-readJob) | function | ×4 | ×6 |  | `src/base/job.ts:68-73` |
 | [`requireModels`](base/models.ts.md#interface-requireModels) | function | ×4 | ×5 | Refuses (`refused`, one sentence) when the list is empty or a given model is not on it, naming it by its key (a role or… | `src/base/models.ts:51-59` |
 | [`treeDiff`](base/git.ts.md#interface-treeDiff) | function | ×4 | ×4 | The tree `tree` (`snapshotTree`: untracked files included) against `base`. `LOCKFILES` go last in the patch. | `src/base/git.ts:217-229` |
-| [`CardRow`](base/card.ts.md#interface-CardRow) | type | ×3 | ×11 |  | `src/base/card.ts:9` |
-| [`CardTask`](base/card.ts.md#interface-CardTask) | type | ×3 | ×5 | A wave's task; `commit` the one it landed, absent when it landed none. | `src/base/card.ts:14` |
+| [`CardRow`](base/card.ts.md#interface-CardRow) | type | ×3 | ×12 |  | `src/base/card.ts:9` |
 | [`TaskDiff`](base/git.ts.md#interface-TaskDiff) | interface | ×3 | ×5 |  | `src/base/git.ts:207-214` |
 | [`abortLeftoverRebase`](base/git.ts.md#interface-abortLeftoverRebase) | function | ×3 | ×4 | Aborts a rebase that a killed merge left behind in `root`. `exec` must be one a cancel does not stop. | `src/base/git.ts:202-205` |
 | [`dropPackageSnapshots`](base/git.ts.md#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:300-302` |
@@ -124,8 +123,8 @@
 | [`stackBase`](base/git.ts.md#interface-stackBase) | function | ×3 | ×5 | The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,… | `src/base/git.ts:141-149` |
 | [`startRunner`](base/lock.ts.md#interface-startRunner) | function | ×3 | ×3 | Starts `bun &lt;argv>` detached in `cwd` (`spawnDetached`), output appended to `log`, with `env` less the runner-only… | `src/base/lock.ts:47-61` |
 | [`worktreePath`](base/git.ts.md#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:305-307` |
-| [`CardFinding`](base/card.ts.md#interface-CardFinding) | type | ×2 | ×4 |  | `src/base/card.ts:10` |
-| [`CardSpecification`](base/card.ts.md#interface-CardSpecification) | type | ×2 | ×3 | One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. | `src/base/card.ts:16-27` |
+| [`CardFinding`](base/card.ts.md#interface-CardFinding) | type | ×2 | ×5 |  | `src/base/card.ts:10` |
+| [`CardTask`](base/card.ts.md#interface-CardTask) | type | ×2 | ×3 | A wave's task; `commit` the one it landed, absent when it landed none. | `src/base/card.ts:14` |
 | [`DECISION_ASK_PARAMS`](base/decision-ask.ts.md#interface-DECISION_ASK_PARAMS) | constant | ×2 | ×2 | The structured fields an ask tool's params spread beside its own `question`. | `src/base/decision-ask.ts:12-26` |
 | [`FactoryErrorDetail`](base/util.ts.md#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`GateFact`](base/run-facts.ts.md#interface-GateFact) | type | ×2 | ×9 |  | `src/base/run-facts.ts:40-47` |
@@ -155,13 +154,13 @@
 | [`sessionFolder`](base/session-move.ts.md#interface-sessionFolder) | constant | ×2 | ×2 | The folder the session works in: its header's cwd. | `src/base/session-move.ts:14` |
 | [`splitTitle`](base/util.ts.md#interface-splitTitle) | function | ×2 | ×4 | A title split at its conventional prefix; no prefix leaves `prefix` empty. | `src/base/util.ts:89-92` |
 | [`taskCoderTier`](base/settings.ts.md#interface-taskCoderTier) | function | ×2 | ×2 | DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it,… | `src/base/settings.ts:299-304` |
-| [`toCents`](base/util.ts.md#interface-toCents) | function | ×2 | ×4 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
+| [`toCents`](base/util.ts.md#interface-toCents) | function | ×2 | ×5 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
 | [`withoutPaths`](base/util.ts.md#interface-withoutPaths) | function | ×2 | ×2 | Every absolute path in free text as `&lt;path>` (one rule for the agent view and a wave's stage details). | `src/base/util.ts:156-158` |
 | [`worktreeChanges`](base/git.ts.md#interface-worktreeChanges) | function | ×2 | ×6 | True when tracked files in `root` differ from HEAD, staged or not; with `untracked`, also untracked files that are not… | `src/base/git.ts:192-194` |
-| [`CardCommit`](base/card.ts.md#interface-CardCommit) | type | ×1 | ×1 | A commit: `sha` short (8 characters), `subject` its subject line. | `src/base/card.ts:12` |
 | [`CardKind`](base/card.ts.md#interface-CardKind) | type | ×1 | ×2 | The card model: the one view model of every factory event (contract `cards`), its types and `card()`, which builds one.… | `src/base/card.ts:7` |
-| [`CardSection`](base/card.ts.md#interface-CardSection) | type | ×1 | ×2 | One section of a plan's summary; `items` is never empty. | `src/base/card.ts:29` |
-| [`CardTone`](base/card.ts.md#interface-CardTone) | type | ×1 | ×4 |  | `src/base/card.ts:8` |
+| [`CardSection`](base/card.ts.md#interface-CardSection) | type | ×1 | ×4 | One section of a plan's summary; `items` is never empty. | `src/base/card.ts:29` |
+| [`CardSpecification`](base/card.ts.md#interface-CardSpecification) | type | ×1 | ×1 | One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. | `src/base/card.ts:16-27` |
+| [`CardTone`](base/card.ts.md#interface-CardTone) | type | ×1 | ×5 |  | `src/base/card.ts:8` |
 | [`ERROR_TAIL_CHARS`](base/util.ts.md#interface-ERROR_TAIL_CHARS) | constant | ×1 | ×1 | How much of a failed command's output an error message keeps. | `src/base/util.ts:23` |
 | [`Job`](base/job.ts.md#interface-Job) | interface | ×1 | ×1 |  | `src/base/job.ts:33-37` |
 | [`MergeFact`](base/run-facts.ts.md#interface-MergeFact) | type | ×1 | ×1 |  | `src/base/run-facts.ts:57` |
@@ -194,7 +193,7 @@
 | [`procStart`](base/lock.ts.md#interface-procStart) | re-export | ×1 | ×1 |  | `src/base/lock.ts:18` |
 | [`protectedPaths`](base/config.ts.md#interface-protectedPaths) | function | ×1 | ×1 | The paths of `paths` that a protected glob matches, and every rendered map file whatever the globs. | `src/base/config.ts:138-141` |
 | [`readRunFacts`](base/run-facts.ts.md#interface-readRunFacts) | function | ×1 | ×2 | The recorded facts of one wave (plus the spec inputs of the plan its `wave` fact names, and its sessions' context… | `src/base/run-facts.ts:260-269` |
-| [`removePlanCheckouts`](base/dependency-checkouts.ts.md#interface-removePlanCheckouts) | function | ×1 | ×1 | Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder). | `src/base/dependency-checkouts.ts:40-49` |
+| [`removePlanCheckouts`](base/dependency-checkouts.ts.md#interface-removePlanCheckouts) | function | ×1 | ×1 | Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder). | `src/base/dependency-checkouts.ts:40-51` |
 | [`removeUntracked`](base/git.ts.md#interface-removeUntracked) | function | ×1 | ×1 | Deletes the untracked files of `root` that are not ignored. Never `-x`: ignored files (caches, deps) stay. | `src/base/git.ts:197-199` |
 | [`saveModels`](base/models.ts.md#interface-saveModels) | function | ×1 | ×1 | Checks each id (`provider/model`, else `invalid`), drops repeats (first one kept), writes atomically. | `src/base/models.ts:43-45` |
 | [`settingsPath`](base/settings.ts.md#interface-settingsPath) | function | ×1 | ×1 | `repo` is the primary checkout's absolute path. Encoded, so no two paths share a file. | `src/base/settings.ts:222-224` |
@@ -208,7 +207,7 @@
 | [`worktreeChangedPaths`](base/git.ts.md#interface-worktreeChangedPaths) | function | ×1 | ×1 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`writeStore`](base/store-test-kit.ts.md#interface-writeStore) | function | ×1 | ×1 |  | `src/base/store-test-kit.ts:27-39` |
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×240 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×245 uses
 
 ```ts
 export class FactoryError extends Error
@@ -216,13 +215,13 @@ export class FactoryError extends Error
 
 One sentence with a code (`core.ts` names them).
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×39 files · ×95 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×38 files · ×97 uses
 
 ```ts
 export function errorText(error: unknown): string
 ```
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×32 files · ×142 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×33 files · ×142 uses
 
 ```ts
 export const runCommand: Exec
@@ -230,7 +229,7 @@ export const runCommand: Exec
 
 Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`.
 
-**`short`** · `src/base/util.ts:95-97` · function · ×29 files · ×122 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×29 files · ×130 uses
 
 ```ts
 export function short(id: string | null | undefined): string
@@ -238,7 +237,7 @@ export function short(id: string | null | undefined): string
 
 An id as the views show it: its first 8 characters.
 
-**`git`** · `src/base/git.ts:25-32` · function · ×27 files · ×134 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×28 files · ×134 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>
@@ -246,7 +245,7 @@ export async function git(exec: Exec, cwd: string, args: string[], env?: Record<
 
 Stdout of `git <args>` in `cwd`, trimmed. Throws with the end of the output when git fails.
 
-**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×21 files · ×40 uses
+**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×21 files · ×42 uses
 
 ```ts
 export type RunnerEnv
@@ -266,7 +265,7 @@ export function factoryHome(): string
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×56 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×58 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard
@@ -274,7 +273,7 @@ export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft
 
 The card with no undefined field, no empty list and no empty text, inside its specifications too.
 
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×16 files · ×38 uses
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×17 files · ×39 uses
 
 **`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×26 uses
 
@@ -284,15 +283,15 @@ export function oneLine(text: string): string
 
 One line: each newline with the whitespace around it becomes one space (git output in an error).
 
-**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×53 uses
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×14 files · ×16 uses
+
+**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×56 uses
 
 ```ts
 export interface FactoryCard
 ```
 
 Version 1 (contract `cards`). A renderer ignores fields it does not know.
-
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×13 files · ×15 uses
 
 **`nonEmpty`** · `src/base/util.ts:151-153` · function · ×12 files · ×22 uses
 
@@ -308,6 +307,14 @@ export async function recordRunFact(input: RunFactInput): Promise<void>
 
 Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on.
 
+**`memoryStoreRoot`** · `src/base/store.ts:19-21` · function · ×10 files · ×14 uses
+
+```ts
+export function memoryStoreRoot(): string
+```
+
+Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`.
+
 **`outputTail`** · `src/base/util.ts:61-63` · function · ×10 files · ×13 uses
 
 ```ts
@@ -316,7 +323,7 @@ export function outputTail(output: string, chars: number = ERROR_TAIL_CHARS): st
 
 The trimmed end of a command's output, `"killed"` when it printed nothing.
 
-**`plural`** · `src/base/util.ts:81-83` · function · ×10 files · ×35 uses
+**`plural`** · `src/base/util.ts:81-83` · function · ×10 files · ×36 uses
 
 ```ts
 export function plural(count: number, word: string): string
@@ -340,14 +347,6 @@ export async function loadSettings(repo: string): Promise<StoredSettings>
 ```
 
 A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key.
-
-**`memoryStoreRoot`** · `src/base/store.ts:19-21` · function · ×9 files · ×13 uses
-
-```ts
-export function memoryStoreRoot(): string
-```
-
-Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`.
 
 **`unlockFile`** · `src/base/lock.ts:18` · re-export · ×9 files · ×11 uses
 
@@ -533,7 +532,7 @@ export const WAVE_TIERS: readonly Tier[]
 
 The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks.
 
-**`byId`** · `src/base/util.ts:140-149` · function · ×4 files · ×4 uses
+**`byId`** · `src/base/util.ts:140-149` · function · ×4 files · ×5 uses
 
 ```ts
 export function byId<T>(items: readonly T[], idOf: (item: T) => string, id: unknown, noun: string): T
@@ -604,19 +603,11 @@ export async function treeDiff(exec: Exec, root: string, base: string, tree: str
 
 The tree `tree` (`snapshotTree`: untracked files included) against `base`. `LOCKFILES` go last in the patch.
 
-**`CardRow`** · `src/base/card.ts:9` · type · ×3 files · ×11 uses
+**`CardRow`** · `src/base/card.ts:9` · type · ×3 files · ×12 uses
 
 ```ts
 export type CardRow
 ```
-
-**`CardTask`** · `src/base/card.ts:14` · type · ×3 files · ×5 uses
-
-```ts
-export type CardTask
-```
-
-A wave's task; `commit` the one it landed, absent when it landed none.
 
 **`TaskDiff`** · `src/base/git.ts:207-214` · interface · ×3 files · ×5 uses
 
@@ -719,19 +710,19 @@ export function worktreePath(repo: string, name: string): string
 
 Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose.
 
-**`CardFinding`** · `src/base/card.ts:10` · type · ×2 files · ×4 uses
+**`CardFinding`** · `src/base/card.ts:10` · type · ×2 files · ×5 uses
 
 ```ts
 export type CardFinding
 ```
 
-**`CardSpecification`** · `src/base/card.ts:16-27` · type · ×2 files · ×3 uses
+**`CardTask`** · `src/base/card.ts:14` · type · ×2 files · ×3 uses
 
 ```ts
-export type CardSpecification
+export type CardTask
 ```
 
-One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`.
+A wave's task; `commit` the one it landed, absent when it landed none.
 
 **`DECISION_ASK_PARAMS`** · `src/base/decision-ask.ts:12-26` · constant · ×2 files · ×2 uses
 
@@ -961,7 +952,7 @@ export function taskCoderTier(settings: ModelSettings, role: TaskRole, tier?: Ti
 
 DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it, else the `coder` role's default
 
-**`toCents`** · `src/base/util.ts:66-68` · function · ×2 files · ×4 uses
+**`toCents`** · `src/base/util.ts:66-68` · function · ×2 files · ×5 uses
 
 ```ts
 export function toCents(dollars: number | null | undefined): number | undefined
@@ -986,14 +977,6 @@ export async function worktreeChanges(exec: Exec, root: string, untracked: boole
 True when tracked files in `root` differ from HEAD, staged or not; with `untracked`, also untracked files that are not
 ignored (explicit: porcelain follows `status.showUntrackedFiles` and `git clean` does not).
 
-**`CardCommit`** · `src/base/card.ts:12` · type · ×1 files · ×1 uses
-
-```ts
-export type CardCommit
-```
-
-A commit: `sha` short (8 characters), `subject` its subject line.
-
 **`CardKind`** · `src/base/card.ts:7` · type · ×1 files · ×2 uses
 
 ```ts
@@ -1005,7 +988,7 @@ The cards of each event and their text live in `views/cards.ts`; every area may 
 - `FactoryCard.cost` is in cents, every other cost in unrounded dollars. A card has no undefined field and no empty
   list: it survives a JSON round trip unchanged
 
-**`CardSection`** · `src/base/card.ts:29` · type · ×1 files · ×2 uses
+**`CardSection`** · `src/base/card.ts:29` · type · ×1 files · ×4 uses
 
 ```ts
 export type CardSection
@@ -1013,7 +996,15 @@ export type CardSection
 
 One section of a plan's summary; `items` is never empty.
 
-**`CardTone`** · `src/base/card.ts:8` · type · ×1 files · ×4 uses
+**`CardSpecification`** · `src/base/card.ts:16-27` · type · ×1 files · ×1 uses
+
+```ts
+export type CardSpecification
+```
+
+One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`.
+
+**`CardTone`** · `src/base/card.ts:8` · type · ×1 files · ×5 uses
 
 ```ts
 export type CardTone
@@ -1258,7 +1249,7 @@ The recorded facts of one wave (plus the spec inputs of the plan its `wave` fact
 changes) or of every wave.
 An empty store answers empty lists; a record file that exists but cannot be read throws.
 
-**`removePlanCheckouts`** · `src/base/dependency-checkouts.ts:40-49` · function · ×1 files · ×1 uses
+**`removePlanCheckouts`** · `src/base/dependency-checkouts.ts:40-51` · function · ×1 files · ×1 uses
 
 ```ts
 export async function removePlanCheckouts(plan: string): Promise<void>

@@ -32,6 +32,7 @@ Invariants:
 - [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/plan/architect.ts`](../plan/architect.ts.md)
 - [`src/plan/brainstorm.ts`](../plan/brainstorm.ts.md)
+- [`src/plan/owner-notes.ts`](../plan/owner-notes.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-state.ts`](../plan/plan-state.ts.md)
 - [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
@@ -46,7 +47,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`memoryStoreRoot`](#interface-memoryStoreRoot) | function | ×10 | ×14 | Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. | `src/base/store.ts:19-21` |
+| [`memoryStoreRoot`](#interface-memoryStoreRoot) | function | ×11 | ×15 | Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. | `src/base/store.ts:19-21` |
 | [`ls`](#interface-ls) | function | ×5 | ×7 | The listing of `dir` (the store's root when omitted): the CLI's text, its subdirectories, its memories then documents,… | `src/base/store.ts:81-90` |
 | [`facts`](#interface-facts) | function | ×3 | ×4 | The facts of the memory `path`, newest first; none when it does not exist. | `src/base/store.ts:67-75` |
 | [`apply`](#interface-apply) | function | ×1 | ×1 | Applies `ops` to `store`; ops that succeed stay applied when others fail. | `src/base/store.ts:33-38` |
@@ -55,7 +56,7 @@ Invariants:
 
 <a id="interface-memoryStoreRoot"></a>
 
-**`memoryStoreRoot`** · `src/base/store.ts:19-21` · function · ×10 files · ×14 uses
+**`memoryStoreRoot`** · `src/base/store.ts:19-21` · function · ×11 files · ×15 uses
 
 ```ts
 export function memoryStoreRoot(): string

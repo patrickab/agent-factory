@@ -54,6 +54,7 @@ Invariants:
 - [`src/pool/pi-slots-folder.ts`](../pool/pi-slots-folder.ts.md)
 - [`src/pool/pi-slots.ts`](../pool/pi-slots.ts.md)
 - [`src/release.ts`](../release.ts.md)
+- [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/task/gates.ts`](../task/gates.ts.md)
 - [`src/task/land-hook.ts`](../task/land-hook.ts.md)
 - [`src/task/launch.ts`](../task/launch.ts.md)
@@ -81,7 +82,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`git`](#interface-git) | function | ×29 | ×140 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`git`](#interface-git) | function | ×30 | ×140 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
 | [`nulList`](#interface-nulList) | function | ×7 | ×11 |  | `src/base/git.ts:51-53` |
 | [`primaryCheckout`](#interface-primaryCheckout) | function | ×7 | ×11 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
 | [`taskBase`](#interface-taskBase) | function | ×6 | ×12 | The commit the task's own change sits on: its stack commit, else the merge base of HEAD and its target branch. What is… | `src/base/git.ts:155-157` |
@@ -115,7 +116,7 @@ Invariants:
 
 <a id="interface-git"></a>
 
-**`git`** · `src/base/git.ts:25-32` · function · ×29 files · ×140 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×30 files · ×140 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>

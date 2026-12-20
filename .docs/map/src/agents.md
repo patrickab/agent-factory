@@ -50,8 +50,8 @@
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`sessionFile`](agents/agent-runs.ts.md#interface-sessionFile) | function | ×11 | ×16 | The session's file `&lt;time>_&lt;id>.jsonl` in its dir, null before it exists. | `src/agents/agent-runs.ts:75-78` |
-| [`sumKnown`](agents/metrics.ts.md#interface-sumKnown) | function | ×8 | ×16 | The sum of the known values; null when none is known. | `src/agents/metrics.ts:62-65` |
 | [`ScoutView`](agents/scouts.ts.md#interface-ScoutView) | interface | ×7 | ×18 | A scout as clients see it. `running`: its runner lives. `interrupted`: not final, its runner gone. | `src/agents/scouts.ts:84-99` |
+| [`sumKnown`](agents/metrics.ts.md#interface-sumKnown) | function | ×7 | ×15 | The sum of the known values; null when none is known. | `src/agents/metrics.ts:62-65` |
 | [`AgentRole`](agents/agent-roles.ts.md#interface-AgentRole) | type | ×6 | ×11 |  | `src/agents/agent-roles.ts:206` |
 | [`cost`](agents/metrics.ts.md#interface-cost) | function | ×6 | ×16 | The runs' known costs summed; null when none is known. A run of unknown usage is never summed as 0: `unknownRuns` names… | `src/agents/metrics.ts:78-80` |
 | [`AGENT_ROLE_ENV`](agents/agent-roles.ts.md#interface-AGENT_ROLE_ENV) | constant | ×5 | ×10 |  | `src/agents/agent-roles.ts:268` |
@@ -73,6 +73,7 @@
 | [`agentSessionIds`](agents/agent-runs.ts.md#interface-agentSessionIds) | function | ×3 | ×4 | The Pi session ids of the distinct sessions of `handle`, oldest first. | `src/agents/agent-runs.ts:57-59` |
 | [`cancelScouts`](agents/scouts.ts.md#interface-cancelScouts) | function | ×3 | ×4 | Cancels every scout of `caller` that has not ended (a cancelled task or wave). | `src/agents/scouts.ts:318-320` |
 | [`composedPrompt`](agents/role-child.ts.md#interface-composedPrompt) | constant | ×3 | ×3 |  | `src/agents/role-child.ts:163` |
+| [`isProbe`](agents/session-figures.ts.md#interface-isProbe) | function | ×3 | ×3 | Whether a failed result only probed: a bash command that exited 1 printing nothing (a grep without a match, `test`), an… | `src/agents/session-figures.ts:41-48` |
 | [`latestSessionFile`](agents/agent-runs.ts.md#interface-latestSessionFile) | function | ×3 | ×3 | The file of the latest session the records of `handle` name, null before its launch. | `src/agents/agent-runs.ts:81-84` |
 | [`runRoleChild`](agents/role-child.ts.md#interface-runRoleChild) | function | ×3 | ×4 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:147-158` |
 | [`scoutView`](agents/scouts.ts.md#interface-scoutView) | function | ×3 | ×4 | The scout's view; `usage.cost` in dollars, unrounded. | `src/agents/scouts.ts:276-297` |
@@ -92,7 +93,7 @@
 | [`recordContext`](agents/agent-contexts.ts.md#interface-recordContext) | function | ×2 | ×3 | Appends `entry` to the session's context record; append only, since launcher and plugin write from different processes. | `src/agents/agent-contexts.ts:39-42` |
 | [`scoutDirs`](agents/scouts.ts.md#interface-scoutDirs) | function | ×2 | ×2 |  | `src/agents/scouts.ts:118-125` |
 | [`sessionRecords`](agents/agent-runs.ts.md#interface-sessionRecords) | function | ×2 | ×2 | The first record of each distinct session, in order: a rerun or follow-up appends a record of the same session. | `src/agents/agent-runs.ts:42-49` |
-| [`sumFigures`](agents/session-figures.ts.md#interface-sumFigures) | function | ×2 | ×2 | Several agents' figures as one, `peakContext` the largest; null for none. | `src/agents/session-figures.ts:158-176` |
+| [`sumFigures`](agents/session-figures.ts.md#interface-sumFigures) | function | ×2 | ×2 | Several agents' figures as one, `peakContext` the largest; null for none. | `src/agents/session-figures.ts:180-199` |
 | [`taskCost`](agents/metrics.ts.md#interface-taskCost) | function | ×2 | ×2 |  | `src/agents/metrics.ts:108-110` |
 | [`taskCount`](agents/metrics.ts.md#interface-taskCount) | function | ×2 | ×3 | Done tasks, and every task but the cancelled ones: the one rule for a look and a kept record alike. | `src/agents/metrics.ts:99-101` |
 | [`taskMap`](agents/context-map.ts.md#interface-taskMap) | function | ×2 | ×2 | The map of a task's `paths` (repository-relative files or directories; none = the root): the index of directories and… | `src/agents/context-map.ts:98-102` |
@@ -102,7 +103,7 @@
 | [`ContextPartRecord`](agents/agent-contexts.ts.md#interface-ContextPartRecord) | type | ×1 | ×1 | One rendered part of an agent's first context, as the agent got it. | `src/agents/agent-contexts.ts:16` |
 | [`DeliveredOverview`](agents/context-map.ts.md#interface-DeliveredOverview) | type | ×1 | ×1 |  | `src/agents/context-map.ts:37` |
 | [`DoneTasks`](agents/metrics.ts.md#interface-DoneTasks) | type | ×1 | ×4 | Done tasks summed: how many, their own cost (dollars) and time (ms); a sum with an unknown member is null. | `src/agents/metrics.ts:113` |
-| [`FILE_CHANGE_TOOLS`](agents/session-figures.ts.md#interface-FILE_CHANGE_TOOLS) | constant | ×1 | ×1 | The tools whose call changes a file. | `src/agents/session-figures.ts:18` |
+| [`FILE_CHANGE_TOOLS`](agents/session-figures.ts.md#interface-FILE_CHANGE_TOOLS) | constant | ×1 | ×1 | The tools whose call changes a file. | `src/agents/session-figures.ts:19` |
 | [`FlowState`](agents/wave-flow.ts.md#interface-FlowState) | type | ×1 | ×3 |  | `src/agents/wave-flow.ts:13` |
 | [`FlowTask`](agents/wave-flow.ts.md#interface-FlowTask) | interface | ×1 | ×2 |  | `src/agents/wave-flow.ts:14-19` |
 | [`MapContext`](agents/context-map.ts.md#interface-MapContext) | type | ×1 | ×2 | The map parts of a launch context and the overviews they hold. | `src/agents/context-map.ts:39` |
@@ -115,9 +116,9 @@
 | [`RoleRow`](agents/agent-roles.ts.md#interface-RoleRow) | interface | ×1 | ×1 | - `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as | `src/agents/agent-roles.ts:48-55` |
 | [`RoleRun`](agents/role-child.ts.md#interface-RoleRun) | interface | ×1 | ×1 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:99-105` |
 | [`SCOUT_LENGTHS`](agents/scouts.ts.md#interface-SCOUT_LENGTHS) | constant | ×1 | ×1 | How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). | `src/agents/scouts.ts:58` |
-| [`SCOUT_MEMORY_SECTION`](agents/prompts.ts.md#interface-SCOUT_MEMORY_SECTION) | constant | ×1 | ×1 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:264` |
-| [`SCOUT_REPORT_HEAD_COUNT`](agents/prompts.ts.md#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:262` |
-| [`SCOUT_REPORT_SECTIONS`](agents/prompts.ts.md#interface-SCOUT_REPORT_SECTIONS) | constant | ×1 | ×2 | The scout report's sections in order, each with what goes in it. The first `SCOUT_REPORT_HEAD_COUNT` form its head… | `src/agents/prompts.ts:254-261` |
+| [`SCOUT_MEMORY_SECTION`](agents/prompts.ts.md#interface-SCOUT_MEMORY_SECTION) | constant | ×1 | ×1 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:265` |
+| [`SCOUT_REPORT_HEAD_COUNT`](agents/prompts.ts.md#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:263` |
+| [`SCOUT_REPORT_SECTIONS`](agents/prompts.ts.md#interface-SCOUT_REPORT_SECTIONS) | constant | ×1 | ×2 | The scout report's sections in order, each with what goes in it. The first `SCOUT_REPORT_HEAD_COUNT` form its head… | `src/agents/prompts.ts:255-262` |
 | [`SUPERVISOR_SCOUT_TIERS`](agents/scouts.ts.md#interface-SUPERVISOR_SCOUT_TIERS) | constant | ×1 | ×1 | The tiers the supervisor may pick for its scouts. | `src/agents/scouts.ts:366` |
 | [`SUPERVISOR_TOOLS`](agents/agent-roles.ts.md#interface-SUPERVISOR_TOOLS) | constant | ×1 | ×1 | The user's own pi: it loads the plugin directly, without the visibility filter. The rest is reached by `help {about}`… | `src/agents/agent-roles.ts:220-258` |
 | [`Span`](agents/wave-flow.ts.md#interface-Span) | type | ×1 | ×2 |  | `src/agents/wave-flow.ts:12` |
@@ -134,9 +135,9 @@
 | [`doneTasks`](agents/metrics.ts.md#interface-doneTasks) | function | ×1 | ×2 | The done ones of `tasks`, summed. | `src/agents/metrics.ts:116-119` |
 | [`extensionArgs`](agents/agent-roles.ts.md#interface-extensionArgs) | function | ×1 | ×1 | The pi argv part every factory pi gets: only the factory's extensions, no context files, skills, prompts or themes. | `src/agents/agent-roles.ts:292-295` |
 | [`handleRecords`](agents/agent-runs.ts.md#interface-handleRecords) | function | ×1 | ×1 | Every record of the agent `&lt;type>:&lt;id>`, `id` its own or a unique prefix of it, over every caller's log; none without a… | `src/agents/agent-runs.ts:65-72` |
-| [`isCommandExitResult`](agents/session-figures.ts.md#interface-isCommandExitResult) | function | ×1 | ×1 | Whether a failed result is a bash command that ran and exited non-zero: its result, not a failure; 126/127 (not run)… | `src/agents/session-figures.ts:25-29` |
+| [`isCommandExitResult`](agents/session-figures.ts.md#interface-isCommandExitResult) | function | ×1 | ×1 | Whether a failed result is a bash command that ran and exited non-zero: its result, not a failure; 126/127 (not run)… | `src/agents/session-figures.ts:26-30` |
 | [`modelCall`](agents/metrics.ts.md#interface-modelCall) | function | ×1 | ×2 | The record of the model call `entry` holds (its `usage`, `provider`, `model`): the message's or the `usage` entry's;… | `src/agents/metrics.ts:23-28` |
-| [`outputBeforeFirstFileChange`](agents/session-figures.ts.md#interface-outputBeforeFirstFileChange) | function | ×1 | ×1 | The output tokens of the model calls before the first call that changes a file (its own excluded); all of them without… | `src/agents/session-figures.ts:145-155` |
+| [`outputBeforeFirstFileChange`](agents/session-figures.ts.md#interface-outputBeforeFirstFileChange) | function | ×1 | ×1 | The output tokens of the model calls before the first call that changes a file (its own excluded); all of them without… | `src/agents/session-figures.ts:167-177` |
 | [`pageOrNull`](agents/context-map.ts.md#interface-pageOrNull) | function | ×1 | ×1 | The page of `directory`, null when it is no directory of the tree at the commit. | `src/agents/context-map.ts:49-56` |
 | [`perTask`](agents/metrics.ts.md#interface-perTask) | function | ×1 | ×1 | `plans`: newest first. | `src/agents/metrics.ts:130-143` |
 | [`planScouts`](agents/scouts.ts.md#interface-planScouts) | function | ×1 | ×1 | Every scout of `plan` (its store), oldest first. | `src/agents/scouts.ts:338-350` |
@@ -152,7 +153,7 @@
 | [`scoutTier`](agents/scouts.ts.md#interface-scoutTier) | function | ×1 | ×1 | The tier `tier` a scout of a `caller` runs on; undefined: the `scout` role's. | `src/agents/scouts.ts:370-375` |
 | [`scoutsDir`](agents/scouts.ts.md#interface-scoutsDir) | function | ×1 | ×1 |  | `src/agents/scouts.ts:101-103` |
 | [`sendScout`](agents/scouts.ts.md#interface-sendScout) | function | ×1 | ×1 | The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the… | `src/agents/scouts.ts:428-451` |
-| [`sessionFigures`](agents/session-figures.ts.md#interface-sessionFigures) | function | ×1 | ×1 | The figures of one or several sessions' entries, concatenated. | `src/agents/session-figures.ts:56-70` |
+| [`sessionFigures`](agents/session-figures.ts.md#interface-sessionFigures) | function | ×1 | ×1 | The figures of one or several sessions' entries, concatenated. | `src/agents/session-figures.ts:75-89` |
 | [`taskUsage`](agents/metrics.ts.md#interface-taskUsage) | function | ×1 | ×1 | A task's whole usage: its own run and its scouts' (the runs of its id) and its review records (contract review-records). | `src/agents/metrics.ts:104-106` |
 | [`visibleTools`](agents/agent-roles.ts.md#interface-visibleTools) | function | ×1 | ×1 | The subset of `loaded` that the role's model sees; the configured hidden tools never. | `src/agents/agent-roles.ts:282-289` |
 | [`waitForScout`](agents/scouts.ts.md#interface-waitForScout) | function | ×1 | ×1 | Waits until the scout in `dir` ended or was interrupted, 15 minutes at the latest. | `src/agents/scouts.ts:385-393` |
@@ -170,14 +171,6 @@ export async function sessionFile(session: AgentSession): Promise<string | null>
 
 The session's file `<time>_<id>.jsonl` in its dir, null before it exists.
 
-**`sumKnown`** · `src/agents/metrics.ts:62-65` · function · ×8 files · ×16 uses
-
-```ts
-export function sumKnown(values: readonly (number | null)[]): number | null
-```
-
-The sum of the known values; null when none is known.
-
 **`ScoutView`** · `src/agents/scouts.ts:84-99` · interface · ×7 files · ×18 uses
 
 ```ts
@@ -185,6 +178,14 @@ export interface ScoutView extends Omit<ScoutDeclaration, "cwd">
 ```
 
 A scout as clients see it. `running`: its runner lives. `interrupted`: not final, its runner gone.
+
+**`sumKnown`** · `src/agents/metrics.ts:62-65` · function · ×7 files · ×15 uses
+
+```ts
+export function sumKnown(values: readonly (number | null)[]): number | null
+```
+
+The sum of the known values; null when none is known.
 
 **`AgentRole`** · `src/agents/agent-roles.ts:206` · type · ×6 files · ×11 uses
 
@@ -344,6 +345,15 @@ Cancels every scout of `caller` that has not ended (a cancelled task or wave).
 export const composedPrompt
 ```
 
+**`isProbe`** · `src/agents/session-figures.ts:41-48` · function · ×3 files · ×3 uses
+
+```ts
+export function isProbe(toolName: string, text: string): boolean
+```
+
+Whether a failed result only probed: a bash command that exited 1 printing nothing (a grep without a match, `test`),
+an `ls`/`cat` of a missing path, or a read of a missing file. Its error text must hold the bash exit status line.
+
 **`latestSessionFile`** · `src/agents/agent-runs.ts:81-84` · function · ×3 files · ×3 uses
 
 ```ts
@@ -493,7 +503,7 @@ export function sessionRecords(records: readonly AgentRecord[]): AgentRecord[]
 
 The first record of each distinct session, in order: a rerun or follow-up appends a record of the same session.
 
-**`sumFigures`** · `src/agents/session-figures.ts:158-176` · function · ×2 files · ×2 uses
+**`sumFigures`** · `src/agents/session-figures.ts:180-199` · function · ×2 files · ×2 uses
 
 ```ts
 export function sumFigures(figures: readonly SessionFigures[]): SessionFigures | null
@@ -570,7 +580,7 @@ export type DoneTasks
 
 Done tasks summed: how many, their own cost (dollars) and time (ms); a sum with an unknown member is null.
 
-**`FILE_CHANGE_TOOLS`** · `src/agents/session-figures.ts:18` · constant · ×1 files · ×1 uses
+**`FILE_CHANGE_TOOLS`** · `src/agents/session-figures.ts:19` · constant · ×1 files · ×1 uses
 
 ```ts
 export const FILE_CHANGE_TOOLS: readonly string[]
@@ -668,7 +678,7 @@ export const SCOUT_LENGTHS
 
 How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`).
 
-**`SCOUT_MEMORY_SECTION`** · `src/agents/prompts.ts:264` · constant · ×1 files · ×1 uses
+**`SCOUT_MEMORY_SECTION`** · `src/agents/prompts.ts:265` · constant · ×1 files · ×1 uses
 
 ```ts
 export const SCOUT_MEMORY_SECTION
@@ -676,13 +686,13 @@ export const SCOUT_MEMORY_SECTION
 
 The report's last section, appended by the scout runner from its written log, never asked of the model.
 
-**`SCOUT_REPORT_HEAD_COUNT`** · `src/agents/prompts.ts:262` · constant · ×1 files · ×2 uses
+**`SCOUT_REPORT_HEAD_COUNT`** · `src/agents/prompts.ts:263` · constant · ×1 files · ×2 uses
 
 ```ts
 export const SCOUT_REPORT_HEAD_COUNT
 ```
 
-**`SCOUT_REPORT_SECTIONS`** · `src/agents/prompts.ts:254-261` · constant · ×1 files · ×2 uses
+**`SCOUT_REPORT_SECTIONS`** · `src/agents/prompts.ts:255-262` · constant · ×1 files · ×2 uses
 
 ```ts
 export const SCOUT_REPORT_SECTIONS
@@ -819,7 +829,7 @@ export async function handleRecords(handle: string): Promise<AgentRecord[]>
 Every record of the agent `<type>:<id>`, `id` its own or a unique prefix of it, over every caller's log; none without
 a match. A prefix that matches more than one handle is `invalid`.
 
-**`isCommandExitResult`** · `src/agents/session-figures.ts:25-29` · function · ×1 files · ×1 uses
+**`isCommandExitResult`** · `src/agents/session-figures.ts:26-30` · function · ×1 files · ×1 uses
 
 ```ts
 export function isCommandExitResult(toolName: string, text: string): boolean
@@ -835,7 +845,7 @@ export function modelCall(entry: Entry): Entry | null
 
 The record of the model call `entry` holds (its `usage`, `provider`, `model`): the message's or the `usage` entry's; null for any other entry.
 
-**`outputBeforeFirstFileChange`** · `src/agents/session-figures.ts:145-155` · function · ×1 files · ×1 uses
+**`outputBeforeFirstFileChange`** · `src/agents/session-figures.ts:167-177` · function · ×1 files · ×1 uses
 
 ```ts
 export function outputBeforeFirstFileChange(entries: readonly Entry[]): number
@@ -957,7 +967,7 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
 
 The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory.
 
-**`sessionFigures`** · `src/agents/session-figures.ts:56-70` · function · ×1 files · ×1 uses
+**`sessionFigures`** · `src/agents/session-figures.ts:75-89` · function · ×1 files · ×1 uses
 
 ```ts
 export function sessionFigures(entries: readonly Entry[]): SessionFigures

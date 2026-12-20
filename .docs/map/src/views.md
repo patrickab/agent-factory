@@ -14,7 +14,7 @@
 | [`brainstorm-answer.ts`](views/brainstorm-answer.ts.md) | Builds the brainstorm answer (`brainstorm.get`): logs plus a relation graph over plans, waves, tasks and agents. |
 | [`cards.ts`](views/cards.ts.md)                         | The card of each factory event (task, wave, insights, scout, proof, release, contract, decision) and its agent text |
 | [`plan-answer.ts`](views/plan-answer.ts.md)             | The `plans.get` answer and what plan views and the report share: stage text, served specifications, specification costs. |
-| [`plan-card.ts`](views/plan-card.ts.md)                 | The plan's landing card for the supervisor: landing, time, specifications with commits, minors and closings summary. |
+| [`plan-card.ts`](views/plan-card.ts.md)                 | The plan's lean landing card for the supervisor: commit, cost, time, counts, new owner notes and where the details are. |
 | [`session-widget.ts`](views/session-widget.ts.md)       | Pure drawing and click model of the session widget: the factory tree and agents table on one grid, windowed by height. |
 | [`task-detail.ts`](views/task-detail.ts.md)             | Markdown detail views of a task, a wave's orchestrator and reviewer and a plan's architect. |
 | [`tree-input.ts`](views/tree-input.ts.md)               | The one assembly of the factory tree's input over wave looks (`waves.list`, Pi widget), plus the notifier's inputs. |
@@ -46,22 +46,22 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`notice`](views/cards.ts.md#interface-notice) | function | ×6 | ×16 | The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. | `src/views/cards.ts:777-780` |
-| [`lineNotice`](views/cards.ts.md#interface-lineNotice) | function | ×4 | ×8 | `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. | `src/views/cards.ts:783-787` |
+| [`notice`](views/cards.ts.md#interface-notice) | function | ×6 | ×17 | The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. | `src/views/cards.ts:893-896` |
+| [`lineNotice`](views/cards.ts.md#interface-lineNotice) | function | ×4 | ×8 | `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. | `src/views/cards.ts:899-903` |
 | [`TreeInput`](views/view-rows.ts.md#interface-TreeInput) | type | ×3 | ×4 | What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves… | `src/views/view-rows.ts:439-450` |
 | [`agentError`](views/agent-view.ts.md#interface-agentError) | function | ×3 | ×3 | An error as one line: `code: message · next: the way out`. | `src/views/agent-view.ts:47-49` |
-| [`decision`](views/cards.ts.md#interface-decision) | function | ×3 | ×12 | A supervisor's action on a card's subject as a decision: no findings, `text` what was sent or changed, `rows` (given)… | `src/views/cards.ts:630-633` |
+| [`decision`](views/cards.ts.md#interface-decision) | function | ×3 | ×13 | A supervisor's action on a card's subject as a decision: no findings, `text` what was sent or changed, `rows` (given)… | `src/views/cards.ts:746-749` |
 | [`factoryToolError`](views/agent-view.ts.md#interface-factoryToolError) | function | ×3 | ×4 | A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`. | `src/views/agent-view.ts:52-55` |
-| [`waveCard`](views/cards.ts.md#interface-waveCard) | function | ×3 | ×14 | A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings. | `src/views/cards.ts:164-207` |
-| [`fenced`](views/cards.ts.md#interface-fenced) | function | ×2 | ×3 | `text` as a fenced block (output, logs): code, never markdown. | `src/views/cards.ts:54-57` |
+| [`fenced`](views/cards.ts.md#interface-fenced) | function | ×2 | ×3 | `text` as a fenced block (output, logs): code, never markdown. | `src/views/cards.ts:55-58` |
 | [`planStageText`](views/plan-answer.ts.md#interface-planStageText) | function | ×2 | ×3 | The plan's stage in one line, alike in `plans.get`, `plans.report` and `run/report.md`. | `src/views/plan-answer.ts:27-31` |
-| [`present`](views/cards.ts.md#interface-present) | function | ×2 | ×2 | The card `build` makes (the first of several: the others are its subjects, `tasks.wait`'s) and the agent's text of… | `src/views/cards.ts:707-716` |
-| [`proofCard`](views/cards.ts.md#interface-proofCard) | function | ×2 | ×3 | A gate proof: id, state, branch and commit, each step; the failing step's tail as text. | `src/views/cards.ts:232-247` |
-| [`scoutCard`](views/cards.ts.md#interface-scoutCard) | function | ×2 | ×4 |  | `src/views/cards.ts:215-229` |
-| [`scoutEndTitle`](views/cards.ts.md#interface-scoutEndTitle) | function | ×2 | ×2 | `scout &lt;id> reported`, or how it ended. | `src/views/cards.ts:211-213` |
-| [`taskCard`](views/cards.ts.md#interface-taskCard) | function | ×2 | ×8 |  | `src/views/cards.ts:94-120` |
-| [`waveState`](views/cards.ts.md#interface-waveState) | function | ×2 | ×2 |  | `src/views/cards.ts:138-142` |
-| [`AnswerShapes`](views/view-fixtures.ts.md#interface-AnswerShapes) | type | ×1 | ×1 | The shape file `answer-shapes.json`: one shape per action. | `src/views/view-fixtures.ts:445` |
+| [`present`](views/cards.ts.md#interface-present) | function | ×2 | ×2 | The card `build` makes (the first of several: the others are its subjects, `tasks.wait`'s) and the agent's text of… | `src/views/cards.ts:823-832` |
+| [`proofCard`](views/cards.ts.md#interface-proofCard) | function | ×2 | ×3 | A gate proof: id, state, branch and commit, each step; the failing step's tail as text. | `src/views/cards.ts:337-352` |
+| [`scoutCard`](views/cards.ts.md#interface-scoutCard) | function | ×2 | ×4 |  | `src/views/cards.ts:320-334` |
+| [`scoutEndTitle`](views/cards.ts.md#interface-scoutEndTitle) | function | ×2 | ×2 | `scout &lt;id> reported`, or how it ended. | `src/views/cards.ts:316-318` |
+| [`taskCard`](views/cards.ts.md#interface-taskCard) | function | ×2 | ×7 |  | `src/views/cards.ts:95-121` |
+| [`waveCard`](views/cards.ts.md#interface-waveCard) | function | ×2 | ×12 | A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings. | `src/views/cards.ts:270-312` |
+| [`waveState`](views/cards.ts.md#interface-waveState) | function | ×2 | ×2 |  | `src/views/cards.ts:139-143` |
+| [`AnswerShapes`](views/view-fixtures.ts.md#interface-AnswerShapes) | type | ×1 | ×1 | The shape file `answer-shapes.json`: one shape per action. | `src/views/view-fixtures.ts:449` |
 | [`LISTED_WINDOW`](views/view-rows.ts.md#interface-LISTED_WINDOW) | constant | ×1 | ×1 | The agents window of a listing without `all`: its waves' window. | `src/views/view-rows.ts:43` |
 | [`MIN_WIDGET_LINES`](views/session-widget.ts.md#interface-MIN_WIDGET_LINES) | constant | ×1 | ×1 | The header line and one more. | `src/views/session-widget.ts:521` |
 | [`SPINNER_FRAME_MS`](views/session-widget.ts.md#interface-SPINNER_FRAME_MS) | constant | ×1 | ×2 | Milliseconds a frame of `SPINNER` stays. | `src/views/session-widget.ts:91` |
@@ -72,41 +72,45 @@
 | [`WidgetTone`](views/session-widget.ts.md#interface-WidgetTone) | type | ×1 | ×1 |  | `src/views/session-widget.ts:21` |
 | [`WidgetView`](views/session-widget.ts.md#interface-WidgetView) | interface | ×1 | ×1 |  | `src/views/session-widget.ts:140-145` |
 | [`agentTable`](views/view-rows.ts.md#interface-agentTable) | function | ×1 | ×1 | The agents of `input.window`: every agent of the listed waves, and each plan agent and agent outside a wave that is… | `src/views/view-rows.ts:524-532` |
-| [`answerSamples`](views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:437-440` |
+| [`answerSamples`](views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:441-444` |
 | [`architectDetail`](views/task-detail.ts.md#interface-architectDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:119-134` |
+| [`blockedTasksCard`](views/cards.ts.md#interface-blockedTasksCard) | function | ×1 | ×1 | Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each): one card naming each and its log. | `src/views/cards.ts:194-206` |
 | [`brainstormAnswer`](views/brainstorm-answer.ts.md#interface-brainstormAnswer) | function | ×1 | ×1 |  | `src/views/brainstorm-answer.ts:61-109` |
 | [`cardsToRule`](views/session-widget.ts.md#interface-cardsToRule) | function | ×1 | ×1 | The count of a session branch's cards waiting for a ruling: per subject the latest `factory-notice`, when its card's… | `src/views/session-widget.ts:41-61` |
-| [`changeRow`](views/cards.ts.md#interface-changeRow) | function | ×1 | ×1 | The row naming a changed part: added, removed or changed, by path and section. | `src/views/cards.ts:612-615` |
+| [`changeRow`](views/cards.ts.md#interface-changeRow) | function | ×1 | ×1 | The row naming a changed part: added, removed or changed, by path and section. | `src/views/cards.ts:728-731` |
 | [`clicked`](views/session-widget.ts.md#interface-clicked) | function | ×1 | ×2 | The state after `click`; `detail` leaves it as it is. | `src/views/session-widget.ts:156-172` |
-| [`contractCard`](views/cards.ts.md#interface-contractCard) | function | ×1 | ×2 | `contracts.apply` changed a contract the wave's done tasks worked by. | `src/views/cards.ts:620-627` |
+| [`contractCard`](views/cards.ts.md#interface-contractCard) | function | ×1 | ×2 | `contracts.apply` changed a contract the wave's done tasks worked by. | `src/views/cards.ts:736-743` |
 | [`dragged`](views/session-widget.ts.md#interface-dragged) | function | ×1 | ×1 | The state while the upper edge is dragged to the screen row `screenY`; `from` is where the button went down. | `src/views/session-widget.ts:543-546` |
 | [`factoryTree`](views/view-rows.ts.md#interface-factoryTree) | function | ×1 | ×1 | `now`: ISO time, the end of everything still open. | `src/views/view-rows.ts:480-518` |
+| [`failureExcerpt`](views/cards.ts.md#interface-failureExcerpt) | function | ×1 | ×1 | The first lines of a task's failure (`&lt;argv> (exit N)` and its output), at most `FAILURE_EXCERPT_LINES`: the failed… | `src/views/cards.ts:174-178` |
 | [`initialWidgetState`](views/session-widget.ts.md#interface-initialWidgetState) | function | ×1 | ×2 | Depth `default`, nothing toggled, sorted by `started` ascending, height null, scroll 0. | `src/views/session-widget.ts:121-123` |
-| [`insightsCard`](views/cards.ts.md#interface-insightsCard) | function | ×1 | ×1 | The `insights` answer for an agent: totals, a line per role, the outliers by role and metric and, over all waves, a… | `src/views/cards.ts:446-480` |
+| [`insightsCard`](views/cards.ts.md#interface-insightsCard) | function | ×1 | ×1 | The `insights` answer for an agent: totals, a line per role, the outliers by role and metric and, over all waves, a… | `src/views/cards.ts:552-587` |
 | [`listWaveAnswer`](views/wave-answers.ts.md#interface-listWaveAnswer) | function | ×1 | ×1 | `waves.list`'s answer. | `src/views/wave-answers.ts:45-65` |
 | [`noticeInputs`](views/tree-input.ts.md#interface-noticeInputs) | function | ×1 | ×1 | What notifications (`notify.ts`) judge for the Pi session `origin` of the repository `repo` (null: none), and its… | `src/views/tree-input.ts:82-104` |
 | [`orchestratorDetail`](views/task-detail.ts.md#interface-orchestratorDetail) | function | ×1 | ×2 |  | `src/views/task-detail.ts:94-102` |
 | [`planAnswer`](views/plan-answer.ts.md#interface-planAnswer) | function | ×1 | ×1 | The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. | `src/views/plan-answer.ts:46-65` |
-| [`planCard`](views/plan-card.ts.md#interface-planCard) | function | ×1 | ×1 | The plan's landing card for the supervisor (contract `cards-plan`): landing, time, specifications, minors and summary;… | `src/views/plan-card.ts:130-164` |
+| [`planCard`](views/plan-card.ts.md#interface-planCard) | function | ×1 | ×1 | The plan's landing card for the supervisor; no wave tag or id. | `src/views/plan-card.ts:23-56` |
 | [`planStageFields`](views/plan-answer.ts.md#interface-planStageFields) | function | ×1 | ×1 |  | `src/views/plan-answer.ts:22-24` |
 | [`planWaves`](views/plan-answer.ts.md#interface-planWaves) | function | ×1 | ×1 | The plan of the store `store` and its waves, oldest first; `not_found` when the store is no plan. | `src/views/plan-answer.ts:14-20` |
-| [`promotionCard`](views/cards.ts.md#interface-promotionCard) | function | ×1 | ×1 | A promotion just started. | `src/views/cards.ts:283-287` |
-| [`regeneratedShapes`](views/view-fixtures.ts.md#interface-regeneratedShapes) | function | ×1 | ×1 | The shape file after regenerating it from the samples' shapes (contract `answer-version`): | `src/views/view-fixtures.ts:475-483` |
-| [`releaseCard`](views/cards.ts.md#interface-releaseCard) | function | ×1 | ×1 | The release the factory runs against master: what waits, what runs, the last promotion. | `src/views/cards.ts:260-273` |
+| [`promotionCard`](views/cards.ts.md#interface-promotionCard) | function | ×1 | ×1 | A promotion just started. | `src/views/cards.ts:388-392` |
+| [`regeneratedShapes`](views/view-fixtures.ts.md#interface-regeneratedShapes) | function | ×1 | ×1 | The shape file after regenerating it from the samples' shapes (contract `answer-version`): | `src/views/view-fixtures.ts:479-487` |
+| [`releaseCard`](views/cards.ts.md#interface-releaseCard) | function | ×1 | ×1 | The release the factory runs against master: what waits, what runs, the last promotion. | `src/views/cards.ts:365-378` |
 | [`reviewerDetail`](views/task-detail.ts.md#interface-reviewerDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:109-117` |
-| [`sampleShapes`](views/view-fixtures.ts.md#interface-sampleShapes) | function | ×1 | ×1 | The shape of each published sample, as JSON carries it. | `src/views/view-fixtures.ts:464-467` |
+| [`sampleShapes`](views/view-fixtures.ts.md#interface-sampleShapes) | function | ×1 | ×1 | The shape of each published sample, as JSON carries it. | `src/views/view-fixtures.ts:468-471` |
 | [`scrolled`](views/session-widget.ts.md#interface-scrolled) | function | ×1 | ×1 | The state after the wheel moved `delta` lines over `total` lines. | `src/views/session-widget.ts:536-540` |
 | [`servedSpecifications`](views/plan-answer.ts.md#interface-servedSpecifications) | function | ×1 | ×1 | The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. | `src/views/plan-answer.ts:34-37` |
 | [`specificationState`](views/plan-answer.ts.md#interface-specificationState) | function | ×1 | ×1 | A wave counts whole in every specification it serves, so their costs need not add up to the plan's total. | `src/views/plan-answer.ts:40-43` |
 | [`taskDetail`](views/task-detail.ts.md#interface-taskDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:71-86` |
-| [`taskState`](views/cards.ts.md#interface-taskState) | function | ×1 | ×2 |  | `src/views/cards.ts:84-86` |
-| [`unreachableTasks`](views/cards.ts.md#interface-unreachableTasks) | function | ×1 | ×1 | The pending tasks that never can start: a task they wait for, directly or through others, is cancelled. | `src/views/cards.ts:123-136` |
+| [`taskNoticeCard`](views/cards.ts.md#interface-taskNoticeCard) | function | ×1 | ×1 | A task's notice: its card, a blocked one's failure cut to its first error lines and the file that holds it whole. | `src/views/cards.ts:186-191` |
+| [`taskState`](views/cards.ts.md#interface-taskState) | function | ×1 | ×2 |  | `src/views/cards.ts:85-87` |
+| [`unreachableTasks`](views/cards.ts.md#interface-unreachableTasks) | function | ×1 | ×1 | The pending tasks that never can start: a task they wait for, directly or through others, is cancelled. | `src/views/cards.ts:124-137` |
 | [`waveDetail`](views/wave-answers.ts.md#interface-waveDetail) | function | ×1 | ×1 | `waves.get`'s answer: the wave's view with its contracts, feedback, task reviews and each task's request and files, its… | `src/views/wave-answers.ts:21-31` |
-| [`waveTableCard`](views/cards.ts.md#interface-waveTableCard) | function | ×1 | ×1 | A wave's table: one CSV line per agent, then the sums by role; the flow and the estimate note as rows. | `src/views/cards.ts:395-420` |
+| [`waveNoticeCard`](views/cards.ts.md#interface-waveNoticeCard) | function | ×1 | ×3 | A wave as a notice shows it: one status row (its tasks by state), only the tasks named by `changed` (their keys;… | `src/views/cards.ts:241-267` |
+| [`waveTableCard`](views/cards.ts.md#interface-waveTableCard) | function | ×1 | ×1 | A wave's table: one CSV line per agent, then the sums by role; the flow and the estimate note as rows. | `src/views/cards.ts:501-526` |
 | [`widgetLines`](views/session-widget.ts.md#interface-widgetLines) | function | ×1 | ×1 | Every line of the widget, top to bottom. None when every group and the table have no rows and `rulings` is 0. | `src/views/session-widget.ts:360-432` |
 | [`windowed`](views/session-widget.ts.md#interface-windowed) | function | ×1 | ×1 | The lines drawn: all when `height` is null or holds them; else the first line, then `height - 1` lines from `1 +… | `src/views/session-widget.ts:529-533` |
 
-**`notice`** · `src/views/cards.ts:777-780` · function · ×6 files · ×16 uses
+**`notice`** · `src/views/cards.ts:893-896` · function · ×6 files · ×17 uses
 
 ```ts
 export function notice(key: string, origin: string, title: string, build: () => FactoryCard, options: BriefOptions = {}): Notice
@@ -114,7 +118,7 @@ export function notice(key: string, origin: string, title: string, build: () => 
 
 The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`.
 
-**`lineNotice`** · `src/views/cards.ts:783-787` · function · ×4 files · ×8 uses
+**`lineNotice`** · `src/views/cards.ts:899-903` · function · ×4 files · ×8 uses
 
 ```ts
 export function lineNotice(key: string, origin: string, title: string, build: () => FactoryCard): Notice
@@ -141,7 +145,7 @@ export function agentError(error: { code: string; message: string; detail?: { fo
 
 An error as one line: `code: message · next: the way out`.
 
-**`decision`** · `src/views/cards.ts:630-633` · function · ×3 files · ×12 uses
+**`decision`** · `src/views/cards.ts:746-749` · function · ×3 files · ×13 uses
 
 ```ts
 export function decision(subject: FactoryCard, title: string, text?: string, rows?: CardRow[]): FactoryCard
@@ -157,15 +161,7 @@ export function factoryToolError(error: unknown): string
 
 A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`.
 
-**`waveCard`** · `src/views/cards.ts:164-207` · function · ×3 files · ×14 uses
-
-```ts
-export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet", kind: CardKind = "wave"): FactoryCard
-```
-
-A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings.
-
-**`fenced`** · `src/views/cards.ts:54-57` · function · ×2 files · ×3 uses
+**`fenced`** · `src/views/cards.ts:55-58` · function · ×2 files · ×3 uses
 
 ```ts
 export function fenced(text: string | null | undefined, lang = ""): string | undefined
@@ -181,7 +177,7 @@ export function planStageText({ stage, landed, landingFailure }: PlanStageFields
 
 The plan's stage in one line, alike in `plans.get`, `plans.report` and `run/report.md`.
 
-**`present`** · `src/views/cards.ts:707-716` · function · ×2 files · ×2 uses
+**`present`** · `src/views/cards.ts:823-832` · function · ×2 files · ×2 uses
 
 ```ts
 export function present(build: () => FactoryCard | FactoryCard[], fallback: string, keepPaths = false, sent: unknown[] = []): { card: FactoryCard; text: string }
@@ -192,7 +188,7 @@ them, scrubbed (`keepPaths`: see `scrub`). A build that throws is a quiet card t
 The text leaves out the card's text and rows that are one of `sent` (the request or message the agent sent): the card
 shows it to people, the agent holds it already.
 
-**`proofCard`** · `src/views/cards.ts:232-247` · function · ×2 files · ×3 uses
+**`proofCard`** · `src/views/cards.ts:337-352` · function · ×2 files · ×3 uses
 
 ```ts
 export function proofCard(proof: ProofView, title: string, tone: CardTone = "quiet"): FactoryCard
@@ -200,13 +196,13 @@ export function proofCard(proof: ProofView, title: string, tone: CardTone = "qui
 
 A gate proof: id, state, branch and commit, each step; the failing step's tail as text.
 
-**`scoutCard`** · `src/views/cards.ts:215-229` · function · ×2 files · ×4 uses
+**`scoutCard`** · `src/views/cards.ts:320-334` · function · ×2 files · ×4 uses
 
 ```ts
 export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "quiet"): FactoryCard
 ```
 
-**`scoutEndTitle`** · `src/views/cards.ts:211-213` · function · ×2 files · ×2 uses
+**`scoutEndTitle`** · `src/views/cards.ts:316-318` · function · ×2 files · ×2 uses
 
 ```ts
 export function scoutEndTitle(scout: ScoutView): string
@@ -214,19 +210,27 @@ export function scoutEndTitle(scout: ScoutView): string
 
 `scout <id> reported`, or how it ended.
 
-**`taskCard`** · `src/views/cards.ts:94-120` · function · ×2 files · ×8 uses
+**`taskCard`** · `src/views/cards.ts:95-121` · function · ×2 files · ×7 uses
 
 ```ts
 export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet", kind: CardKind = "task"): FactoryCard
 ```
 
-**`waveState`** · `src/views/cards.ts:138-142` · function · ×2 files · ×2 uses
+**`waveCard`** · `src/views/cards.ts:270-312` · function · ×2 files · ×12 uses
+
+```ts
+export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet", kind: CardKind = "wave"): FactoryCard
+```
+
+A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings.
+
+**`waveState`** · `src/views/cards.ts:139-143` · function · ×2 files · ×2 uses
 
 ```ts
 export function waveState(view: WaveView): string
 ```
 
-**`AnswerShapes`** · `src/views/view-fixtures.ts:445` · type · ×1 files · ×1 uses
+**`AnswerShapes`** · `src/views/view-fixtures.ts:449` · type · ×1 files · ×1 uses
 
 ```ts
 export type AnswerShapes
@@ -307,7 +311,7 @@ export function agentTable(read: TreeInput, now: string): AgentTable
 The agents of `input.window`: every agent of the listed waves, and each plan agent and agent outside a wave that is
 active or started within the window before `now` (all of them for window `all`). `now`: ISO time.
 
-**`answerSamples`** · `src/views/view-fixtures.ts:437-440` · function · ×1 files · ×1 uses
+**`answerSamples`** · `src/views/view-fixtures.ts:441-444` · function · ×1 files · ×1 uses
 
 ```ts
 export function answerSamples(): AnswerSamples
@@ -320,6 +324,14 @@ One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` ea
 ```ts
 export function architectDetail(store: string, events: readonly ArchitectEvent[]): string
 ```
+
+**`blockedTasksCard`** · `src/views/cards.ts:194-206` · function · ×1 files · ×1 uses
+
+```ts
+export function blockedTasksCard(tasks: readonly TaskView[], title: string): FactoryCard
+```
+
+Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each): one card naming each and its log.
 
 **`brainstormAnswer`** · `src/views/brainstorm-answer.ts:61-109` · function · ×1 files · ×1 uses
 
@@ -336,7 +348,7 @@ export function cardsToRule(branch: Iterable<unknown>): number
 The count of a session branch's cards waiting for a ruling: per subject the latest `factory-notice`, when its card's
 tone is `attention` (a quiet contract, reviewer note or fix-task notice replaces none) and no `factory` tool result after it carries a decision card that answers that subject.
 
-**`changeRow`** · `src/views/cards.ts:612-615` · function · ×1 files · ×1 uses
+**`changeRow`** · `src/views/cards.ts:728-731` · function · ×1 files · ×1 uses
 
 ```ts
 export function changeRow(change: ContractChange): CardRow
@@ -352,7 +364,7 @@ export function clicked(state: WidgetState, click: WidgetClick): WidgetState
 
 The state after `click`; `detail` leaves it as it is.
 
-**`contractCard`** · `src/views/cards.ts:620-627` · function · ×1 files · ×2 uses
+**`contractCard`** · `src/views/cards.ts:736-743` · function · ×1 files · ×2 uses
 
 ```ts
 export function contractCard(view: WaveView, name: string, changes: readonly ContractChange[], done: readonly string[]): FactoryCard
@@ -376,6 +388,16 @@ export function factoryTree(read: TreeInput, now: string): FactoryTree
 
 `now`: ISO time, the end of everything still open.
 
+**`failureExcerpt`** · `src/views/cards.ts:174-178` · function · ×1 files · ×1 uses
+
+```ts
+export function failureExcerpt(failure: string): string[]
+```
+
+The first lines of a task's failure (`<argv> (exit N)` and its output), at most `FAILURE_EXCERPT_LINES`: the failed
+step, then the output from its first error line on (from its start when no line names one). Its first two lines are
+the failure's cause (`notify.ts` groups blocks by them).
+
 **`initialWidgetState`** · `src/views/session-widget.ts:121-123` · function · ×1 files · ×2 uses
 
 ```ts
@@ -384,7 +406,7 @@ export function initialWidgetState(): WidgetState
 
 Depth `default`, nothing toggled, sorted by `started` ascending, height null, scroll 0.
 
-**`insightsCard`** · `src/views/cards.ts:446-480` · function · ×1 files · ×1 uses
+**`insightsCard`** · `src/views/cards.ts:552-587` · function · ×1 files · ×1 uses
 
 ```ts
 export function insightsCard(answer: Insights): FactoryCard
@@ -434,13 +456,13 @@ export async function planAnswer(store: string): Promise<PlanAnswer>
 
 The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs.
 
-**`planCard`** · `src/views/plan-card.ts:130-164` · function · ×1 files · ×1 uses
+**`planCard`** · `src/views/plan-card.ts:23-56` · function · ×1 files · ×1 uses
 
 ```ts
-export async function planCard(store: string): Promise<FactoryCard>
+export async function planCard(store: string, scope: LandingScope): Promise<FactoryCard>
 ```
 
-The plan's landing card for the supervisor (contract `cards-plan`): landing, time, specifications, minors and summary; no wave tag or id.
+The plan's landing card for the supervisor; no wave tag or id.
 
 **`planStageFields`** · `src/views/plan-answer.ts:22-24` · function · ×1 files · ×1 uses
 
@@ -456,7 +478,7 @@ export async function planWaves(action: string, store: string): Promise<{ plan: 
 
 The plan of the store `store` and its waves, oldest first; `not_found` when the store is no plan.
 
-**`promotionCard`** · `src/views/cards.ts:283-287` · function · ×1 files · ×1 uses
+**`promotionCard`** · `src/views/cards.ts:388-392` · function · ×1 files · ×1 uses
 
 ```ts
 export function promotionCard(promotion: Promotion): FactoryCard
@@ -464,7 +486,7 @@ export function promotionCard(promotion: Promotion): FactoryCard
 
 A promotion just started.
 
-**`regeneratedShapes`** · `src/views/view-fixtures.ts:475-483` · function · ×1 files · ×1 uses
+**`regeneratedShapes`** · `src/views/view-fixtures.ts:479-487` · function · ×1 files · ×1 uses
 
 ```ts
 export function regeneratedShapes(committed: AnswerShapes, fresh: AnswerShapes): AnswerShapes
@@ -475,7 +497,7 @@ The shape file after regenerating it from the samples' shapes (contract `answer-
 - Raised version, or an action not committed yet: the samples' shape replaces the entry
 - Lowered version: refused
 
-**`releaseCard`** · `src/views/cards.ts:260-273` · function · ×1 files · ×1 uses
+**`releaseCard`** · `src/views/cards.ts:365-378` · function · ×1 files · ×1 uses
 
 ```ts
 export function releaseCard(status: ReleaseStatus): FactoryCard
@@ -489,7 +511,7 @@ The release the factory runs against master: what waits, what runs, the last pro
 export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskReviews: readonly WaveTaskReview[] }): string
 ```
 
-**`sampleShapes`** · `src/views/view-fixtures.ts:464-467` · function · ×1 files · ×1 uses
+**`sampleShapes`** · `src/views/view-fixtures.ts:468-471` · function · ×1 files · ×1 uses
 
 ```ts
 export function sampleShapes(samples: AnswerSamples): AnswerShapes
@@ -527,13 +549,21 @@ A wave counts whole in every specification it serves, so their costs need not ad
 export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], name?: string): string
 ```
 
-**`taskState`** · `src/views/cards.ts:84-86` · function · ×1 files · ×2 uses
+**`taskNoticeCard`** · `src/views/cards.ts:186-191` · function · ×1 files · ×1 uses
+
+```ts
+export function taskNoticeCard(task: TaskView, title: string): FactoryCard
+```
+
+A task's notice: its card, a blocked one's failure cut to its first error lines and the file that holds it whole.
+
+**`taskState`** · `src/views/cards.ts:85-87` · function · ×1 files · ×2 uses
 
 ```ts
 export function taskState(task: TaskView): string
 ```
 
-**`unreachableTasks`** · `src/views/cards.ts:123-136` · function · ×1 files · ×1 uses
+**`unreachableTasks`** · `src/views/cards.ts:124-137` · function · ×1 files · ×1 uses
 
 ```ts
 export function unreachableTasks(tasks: WaveView["tasks"]): string[]
@@ -549,7 +579,17 @@ export async function waveDetail(id: string)
 
 `waves.get`'s answer: the wave's view with its contracts, feedback, task reviews and each task's request and files, its agents and what their numbers could not know.
 
-**`waveTableCard`** · `src/views/cards.ts:395-420` · function · ×1 files · ×1 uses
+**`waveNoticeCard`** · `src/views/cards.ts:241-267` · function · ×1 files · ×3 uses
+
+```ts
+export function waveNoticeCard(view: WaveView, title: string, tone: CardTone, changed?: ReadonlySet<string>): FactoryCard
+```
+
+A wave as a notice shows it: one status row (its tasks by state), only the tasks named by `changed` (their keys;
+undefined: every started task), its scouts by id and state, and the facts of its stage. The whole view stays with
+`waves.get` (`waveCard`).
+
+**`waveTableCard`** · `src/views/cards.ts:501-526` · function · ×1 files · ×1 uses
 
 ```ts
 export function waveTableCard(table: WaveTable): FactoryCard

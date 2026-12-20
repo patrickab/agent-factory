@@ -67,6 +67,10 @@ describe("sessionFigures", () => {
     expect(figures.failedCalls).toBe(2);
   });
 
+  test("a silent exit 1 is a probe, counted apart from failed calls", () => {
+    expect(figures.probes).toBe(1);
+  });
+
   test("turns are assistant messages, a cache_warm entry is none", () => {
     expect(figures.turns).toBe(5);
   });

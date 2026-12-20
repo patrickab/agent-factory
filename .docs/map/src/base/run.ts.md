@@ -50,6 +50,7 @@ Invariants:
 - [`src/pool/pi-slots.ts`](../pool/pi-slots.ts.md)
 - [`src/pool/test-slots.ts`](../pool/test-slots.ts.md)
 - [`src/release.ts`](../release.ts.md)
+- [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/task/gates.ts`](../task/gates.ts.md)
 - [`src/task/land-hook.ts`](../task/land-hook.ts.md)
 - [`src/task/launch.ts`](../task/launch.ts.md)
@@ -80,7 +81,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runCommand`](#interface-runCommand) | constant | ×33 | ×148 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`runCommand`](#interface-runCommand) | constant | ×34 | ×148 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`Exec`](#interface-Exec) | type | ×8 | ×60 |  | `src/base/run.ts:53` |
 | [`CommandResult`](#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`CommandRunner`](#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
@@ -93,7 +94,7 @@ Invariants:
 
 <a id="interface-runCommand"></a>
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×33 files · ×148 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×34 files · ×148 uses
 
 ```ts
 export const runCommand: Exec

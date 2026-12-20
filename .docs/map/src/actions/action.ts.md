@@ -26,6 +26,7 @@ Invariants:
 - Without a `view` an action is never offered to an agent
 - A key shared by two or more offered actions needs a PARAM_DESCRIPTIONS entry that is true for all (e.g. `about`: help and decisions.record)
 - ActionContext.sender is always set: who a message to a task is from (supervisor or orchestrator)
+- WAVE_ID's description (id, unique prefix or tag) matches what findWave in src/wave/wave-store.ts resolves
 
 ## Directory
 

@@ -45,7 +45,7 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`Point`](#interface-Point) | interface | ×2 | ×3 | Something a reviewer or coder noted, as a plan's list keeps it. | `src/plan/plan-points.ts:18-34` |
-| [`planPoints`](#interface-planPoints) | function | ×2 | ×2 | The plan's list: every point of its waves but the dropped ones, oldest first. | `src/plan/plan-points.ts:117-121` |
+| [`planPoints`](#interface-planPoints) | function | ×2 | ×3 | The plan's list: every point of its waves but the dropped ones, oldest first. | `src/plan/plan-points.ts:117-121` |
 | [`MINORS_TASK`](#interface-MINORS_TASK) | constant | ×1 | ×1 | The key of the task of a plan's minors wave that fixes the plan's minor findings. | `src/plan/plan-points.ts:39` |
 | [`closePoints`](#interface-closePoints) | function | ×1 | ×1 |  | `src/plan/plan-points.ts:169-178` |
 | [`openMinorPoints`](#interface-openMinorPoints) | function | ×1 | ×1 | The plan's open minor findings, the ones its minors wave is given. | `src/plan/plan-points.ts:134-136` |
@@ -67,7 +67,7 @@ Something a reviewer or coder noted, as a plan's list keeps it.
 
 <a id="interface-planPoints"></a>
 
-**`planPoints`** · `src/plan/plan-points.ts:117-121` · function · ×2 files · ×2 uses
+**`planPoints`** · `src/plan/plan-points.ts:117-121` · function · ×2 files · ×3 uses
 
 ```ts
 export async function planPoints(store: string): Promise<Point[]>

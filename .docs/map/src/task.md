@@ -57,16 +57,16 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`TaskView`](task/task-views.ts.md#interface-TaskView) | interface | ×15 | ×35 | A task as every client sees it. `running`: a live runner holds the task. | `src/task/task-views.ts:26-102` |
-| [`TaskRecord`](task/tasks.ts.md#interface-TaskRecord) | interface | ×14 | ×37 |  | `src/task/tasks.ts:14-50` |
-| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | re-export | ×13 | ×26 | from src/base/spawn.ts | `src/task/launch.ts:37` |
+| [`TaskView`](task/task-views.ts.md#interface-TaskView) | interface | ×15 | ×44 | A task as every client sees it. `running`: a live runner holds the task. | `src/task/task-views.ts:26-102` |
+| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | re-export | ×13 | ×28 | from src/base/spawn.ts | `src/task/launch.ts:37` |
+| [`TaskRecord`](task/tasks.ts.md#interface-TaskRecord) | interface | ×13 | ×37 |  | `src/task/tasks.ts:14-50` |
 | [`tasksById`](task/tasks.ts.md#interface-tasksById) | function | ×11 | ×12 | Every task record by its id. | `src/task/tasks.ts:124-126` |
 | [`isFinal`](task/state.ts.md#interface-isFinal) | constant | ×9 | ×10 |  | `src/task/state.ts:28` |
 | [`listTasks`](task/tasks.ts.md#interface-listTasks) | function | ×9 | ×11 | Every task, oldest first; only those of `repo` when given. Files that are no valid task record are skipped. | `src/task/tasks.ts:113-121` |
+| [`messageTask`](task/launch.ts.md#interface-messageTask) | function | ×5 | ×5 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:315-373` |
 | [`readScouts`](task/task-views.ts.md#interface-readScouts) | function | ×5 | ×6 | The scouts started for `caller`, oldest first; their sessions from the caller's agent records. | `src/task/task-views.ts:248-258` |
 | [`saveDeadTaskWork`](task/merge.ts.md#interface-saveDeadTaskWork) | function | ×5 | ×5 | Commits a dead task holder's work on its branch (contract task-branch) before the pool resets or removes its folder. A… | `src/task/merge.ts:190-205` |
 | [`sessionEntries`](task/session-inbox.ts.md#interface-sessionEntries) | function | ×5 | ×7 | The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line… | `src/task/session-inbox.ts:21-26` |
-| [`messageTask`](task/launch.ts.md#interface-messageTask) | function | ×4 | ×4 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:315-373` |
 | [`messageText`](task/state.ts.md#interface-messageText) | function | ×4 | ×5 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:311-315` |
 | [`readTask`](task/tasks.ts.md#interface-readTask) | function | ×4 | ×7 | The record in `&lt;id>.json`. Throws an `Error` naming the file when `id` is no task id or the file is invalid. | `src/task/tasks.ts:100-110` |
 | [`requireConventionalTitle`](task/commitmsg.ts.md#interface-requireConventionalTitle) | function | ×4 | ×4 | Refuses a wave or task title that is no conventional commit subject; `what` names it in the refusal. | `src/task/commitmsg.ts:32-34` |
@@ -99,7 +99,7 @@
 | [`checkTaskBody`](task/task-shape.ts.md#interface-checkTaskBody) | function | ×2 | ×2 | The body of `raw` checked and normalised; `where` starts every error (e.g. "tasks[0]"). | `src/task/task-shape.ts:72-89` |
 | [`droppedWork`](task/task-steps.ts.md#interface-droppedWork) | function | ×2 | ×3 | What removing the task would drop; refused (detail `force`) without `force` when that is anything. `landed`: its… | `src/task/task-steps.ts:44-53` |
 | [`failingTests`](task/gates.ts.md#interface-failingTests) | function | ×2 | ×2 | The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats. | `src/task/gates.ts:130-141` |
-| [`git`](task/core-test-kit.ts.md#interface-git) | function | ×2 | ×19 |  | `src/task/core-test-kit.ts:478-480` |
+| [`git`](task/core-test-kit.ts.md#interface-git) | function | ×2 | ×19 |  | `src/task/core-test-kit.ts:487-489` |
 | [`isConventionalTitle`](task/commitmsg.ts.md#interface-isConventionalTitle) | function | ×2 | ×2 |  | `src/task/commitmsg.ts:27-29` |
 | [`isResting`](task/state.ts.md#interface-isResting) | constant | ×2 | ×4 |  | `src/task/state.ts:26` |
 | [`launchTask`](task/launch.ts.md#interface-launchTask) | function | ×2 | ×2 |  | `src/task/launch.ts:176-250` |
@@ -107,12 +107,12 @@
 | [`moveBranch`](task/merge.ts.md#interface-moveBranch) | function | ×2 | ×2 | Moves `branch` to `commit` under the merge lock (`MOVE_TARGET_SCRIPT`); exit `TARGET_MOVED_EXIT` when the branch moved… | `src/task/merge.ts:615-630` |
 | [`needsAttention`](task/task-views.ts.md#interface-needsAttention) | function | ×2 | ×2 | It rests and waits for someone: every resting state but `done`. | `src/task/task-views.ts:400-402` |
 | [`passed`](task/state.ts.md#interface-passed) | function | ×2 | ×2 |  | `src/task/state.ts:370-372` |
-| [`removeHome`](task/core-test-kit.ts.md#interface-removeHome) | function | ×2 | ×2 | Stops every process whose command line holds `home` (a unique temporary directory), then removes it. | `src/task/core-test-kit.ts:445-470` |
+| [`removeHome`](task/core-test-kit.ts.md#interface-removeHome) | function | ×2 | ×2 | Stops every process whose command line holds `home` (a unique temporary directory), then removes it. | `src/task/core-test-kit.ts:454-479` |
 | [`runGates`](task/gates.ts.md#interface-runGates) | function | ×2 | ×2 | Runs the gates of `list` on `tree` up to the first failing one; a run with a step leaves its gate fact. | `src/task/gates.ts:198-207` |
 | [`scoutLastFacts`](task/task-views.ts.md#interface-scoutLastFacts) | function | ×2 | ×2 | The end of each scout that ended, by agent handle. | `src/task/task-views.ts:261-263` |
 | [`sessionTask`](task/tasks.ts.md#interface-sessionTask) | function | ×2 | ×4 | The record of the task whose Pi session is `sessionId`. | `src/task/tasks.ts:129-131` |
 | [`stackCommit`](task/launch.ts.md#interface-stackCommit) | function | ×2 | ×2 | One commit on the tip of `branch` holding every reviewed change (`base` commit -> `tree`) merged in, in order, each by… | `src/task/launch.ts:120-129` |
-| [`stopPiSlotHosts`](task/core-test-kit.ts.md#interface-stopPiSlotHosts) | function | ×2 | ×2 | Stops the host of every pi-slot of the test's home: a host keeps the environment of the case that started it. | `src/task/core-test-kit.ts:434-442` |
+| [`stopPiSlotHosts`](task/core-test-kit.ts.md#interface-stopPiSlotHosts) | function | ×2 | ×2 | Stops the host of every pi-slot of the test's home: a host keeps the environment of the case that started it. | `src/task/core-test-kit.ts:443-451` |
 | [`tagInGroup`](task/tasks.ts.md#interface-tagInGroup) | function | ×2 | ×2 | Whether `tag` is `group` or lies under it: `a` holds `a/b`, not `ab`. | `src/task/tasks.ts:64-66` |
 | [`taskLastFacts`](task/task-views.ts.md#interface-taskLastFacts) | function | ×2 | ×2 | The last fact its records hold of each run of the task, by agent handle: its coder's last state entry, its scouts' ends. | `src/task/task-views.ts:266-269` |
 | [`taskTimeline`](task/task-views.ts.md#interface-taskTimeline) | function | ×2 | ×2 | The entries of the session file's complete lines from byte `since` on; `next` is the end of the last one. | `src/task/task-views.ts:434-452` |
@@ -123,7 +123,7 @@
 | [`ContractStamp`](task/tasks.ts.md#interface-ContractStamp) | type | ×1 | ×4 | A contract as a task saw it: the hash of the whole and of each fact (by its path in the store). | `src/task/tasks.ts:53` |
 | [`DONE_REFUSAL`](task/launch.ts.md#interface-DONE_REFUSAL) | constant | ×1 | ×1 | A done task of a wave takes no message: more work for the wave is `waves.add`; a cancelled one keeps what it did. | `src/task/launch.ts:300` |
 | [`Draft`](task/state.ts.md#interface-Draft) | type | ×1 | ×1 |  | `src/task/state.ts:233` |
-| [`GIT_ENV`](task/core-test-kit.ts.md#interface-GIT_ENV) | constant | ×1 | ×1 | The git identity and config every fixture runs git with. | `src/task/core-test-kit.ts:372-379` |
+| [`GIT_ENV`](task/core-test-kit.ts.md#interface-GIT_ENV) | constant | ×1 | ×1 | The git identity and config every fixture runs git with. | `src/task/core-test-kit.ts:381-388` |
 | [`LandHookEnd`](task/land-hook.ts.md#interface-LandHookEnd) | interface | ×1 | ×2 |  | `src/task/land-hook.ts:48-55` |
 | [`LaunchInput`](task/launch.ts.md#interface-LaunchInput) | interface | ×1 | ×1 |  | `src/task/launch.ts:131-174` |
 | [`MERGE_ATTEMPTS`](task/merge.ts.md#interface-MERGE_ATTEMPTS) | constant | ×1 | ×1 | How often a merge rebases again after the main branch moved during its merge gates. | `src/task/merge.ts:77` |
@@ -142,7 +142,7 @@
 | [`SquashLanding`](task/merge.ts.md#interface-SquashLanding) | interface | ×1 | ×1 |  | `src/task/merge.ts:128-133` |
 | [`StateData`](task/state.ts.md#interface-StateData) | interface | ×1 | ×1 |  | `src/task/state.ts:106-110` |
 | [`TARGET_MOVED_EXIT`](task/merge.ts.md#interface-TARGET_MOVED_EXIT) | constant | ×1 | ×1 | Exit code of `move-target.sh` when the branch moved past the base of the commit it was to move to: read again and retry. | `src/task/merge.ts:73` |
-| [`TASK_ENTRY`](task/core-test-kit.ts.md#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:583` |
+| [`TASK_ENTRY`](task/core-test-kit.ts.md#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:592` |
 | [`TASK_WAVE_ENV`](task/launch.ts.md#interface-TASK_WAVE_ENV) | constant | ×1 | ×1 | The env var naming a wave task's wave to its runner, which pokes that wave when it ends with the task at rest. | `src/task/launch.ts:28` |
 | [`Task`](task/state.ts.md#interface-Task) | interface | ×1 | ×1 |  | `src/task/state.ts:55-64` |
 | [`TaskAgents`](task/state.ts.md#interface-TaskAgents) | interface | ×1 | ×1 | A task's launches, written once by `launchTask`: they do not change between rounds. | `src/task/state.ts:34-36` |
@@ -158,9 +158,9 @@
 | [`askSupervisor`](task/ops.ts.md#interface-askSupervisor) | function | ×1 | ×1 | The coder's question to the supervisor (`factory_ask_supervisor`): the task rests in `waiting_answer` until the next… | `src/task/ops.ts:131-134` |
 | [`callsTool`](task/output-limits.ts.md#interface-callsTool) | function | ×1 | ×1 | Whether the entry is an assistant message calling one of `tools`. | `src/task/output-limits.ts:37-40` |
 | [`cancelTask`](task/ops.ts.md#interface-cancelTask) | function | ×1 | ×1 | Kills the running command group. A merge or a round in flight ends itself `cancelled`, an idle task is cancelled here. | `src/task/ops.ts:472-487` |
-| [`caseDigits`](task/core-test-kit.ts.md#interface-caseDigits) | constant | ×1 | ×2 | `n` as the last group of an id: 12 digits. | `src/task/core-test-kit.ts:355` |
-| [`caseSerial`](task/core-test-kit.ts.md#interface-caseSerial) | constant | ×1 | ×5 | The running test's serial, 1 and up; 0 outside a `caseTests` body. | `src/task/core-test-kit.ts:352` |
-| [`caseTests`](task/core-test-kit.ts.md#interface-caseTests) | function | ×1 | ×2 | A `test` whose body (after `setup`, when given) runs in a scope of its own. | `src/task/core-test-kit.ts:358-369` |
+| [`caseDigits`](task/core-test-kit.ts.md#interface-caseDigits) | constant | ×1 | ×2 | `n` as the last group of an id: 12 digits. | `src/task/core-test-kit.ts:364` |
+| [`caseSerial`](task/core-test-kit.ts.md#interface-caseSerial) | constant | ×1 | ×5 | The running test's serial, 1 and up; 0 outside a `caseTests` body. | `src/task/core-test-kit.ts:361` |
+| [`caseTests`](task/core-test-kit.ts.md#interface-caseTests) | function | ×1 | ×2 | A `test` whose body (after `setup`, when given) runs in a scope of its own. | `src/task/core-test-kit.ts:367-378` |
 | [`closeSpan`](task/state.ts.md#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:119-121` |
 | [`commitAnswerDrafts`](task/pipeline.ts.md#interface-commitAnswerDrafts) | function | ×1 | ×1 | The entries after the coder answered the commit message ask of a round that passed into `passedInto`: the message (the… | `src/task/pipeline.ts:69-73` |
 | [`conflictMessage`](task/ops.ts.md#interface-conflictMessage) | function | ×1 | ×1 | The feedback message of a `conflict` round that opens a run. | `src/task/ops.ts:104-106` |
@@ -199,7 +199,7 @@
 | [`rejectingLines`](task/state.ts.md#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:434-439` |
 | [`requireRunnerStarted`](task/launch.ts.md#interface-requireRunnerStarted) | function | ×1 | ×2 | After a command that starts the task's runner: waits until the session has more than `statesBefore` `factory-state`… | `src/task/launch.ts:257-270` |
 | [`rerunsTrailer`](task/gates.ts.md#interface-rerunsTrailer) | function | ×1 | ×1 | The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran… | `src/task/gates.ts:99-101` |
-| [`restoreEnv`](task/core-test-kit.ts.md#interface-restoreEnv) | function | ×1 | ×1 | Sets the environment back to `saved`: a variable set since is removed. | `src/task/core-test-kit.ts:473-476` |
+| [`restoreEnv`](task/core-test-kit.ts.md#interface-restoreEnv) | function | ×1 | ×1 | Sets the environment back to `saved`: a variable set since is removed. | `src/task/core-test-kit.ts:482-485` |
 | [`rests`](task/task-views.ts.md#interface-rests) | function | ×1 | ×1 | No runner lives and nothing moves the task on by itself: its state is a resting one, or it is interrupted. A task… | `src/task/task-views.ts:395-397` |
 | [`resumeAnswered`](task/ops.ts.md#interface-resumeAnswered) | function | ×1 | ×1 | The message that answers the open question: the coder continues the same round. Unlike `startRun` it opens no round… | `src/task/ops.ts:140-143` |
 | [`resumeTask`](task/ops.ts.md#interface-resumeTask) | function | ×1 | ×1 | A task the session went down under: a merge that landed is recorded, anything else ends `blocked`/`interrupted`. A… | `src/task/ops.ts:361-374` |
@@ -220,10 +220,10 @@
 | [`taskSpan`](task/task-views.ts.md#interface-taskSpan) | function | ×1 | ×1 | From its launch to its last state entry while it rests (done, cancelled or blocked, not interrupted), else open. | `src/task/task-views.ts:274-277` |
 | [`tasksDir`](task/tasks.ts.md#interface-tasksDir) | function | ×1 | ×1 |  | `src/task/tasks.ts:78-80` |
 | [`tellingDraft`](task/output-limits.ts.md#interface-tellingDraft) | function | ×1 | ×1 | The message that tells the agent, a user-role `custom_message` draft. | `src/task/output-limits.ts:75-81` |
-| [`until`](task/core-test-kit.ts.md#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:494-500` |
-| [`writeFakePi`](task/core-test-kit.ts.md#interface-writeFakePi) | function | ×1 | ×1 | Writes the fake `pi` into `bin` (put it first on PATH). | `src/task/core-test-kit.ts:329-333` |
+| [`until`](task/core-test-kit.ts.md#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:503-509` |
+| [`writeFakePi`](task/core-test-kit.ts.md#interface-writeFakePi) | function | ×1 | ×1 | Writes the fake `pi` into `bin` (put it first on PATH). | `src/task/core-test-kit.ts:338-342` |
 
-**`TaskView`** · `src/task/task-views.ts:26-102` · interface · ×15 files · ×35 uses
+**`TaskView`** · `src/task/task-views.ts:26-102` · interface · ×15 files · ×44 uses
 
 ```ts
 export interface TaskView
@@ -231,15 +231,15 @@ export interface TaskView
 
 A task as every client sees it. `running`: a live runner holds the task.
 
-**`TaskRecord`** · `src/task/tasks.ts:14-50` · interface · ×14 files · ×37 uses
+**`RunnerEnv`** · `src/task/launch.ts:37` · re-export · ×13 files · ×28 uses
+
+Defined in [`src/base/spawn.ts`](base/spawn.ts.md#interface-RunnerEnv)
+
+**`TaskRecord`** · `src/task/tasks.ts:14-50` · interface · ×13 files · ×37 uses
 
 ```ts
 export interface TaskRecord
 ```
-
-**`RunnerEnv`** · `src/task/launch.ts:37` · re-export · ×13 files · ×26 uses
-
-Defined in [`src/base/spawn.ts`](base/spawn.ts.md#interface-RunnerEnv)
 
 **`tasksById`** · `src/task/tasks.ts:124-126` · function · ×11 files · ×12 uses
 
@@ -262,6 +262,22 @@ export async function listTasks(repo?: string): Promise<TaskRecord[]>
 ```
 
 Every task, oldest first; only those of `repo` when given. Files that are no valid task record are skipped.
+
+**`messageTask`** · `src/task/launch.ts:315-373` · function · ×5 files · ×5 uses
+
+```ts
+export async function messageTask(record: TaskRecord, text: string, env?: RunnerEnv): Promise<void>
+```
+
+A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a
+follow-up. A runner that closed its run before the line came ends without sending it, so this waits until the
+line is sent or the runner is gone, and then delivers it itself. With no runner (at rest, interrupted, or ended with
+lines unsent): takes the task lock and starts a runner with `env` and the first unsent inbox line as its prompt, else
+`text`, the lock handed to it; that runner sends the lines after it. While the task merges the runner sends nothing but
+keeps Pi open for a line it holds, so a line already in the inbox is left there and the call returns. Refuses
+(`refused`, one sentence) while the task merges (line not yet appended), before it has a state, or when it is final
+(a line appended meanwhile is taken back), a `busy` FactoryError while another holds its lock; a line already
+appended is never refused, it goes with the next runner. A done task outside a wave is not final here: it runs again.
 
 **`readScouts`** · `src/task/task-views.ts:248-258` · function · ×5 files · ×6 uses
 
@@ -289,22 +305,6 @@ export async function sessionEntries(path: string | null, customType?: string): 
 The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line
 is skipped. With `customType` a line is parsed only if it holds the type's name: most of a session is tool output, and
 every state read would parse all of it.
-
-**`messageTask`** · `src/task/launch.ts:315-373` · function · ×4 files · ×4 uses
-
-```ts
-export async function messageTask(record: TaskRecord, text: string, env?: RunnerEnv): Promise<void>
-```
-
-A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a
-follow-up. A runner that closed its run before the line came ends without sending it, so this waits until the
-line is sent or the runner is gone, and then delivers it itself. With no runner (at rest, interrupted, or ended with
-lines unsent): takes the task lock and starts a runner with `env` and the first unsent inbox line as its prompt, else
-`text`, the lock handed to it; that runner sends the lines after it. While the task merges the runner sends nothing but
-keeps Pi open for a line it holds, so a line already in the inbox is left there and the call returns. Refuses
-(`refused`, one sentence) while the task merges (line not yet appended), before it has a state, or when it is final
-(a line appended meanwhile is taken back), a `busy` FactoryError while another holds its lock; a line already
-appended is never refused, it goes with the next runner. A done task outside a wave is not final here: it runs again.
 
 **`messageText`** · `src/task/state.ts:311-315` · function · ×4 files · ×5 uses
 
@@ -564,7 +564,7 @@ export function failingTests(output: string): string[]
 
 The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats.
 
-**`git`** · `src/task/core-test-kit.ts:478-480` · function · ×2 files · ×19 uses
+**`git`** · `src/task/core-test-kit.ts:487-489` · function · ×2 files · ×19 uses
 
 ```ts
 export function git(cwd: string, ...args: string[]): string
@@ -619,7 +619,7 @@ It rests and waits for someone: every resting state but `done`.
 export function passed(result: CommandResult): boolean
 ```
 
-**`removeHome`** · `src/task/core-test-kit.ts:445-470` · function · ×2 files · ×2 uses
+**`removeHome`** · `src/task/core-test-kit.ts:454-479` · function · ×2 files · ×2 uses
 
 ```ts
 export function removeHome(home: string): void
@@ -660,7 +660,7 @@ export async function stackCommit(exec: Exec, repo: string, branch: string, chan
 One commit on the tip of `branch` holding every reviewed change (`base` commit -> `tree`) merged in, in order, each
 by a three-way merge from its `base`; null at the first conflict. Touches no worktree and no ref.
 
-**`stopPiSlotHosts`** · `src/task/core-test-kit.ts:434-442` · function · ×2 files · ×2 uses
+**`stopPiSlotHosts`** · `src/task/core-test-kit.ts:443-451` · function · ×2 files · ×2 uses
 
 ```ts
 export async function stopPiSlotHosts(): Promise<void>
@@ -746,7 +746,7 @@ A done task of a wave takes no message: more work for the wave is `waves.add`; a
 export type Draft
 ```
 
-**`GIT_ENV`** · `src/task/core-test-kit.ts:372-379` · constant · ×1 files · ×1 uses
+**`GIT_ENV`** · `src/task/core-test-kit.ts:381-388` · constant · ×1 files · ×1 uses
 
 ```ts
 export const GIT_ENV
@@ -883,7 +883,7 @@ export const TARGET_MOVED_EXIT
 
 Exit code of `move-target.sh` when the branch moved past the base of the commit it was to move to: read again and retry.
 
-**`TASK_ENTRY`** · `src/task/core-test-kit.ts:583` · constant · ×1 files · ×2 uses
+**`TASK_ENTRY`** · `src/task/core-test-kit.ts:592` · constant · ×1 files · ×2 uses
 
 ```ts
 export const TASK_ENTRY
@@ -1003,7 +1003,7 @@ export async function cancelTask(deps: OpsDeps, current: Snapshot): Promise<OpRe
 
 Kills the running command group. A merge or a round in flight ends itself `cancelled`, an idle task is cancelled here.
 
-**`caseDigits`** · `src/task/core-test-kit.ts:355` · constant · ×1 files · ×2 uses
+**`caseDigits`** · `src/task/core-test-kit.ts:364` · constant · ×1 files · ×2 uses
 
 ```ts
 export const caseDigits
@@ -1011,7 +1011,7 @@ export const caseDigits
 
 `n` as the last group of an id: 12 digits.
 
-**`caseSerial`** · `src/task/core-test-kit.ts:352` · constant · ×1 files · ×5 uses
+**`caseSerial`** · `src/task/core-test-kit.ts:361` · constant · ×1 files · ×5 uses
 
 ```ts
 export const caseSerial
@@ -1019,7 +1019,7 @@ export const caseSerial
 
 The running test's serial, 1 and up; 0 outside a `caseTests` body.
 
-**`caseTests`** · `src/task/core-test-kit.ts:358-369` · function · ×1 files · ×2 uses
+**`caseTests`** · `src/task/core-test-kit.ts:367-378` · function · ×1 files · ×2 uses
 
 ```ts
 export function caseTests(setup?: () => void | Promise<void>): (name: string, body: () => unknown, timeoutMs?: number) => void
@@ -1337,7 +1337,7 @@ export function rerunsTrailer(flaky: readonly string[], reran: readonly string[]
 
 The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran nothing.
 
-**`restoreEnv`** · `src/task/core-test-kit.ts:473-476` · function · ×1 files · ×1 uses
+**`restoreEnv`** · `src/task/core-test-kit.ts:482-485` · function · ×1 files · ×1 uses
 
 ```ts
 export function restoreEnv(saved: NodeJS.ProcessEnv): void
@@ -1504,13 +1504,13 @@ export function tellingDraft(telling: OutputTelling, settings: Settings)
 
 The message that tells the agent, a user-role `custom_message` draft.
 
-**`until`** · `src/task/core-test-kit.ts:494-500` · function · ×1 files · ×1 uses
+**`until`** · `src/task/core-test-kit.ts:503-509` · function · ×1 files · ×1 uses
 
 ```ts
 export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 30_000): Promise<void>
 ```
 
-**`writeFakePi`** · `src/task/core-test-kit.ts:329-333` · function · ×1 files · ×1 uses
+**`writeFakePi`** · `src/task/core-test-kit.ts:338-342` · function · ×1 files · ×1 uses
 
 ```ts
 export function writeFakePi(bin: string): void

@@ -53,22 +53,22 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`callAction`](actions/namespaces.ts.md#interface-callAction) | function | ×5 | ×8 | Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`. | `src/actions/namespaces.ts:121` |
-| [`ActionResult`](actions/namespaces.ts.md#interface-ActionResult) | type | ×3 | ×3 | What the action `N` answers. | `src/actions/namespaces.ts:67` |
+| [`callAction`](actions/namespaces.ts.md#interface-callAction) | function | ×5 | ×8 | Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`. | `src/actions/namespaces.ts:127` |
+| [`ActionResult`](actions/namespaces.ts.md#interface-ActionResult) | type | ×3 | ×3 | What the action `N` answers. | `src/actions/namespaces.ts:68` |
 | [`callFactoryTool`](actions/factory-tool.ts.md#interface-callFactoryTool) | function | ×3 | ×5 | Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent is… | `src/actions/factory-tool.ts:90-102` |
-| [`ACTIONS`](actions/namespaces.ts.md#interface-ACTIONS) | constant | ×2 | ×6 | Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load. | `src/actions/namespaces.ts:70-78` |
-| [`ActionName`](actions/namespaces.ts.md#interface-ActionName) | type | ×2 | ×1 | The name of an action of a namespace in `NAMESPACES`. | `src/actions/namespaces.ts:62` |
+| [`ACTIONS`](actions/namespaces.ts.md#interface-ACTIONS) | constant | ×2 | ×6 | Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load. | `src/actions/namespaces.ts:71-79` |
+| [`ActionName`](actions/namespaces.ts.md#interface-ActionName) | type | ×2 | ×1 | The name of an action of a namespace in `NAMESPACES`. | `src/actions/namespaces.ts:63` |
 | [`primaryOf`](actions/action.ts.md#interface-primaryOf) | function | ×2 | ×2 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
 | [`ActionSpec`](actions/action.ts.md#interface-ActionSpec) | interface | ×1 | ×0 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
-| [`CallOptions`](actions/namespaces.ts.md#interface-CallOptions) | interface | ×1 | ×0 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/namespaces.ts:86-92` |
-| [`actionView`](actions/factory-tool.ts.md#interface-actionView) | function | ×1 | ×2 | The card of `name`'s result from its view, and the agent's text of it; with a cause (`decisions.ts`) the card is a… | `src/actions/factory-tool.ts:133-148` |
+| [`CallOptions`](actions/namespaces.ts.md#interface-CallOptions) | interface | ×1 | ×0 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/namespaces.ts:87-93` |
+| [`actionView`](actions/factory-tool.ts.md#interface-actionView) | function | ×1 | ×2 | The card of `name`'s result from its view, and the agent's text of it; with a cause (`decisions.ts`) the card is a… | `src/actions/factory-tool.ts:135-150` |
 | [`agentActions`](actions/action.ts.md#interface-agentActions) | function | ×1 | ×1 | The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param in… | `src/actions/action.ts:223-230` |
 | [`factoryToolDescription`](actions/factory-tool.ts.md#interface-factoryToolDescription) | function | ×1 | ×1 | The opening sentence, the blurb of each namespace offering an action (namespaces' order), how answers work. | `src/actions/factory-tool.ts:23-32` |
 | [`factoryToolParameters`](actions/factory-tool.ts.md#interface-factoryToolParameters) | function | ×1 | ×1 | `action` and every param key of `actions` once, described by `PARAM_DESCRIPTIONS` else its first action. Keys whose… | `src/actions/factory-tool.ts:63-81` |
 | [`hasView`](actions/factory-tool.ts.md#interface-hasView) | function | ×1 | ×1 | Whether an agent may call `name`: it has a view. | `src/actions/factory-tool.ts:38-40` |
 | [`offeredActions`](actions/factory-tool.ts.md#interface-offeredActions) | function | ×1 | ×1 | The actions the `factory` tool offers `role`: its callable ones, the supervisor's but the repair actions. | `src/actions/factory-tool.ts:52-55` |
 
-**`callAction`** · `src/actions/namespaces.ts:121` · function · ×5 files · ×8 uses
+**`callAction`** · `src/actions/namespaces.ts:127` · function · ×5 files · ×8 uses
 
 ```ts
 export async function callAction<N extends ActionName>(name: N, params?: unknown, options?: CallOptions): Promise<ActionResult<N>>
@@ -76,7 +76,7 @@ export async function callAction<N extends ActionName>(name: N, params?: unknown
 
 Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`.
 
-**`ActionResult`** · `src/actions/namespaces.ts:67` · type · ×3 files · ×3 uses
+**`ActionResult`** · `src/actions/namespaces.ts:68` · type · ×3 files · ×3 uses
 
 ```ts
 export type ActionResult<N extends ActionName>
@@ -93,7 +93,7 @@ export async function callFactoryTool(params: unknown, role: ToolRole, options: 
 Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent
 is not offered (a timeline, one its role does not declare) is as unknown as a made-up one.
 
-**`ACTIONS`** · `src/actions/namespaces.ts:70-78` · constant · ×2 files · ×6 uses
+**`ACTIONS`** · `src/actions/namespaces.ts:71-79` · constant · ×2 files · ×6 uses
 
 ```ts
 export const ACTIONS
@@ -101,7 +101,7 @@ export const ACTIONS
 
 Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load.
 
-**`ActionName`** · `src/actions/namespaces.ts:62` · type · ×2 files · ×1 uses
+**`ActionName`** · `src/actions/namespaces.ts:63` · type · ×2 files · ×1 uses
 
 ```ts
 export type ActionName
@@ -125,7 +125,7 @@ export interface ActionSpec
 
 What an action's JSON holds.
 
-**`CallOptions`** · `src/actions/namespaces.ts:86-92` · interface · ×1 files · ×0 uses
+**`CallOptions`** · `src/actions/namespaces.ts:87-93` · interface · ×1 files · ×0 uses
 
 ```ts
 export interface CallOptions
@@ -136,7 +136,7 @@ environment of every runner the action starts (default `process.env`). `origin`:
 (`tasks.start` and `waves.start` record it); the CLI gives none. `sender`: who a message to a task is from, the
 supervisor unless the orchestrator's `factory` tool calls.
 
-**`actionView`** · `src/actions/factory-tool.ts:133-148` · function · ×1 files · ×2 uses
+**`actionView`** · `src/actions/factory-tool.ts:135-150` · function · ×1 files · ×2 uses
 
 ```ts
 export function actionView(name: string, params: unknown, result: unknown, cause: Cause | null = null): { card: FactoryCard; text: string }

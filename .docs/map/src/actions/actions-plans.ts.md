@@ -2,7 +2,7 @@
 
 plans.finish, plans.get, plans.report, points.close, and the land-hook notice.
 
-`finish` lands a finished plan's central branch (finishPlan; repair-marked, so left out of the supervisor's factory tool; answers landed, waiting-for-proof or fix-wave forms), `get` answers planAnswer, `report` planReport for the retro (costs dollars unrounded, cache, cold resumes, tool failures, map use, points), `points.close` closes or drops points by 8-hex ids. Notice key `land-hook:<id>:ended`: quiet when push and hook succeeded, else attention + needsAnswer. Also renders plan markdown from specifications and waves.
+`finish` lands a finished plan's central branch (finishPlan; repair-marked, so left out of the supervisor's factory tool), `get` answers planAnswer, `report` planReport for the retro (costs, cache, cold resumes, tool failures, map use, points, the closing summary), `points.close` closes or drops points by 8-hex ids. Notice key `land-hook:<id>:ended`: quiet when push and hook succeeded, else attention.
 
 Consumes:
 - finishPlan, PLAN_FIX_WAVES from src/plan/plan-landing.ts
@@ -11,8 +11,6 @@ Consumes:
 - planReport, writePlanReport, coldResumeText, toolFailureText from src/stats/plan-report.ts
 - closePoints, Point from src/plan/plan-points.ts
 - LandHookEnd from src/task/land-hook.ts
-- MapReport from src/agents/map-use.ts
-- specificationMarkdown from src/plan/plan-store.ts
 
 Provides:
 - Actions plans.finish, plans.get, plans.report, points.close
@@ -51,11 +49,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`PLANS`](#interface-PLANS) | constant | ×1 | ×1 |  | `src/actions/actions-plans.ts:88-222` |
+| [`PLANS`](#interface-PLANS) | constant | ×1 | ×1 |  | `src/actions/actions-plans.ts:88-223` |
 
 <a id="interface-PLANS"></a>
 
-**`PLANS`** · `src/actions/actions-plans.ts:88-222` · constant · ×1 files · ×1 uses
+**`PLANS`** · `src/actions/actions-plans.ts:88-223` · constant · ×1 files · ×1 uses
 
 ```ts
 export const PLANS

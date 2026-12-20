@@ -118,7 +118,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
 /**
  * Hands the messages queued for the started task `key` to its session as follow-ups, in order. Read and marked
  * delivered under the log lock after its `task` event: no message queued later is missed (`queueMessage` refuses a
- * started task), and none is sent twice.
+ * started task), and none is sent twice. At most once: if a delivery throws, the messages not yet handed over are lost.
  */
 async function deliverQueuedMessages(waveId: string, key: string, record: TaskRecord, env: RunnerEnv | undefined): Promise<void> {
   let queued: string[] = [];
