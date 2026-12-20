@@ -2,16 +2,18 @@
 
 A wave's log, kept fold, per-repo index, markers, lock and poke; the one place waves are read and appended.
 
-One memory-store `Log` per wave (`wave.jsonl` in its home; seq 1 = declaration), with a kept fold (`WAVE_FOLD`) so readers never fold. `appendWaveEvents` is a compare-and-append under the log lock, then touches the `.changed` marker and syncs the repo index. `listWaves` reads index entries by scope (open/recent/all) or a plan's store. `findWave` is where a wave name (id, id prefix or tag) resolves. Also owns the runner lock, poke marker and runner start (`pokeWave`), removal of a wave's links and markers, the plan name of a store, and the cross-repository dependencies of a plan store and of a wave's pi-slots.
+One memory-store `Log` per wave (`wave.jsonl` in its home; seq 1 = declaration), with a kept fold (`WAVE_FOLD`) so readers never fold. `appendWaveEvents` is a compare-and-append under the log lock, then touches the `.changed` marker and syncs the repo index. `listWaves` reads index entries by scope (open/recent/all) or a plan's store. `findWave` is where a wave name (id, id prefix or tag) resolves. Also owns the wave's sync records, the runner lock, poke marker and runner start (`pokeWave`), removal of a wave's links and markers, the plan name of a store, and the cross-repository dependencies of a plan store and of a wave's pi-slots.
 
 Consumes:
 - wave-record applyWaveEvent/initialFold
 - memory-store Log/record/Fold; base/lock (lockFile, lockRunner, startRunner, withLock), base/spawn stopProcesses
+- base/util readJsonl (skips a line cut short)
 - task/tasks listTasks, tagInGroup
 - SlotDependencies type from pool/pi-slots-folder
 
 Provides:
 - createWave, appendWaveEvent(s), readWave, listWaves, findWave, readWaveFolds, removeWave, rebuildWaveState
+- WaveSync {at, commit, message}, appendWaveSync, readWaveSyncs (oldest first, [] when none; contract target-sync)
 - listWaves: oldest first by declaration createdAt, ties (same millisecond) broken by id
 - findWave(name): an id or unique id prefix first; else the newest wave with exactly that tag that is not cancelled; else not_found
 - pokeWave, pokeWaveRunner, clearPoke, lockWave, liveWaveRunners, stopWaveRunners
@@ -23,6 +25,8 @@ Provides:
 
 Invariants:
 - Bump WAVE_FOLD.version whenever applyWaveEvent or WaveFold changes (memory-store replays each wave once)
+- Syncs are never wave events (an older release's fold throws on an unknown kind): they live in their own file
+- appendWaveSync is one unlocked appendFile per sync; its writer serialises its own appends
 - The home (in the plan's store or factory `homes/`) survives removal; `wavesDir()/<id>` is a link made last, which makes the wave visible
 - The poke marker is written before the lock attempt, so a live runner sees it before it ends
 - The index is updated under its own lock, never under a wave log's
@@ -33,7 +37,7 @@ Invariants:
 
 State:
 - `<factoryHome>/waves/`: links, `<id>.log/.lock/.changed/.poke`, `index/<repo>.json`
-- wave home: `wave.jsonl`, `wave.fold`, `reviews/`, `sessions/`, `orchestrator/`
+- wave home: `wave.jsonl`, `wave.fold`, `syncs.jsonl`, `reviews/`, `sessions/`, `orchestrator/`
 
 Facts:
 - A home is `<tag>/<first 8 chars of id>`: two waves with one tag need ids differing in their first 8 characters

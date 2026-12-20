@@ -2,7 +2,7 @@
 
 Parses factory.yaml and role prompts as the task's base commit holds them; runs after_create hooks.
 
-Reads the repo's side of a task (`factory.yaml`, `.factory/agents/coder.md`, `reviewer.md`) from a git commit (`git ls-tree`/`git show`), never from the working tree the coder edits. `parseFactoryConfig` validates the document strictly (unknown top-level or hook keys are errors, gates are argv lists, `merge_gates` falls back to `gates`, `push` boolean, `protected` globs default to `.factory/**`). Also runs `hooks.after_create` with a timeout and matches protected paths with Bun.Glob.
+Reads the repo's side of a task (`factory.yaml`, `.factory/agents/coder.md`, `reviewer.md`) from a git commit (`git ls-tree`/`git show`), never from the working tree the coder edits. `parseFactoryConfig` validates the document strictly (unknown top-level or hook keys are errors, gates are argv lists, `merge_gates` falls back to `gates`, `push` boolean, `protected` globs default to `.factory/**`). It also parses the optional `review_preview` declaration (start/stop argv, user_visible globs, ready_timeout_s default 300). Also runs `hooks.after_create` with a timeout and matches protected paths with Bun.Glob.
 
 Consumes:
 - git.ts git() over an Exec
@@ -11,14 +11,15 @@ Consumes:
 - Bun.YAML, Bun.Glob, Bun.file
 
 Provides:
-- FactoryConfig, TaskFiles types
+- FactoryConfig, ReviewPreview, TaskFiles types
 - parseFactoryConfig, parseFactoryYaml, loadTaskFiles(exec, root, base)
 - runAfterCreate, hookTimeoutMs
 - protectedPaths, rolePromptText, DEFAULT_PROTECTED
 
 Invariants:
 - factory.yaml and role prompts are read at the task's base commit, never the working tree
-- Unknown keys fail (a misspelt task_gates must not pass); `preview` is known but belongs to the backend
+- Unknown keys fail (a misspelt task_gates must not pass); `preview` is known but belongs to the backend and is never read
+- `review_preview` is absent from the config when undeclared; an invalid shape throws an Error starting `factory.yaml: review_preview`
 - A missing or empty factory.yaml means no hooks and no gates
 
 Facts:

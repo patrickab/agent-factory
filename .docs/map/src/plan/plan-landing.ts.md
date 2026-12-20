@@ -2,13 +2,13 @@
 
 `plans.finish`: lands a plan's proven central branch on its target, or declares a fix wave on a stop.
 
-`finishPlan` (under a per-plan lock, state read under it) refuses while waves are open or specifications unserved, answers `alreadyLanded` when the target holds the tip, syncs the target into the central branch, requires a green proof of the tip, then lands through the waves' `mergeTask` and records `landed`, pushes, starts the after_land hook and reports: plan report, owner notes of the waves this landing covers first, the lean plan card as a note to the supervisor, approval run again. A stop (target conflict, worktree changes that do not apply, red proof or merge gate) declares the plan's fix wave `<plan>/fix-<n>`, up to `PLAN_FIX_WAVES` (3), else records `landing_failed` and fails.
+`finishPlan` (under a per-plan lock, state read under it) refuses while waves are open or specifications unserved, answers `alreadyLanded` when the target holds the tip, syncs the target into the central branch, requires a green proof of the tip, then lands through the waves' `mergeTask` and records `landed`, pushes, starts the after_land hook and reports: plan report, owner notes of the waves this landing covers first, the lean plan card as a note to the supervisor, approval run again. A stop (target conflict, worktree changes that do not apply, red proof or merge gate) declares the plan's fix wave `<plan>/fix-<n>`, up to `PLAN_FIX_WAVES` (3), else records `landing_failed` and fails. A move refused by uncommitted files of the target's checkout (the owner's) waits instead (`checkoutCollides`).
 
 Consumes:
-- plan-store.ts sync/tip helpers, lastEndedWave, WAVE_PLAN_STEPS
+- plan-store.ts sync/tip helpers, lastEndedWave, primaryRepo, WAVE_PLAN_STEPS
 - plan-state.ts appendPlanEvent, readPlanState
 - owner-notes.ts appendOwnerNotes
-- task/merge.ts mergeTask (with keepCommits and renderFailed), moveBranch
+- task/merge.ts mergeTask (with keepCommits and renderFailed; its failed result's checkoutCollides), moveBranch
 - task/land-hook.ts pushLanded, startLandHook
 - wave/gates-prove.ts, wave-declare.ts, wave-fixes.ts
 - wave-store.ts noteToSupervisor, planNameOf, storeDependencies
@@ -19,7 +19,7 @@ Consumes:
 Provides:
 - finishPlan(plan, caller)
 - newlyCoveredWaves(plan state before the landing, waves): the waves declared after the previous landing
-- PlanLanding, LandingCaller, LandingScope (covered wave ids, owner entries appended), PLAN_FIX_WAVES
+- PlanLanding (checkoutCollides: the landing waits on those files), LandingCaller, LandingScope (covered wave ids, owner entries appended), PLAN_FIX_WAVES
 
 Invariants:
 - Nothing lands but through mergeTask on a proven tip
@@ -31,9 +31,11 @@ Invariants:
 - Which waves a landing covers first derives from the plan state read before it (its `landed.at`) and the waves' createdAt: no stored format of its own
 - The landing's record (landed / landing_failed) is written before notes and the approval run
 - A plan already landed with no wave declared since is landed again (no new landing)
+- A landing colliding with the target checkout's uncommitted files records nothing and moves nothing; its plan_failed note on the last ended wave is written once per central tip (found by the note text's prefix naming the tip)
 
 Facts:
 - An `alreadyLanded` re-landing (cancelled waves only) writes no owner notes or card: the waves it covers are counted by no later landing
+- Nothing pokes a landing waiting on the checkout: the ended wave's runner retries it (plan-stage.ts)
 
 ## Directory
 

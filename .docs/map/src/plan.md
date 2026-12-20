@@ -21,7 +21,7 @@
 | [`plan-points.ts`](plan/plan-points.ts.md)           | A plan's list of points (minors, handovers, risks, contract changes) kept as brainstorm `point` records. |
 | [`plan-stage.ts`](plan/plan-stage.ts.md)             | The wave runner's plan stage: the plan's approval after each final wave, landing a finished plan, the plan document. |
 | [`plan-state.ts`](plan/plan-state.ts.md)             | A plan store's own event log and kept fold: declared, landed, landing failed, minors waves declared. |
-| [`plan-store.ts`](plan/plan-store.ts.md)             | A plan's store: central branch and worktree, specifications, store landing order and the sync with its target. |
+| [`plan-store.ts`](plan/plan-store.ts.md)             | A plan's store: central branch and worktree, specifications, landing order and the sync of a branch with its source. |
 | [`plan-views.ts`](plan/plan-views.ts.md)             | A plan's own agents (architect turns, plan scouts) as client views, built from job and agent records. |
 
 ## Imports from
@@ -98,7 +98,7 @@
 | [`specificationMarkdown`](plan/plan-store.ts.md#interface-specificationMarkdown) | function | ×1 | ×1 | What was asked of one specification as markdown, a wave's `goal`: its heading, its own id as `From`, then Today,… | `src/plan/plan-store.ts:117-121` |
 | [`startApprovedPlan`](plan/plan-approval.ts.md#interface-startApprovedPlan) | function | ×1 | ×1 | Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores, the waves its specifications may… | `src/plan/plan-approval.ts:410-434` |
 | [`storeFeedback`](plan/feedback.ts.md#interface-storeFeedback) | function | ×1 | ×1 | Adds the entry to the brainstorm of `plan`'s plan record: true when it landed, false when there is no plan to keep it. | `src/plan/feedback.ts:29-36` |
-| [`wavePlanDocument`](plan/plan-stage.ts.md#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. | `src/plan/plan-stage.ts:118-126` |
+| [`wavePlanDocument`](plan/plan-stage.ts.md#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record. | `src/plan/plan-stage.ts:118-126` |
 | [`waveRetryBase`](plan/plan-store.ts.md#interface-waveRetryBase) | function | ×1 | ×1 | The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync… | `src/plan/plan-store.ts:212-217` |
 | [`wavesOfPlan`](plan/plan-store.ts.md#interface-wavesOfPlan) | function | ×1 | ×1 | The waves of the plan, oldest first. | `src/plan/plan-store.ts:220-222` |
 
@@ -498,7 +498,7 @@ Adds the entry to the brainstorm of `plan`'s plan record: true when it landed, f
 export async function wavePlanDocument(fold: WaveFold, callTool: FactoryToolCall): Promise<string | null>
 ```
 
-The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record.
+The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record.
 
 **`waveRetryBase`** · `src/plan/plan-store.ts:212-217` · function · ×1 files · ×1 uses
 

@@ -1,8 +1,8 @@
 # `src/plan/plan-store.ts`
 
-A plan's store: central branch and worktree, specifications, store landing order and the sync with its target.
+A plan's store: central branch and worktree, specifications, landing order and the sync of a branch with its source.
 
-Creates a plan store `<repo dir>/<plan name>` with central branch `<plan name>` off the checked-out branch, its worktree and plan log (`createPlanStore`, removing branch/worktree on failure). Resolves plan records and specifications (`planRecordOf`, `planSpecifications`, `specificationMarkdown`, which is the wave goal the approval compares) and the order a plan's stores land in (`planStoresInLandingOrder`). `syncCentral`/`syncPlanBranch` bring the target's tip into the central branch (nothing, fast-forward, or a merge commit built without a worktree, through the guarded `moveBranch`, retried up to MERGE_ATTEMPTS); `WAVE_PLAN_STEPS` hands the plan steps to wave declare/update; `waveRetryBase`, `wavesOfPlan`, `lastEndedWave`, `isPlanLanded`, `tipOf`.
+Creates a plan store `<repo dir>/<plan name>` with central branch `<plan name>` off the checked-out branch, its worktree and plan log (`createPlanStore`, removing branch/worktree on failure). Resolves plan records and specifications (`planRecordOf`, `planSpecifications`, `specificationMarkdown`, which is the wave goal the approval compares) and the order a plan's stores land in (`planStoresInLandingOrder`). `syncCentral` merges a source into any branch forked from it (a plan's central, or a wave branch for target-sync): nothing, fast-forward, or a merge commit built without a worktree, through the guarded `moveBranch`, retried up to MERGE_ATTEMPTS; `syncPlanBranch` is its plan form that fails on a reset move.
 
 Consumes:
 - plan-state.ts
@@ -15,12 +15,14 @@ Consumes:
 Provides:
 - planNamesByStore, planRecordOf, specificationRepo, primaryRepo, planSpecificationOf, planSpecifications, specificationMarkdown, requireSpecifications
 - planStoresInLandingOrder: every store of a plan with its specification ids, in landing order
-- createPlanStore, syncPlanBranch, syncCentral, syncMoveError, syncConflictText, WAVE_PLAN_STEPS, waveRetryBase
+- createPlanStore, syncPlanBranch, syncMoveError, syncConflictText, WAVE_PLAN_STEPS, waveRetryBase
+- syncCentral(forked, sourceCommit?): merges `sourceCommit` (default the source's tip) into any branch/source pair (ForkedBranch: repo, branch, target)
 - wavesOfPlan, isPlanLanded, tipOf
 - lastEndedWave(waves): the one home of 'the wave whose final stage came last' (by fold.spent.since, non-final waves first); undefined for an empty list
 
 Invariants:
 - syncPlanBranch is the one home of bringing a plan's target into its central branch; waves.start, waves.retry and plans.finish run it before proving or retrying
+- syncCentral is the one merge of a source into a forked branch; target-sync reuses it for centrals and wave branches
 - Plan names `map` and `brainstorm` are reserved
 - A plan is landed only while no wave was declared after the landing (isPlanLanded)
 - Any change of specificationMarkdown changes every open wave's goal

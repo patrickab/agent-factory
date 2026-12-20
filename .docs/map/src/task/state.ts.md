@@ -5,12 +5,13 @@ Pure task state: session entry shapes, the reducer that rebuilds a task Snapshot
 Defines the `factory-*` custom entry data (task, round, gate, review, merge-intent, merge, state, commit-message, question, timeout, note, push), the `REDUCERS` table behind `applyEntry` (live) and `rebuild` (from a session), the state table (rests/factoryTurn/final), spent-time accounting, `roundsUsed`, `parseStartPayload`, and the feedback texts the coder reads (command, protected, missing tests, map gaps, conflict, review). No Pi, git or I/O.
 
 Consumes:
-- answers.ts types (State, Finding, MergeData, DecisionAsk, ...)
+- answers.ts types (State, Finding, UiCheck, MergeData, DecisionAsk, ...)
 - CommitMessage, MapGaps, GateStep, TestSelection types
 - CommandResult (base/run.ts)
 
 Provides:
 - rebuild, applyEntry, isEntryType, Snapshot, Task, StartPayload, TaskAgents, Draft/stateDraft/customDraft/feedbackDraft
+- ReviewData (factory-review entry), with optional uiChecks: the review's UI checks, absent when it ran no UI review
 - isResting, isFinal, isFactoryTurn, roundsUsed, spentUntil, closeSpan, approvedFrom, passed
 - feedback builders, followUpMessages, messageText, isFactoryPrompt, parseStartPayload
 - INFRA_EXIT, CONFLICT_TASKS, OUTPUT_TAIL_CHARS, SNAPSHOT_VERSION

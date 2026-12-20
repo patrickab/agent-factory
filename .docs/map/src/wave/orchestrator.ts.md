@@ -2,20 +2,21 @@
 
 A wave's orchestrator: one resumed session per wave (Pi or t3 thread) for orchestrating, questions, rulings, relays.
 
-Launches orchestrator turns like the reviewer (`withRoleSlot` + `runRoleChild`) in a pi-slot at the wave branch's tip with the wave's `.deps` links, in the wave's own `orchestrator/` home, holding a turn lock. Builds the orchestrating brief (goal, tasks, plan document, contracts, earlier waves' contracts, running tasks, scouts) written to `brief.md`; other turns carry short prompts. Every turn is followed by untold supervisor messages, contract changes and coders' handoffs, recorded in one `told` event only if the turn settled. With a t3 engine the session is one thread per wave whose turns end with typed handoffs instead of the `orchestration_done` tool.
+Launches orchestrator turns like the reviewer (`withRoleSlot` + `runRoleChild`) in a pi-slot at the wave branch's tip with the wave's `.deps` links, in the wave's own `orchestrator/` home, holding a turn lock. Builds the orchestrating brief (goal, tasks, plan document, contracts, earlier waves' contracts, running tasks, scouts) written to `brief.md`; other turns carry short prompts. Every turn is followed by what the orchestrator was not told yet (supervisor messages, contract changes, coders' handoffs, wave branch sync messages), recorded in one `told` event only if the turn settled. With a t3 engine the session is one thread per wave whose turns end with typed handoffs instead of the `orchestration_done` tool.
 
 Consumes:
 - agents/role-child (runRoleChild, withRoleSlot, composedPrompt): the run and its `handoff`
 - base/engine connectEngine: whether the turn runs as a thread (adds the thread ending line)
 - contracts.ts readContract/contractNote/waveContractName
-- wave-record untoldMessages/untoldContractChanges/untoldHandoffs, DEFAULT_THINKING, OwnerNote
-- wave-store waveDir, appendWaveEvent, readWave, waveSlotDependencies
+- wave-record untoldMessages/untoldContractChanges/untoldHandoffs/untoldSyncMessages, DEFAULT_THINKING, OwnerNote
+- wave-store waveDir, appendWaveEvent, readWave, readWaveSyncs, waveSlotDependencies
 - task-views sessionSummary, tasks tasksById, agent-runs sessionFile (a coder's handoff)
 - settings (loadSettings, roleTier), pool/pi-slots lookPiSlots, agents/scouts planScouts
 
 Provides:
 - runOrchestrator (orchestrating turn), answerQuestion, ruleOn, relayChanges
 - TurnDeps (cancelled, signal, log, recordClosing) and RecordClosing: `orchestration_done`'s effect handed down by the runner entry
+- untoldItems: everything not told yet and whether it is empty; the one home of what a turn is given and of whether a relay is due
 - untoldTaskHandoffs: the coders' handoffs no turn was told
 - orchestrationClosing, OrchestrationClosing, OrchestratingSituation, OrchestratorRun
 - orchestratorHome, ORCHESTRATOR_TURN_LOCK and the ORCHESTRATOR_*_ENV names, ORCHESTRATION_DONE_TOOL
@@ -25,7 +26,8 @@ Invariants:
 - Each turn records an `orchestrator_launch` with its subject; views read the subject there, never from the prompt
 - A turn that edited the worktree is void (caller blocks the wave)
 - Thinking level per turn kind from TURN_THINKING: rule_on_rejection always high, answer/block/relay at most medium
-- Told messages/contracts/handoffs are recorded only when the turn settled; a failed or cut-short turn gives them again
+- Told messages/contracts/handoffs/sync messages are recorded only when the turn settled; a failed or cut-short turn gives them again
+- A sync with a null message is never told and never makes a relay due (contract target-sync)
 - Closing of orchestrating, ruling and relay turns: on a thread the handoff (role file schema) run through `recordClosing`, on Pi the last successful `orchestration_done` in the events; a refused handoff is logged and counts as no closing
 - An answer turn on a thread sends its own `{answer}` schema; passed-on is still read from an `ask_supervisor` tool event
 - How a thread turn ends is told by the prompt's last line (thread only), never by the role text Pi shares
@@ -40,6 +42,7 @@ Facts:
 - Marked DECISION GATE for orchestrator tier/model/thinking
 - Turns of one wave are serialised by the lock; plan waves run side by side
 - Pi's context-pruning tools have no counterpart on a thread
+- The relay prompt tells the orchestrator that running coders get a sync from the factory; it re-briefs pending tasks a sync affects
 
 ## Directory
 

@@ -27,7 +27,7 @@
 | [`scout-tool.ts`](pi/scout-tool.ts.md)                 | The `scout` tool and scout tracker: starts scouts via the CLI child, waits, and holds a coder's turn for reports. |
 | [`supervisor-session.ts`](pi/supervisor-session.ts.md) | The supervisor (task-less) session part of the extension: notifier, waves widget, brainstorm tools, commands. |
 | [`task-detail-tui.ts`](pi/task-detail-tui.ts.md)       | Scrollable framed TUI window for a task, orchestrator, reviewer or architect detail. |
-| [`task-session.ts`](pi/task-session.ts.md)             | A factory task's own Pi session: round pipeline hooks, output limits, worktree guard, task tools and task verbs. |
+| [`task-session.ts`](pi/task-session.ts.md)             | A factory task's own Pi session: round pipeline, output limits, worktree guard, target sync, task tools and verbs. |
 | [`tool.ts`](pi/tool.ts.md)                             | The `factory` tool in Pi and `factoryCall`: every action runs in a CLI child of the checkout on disk. |
 
 ## Imports from
