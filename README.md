@@ -95,7 +95,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `systemd-run`, `memory-store`, `agent-worktree`; Linux
-- Engine: with `engine: { url, token }` in `<home>/agents.yaml` every agent runs as a t3 thread; else, or if unreachable, on Pi in pi-slot hosts (unchanged). The factory never starts the engine
+- Engine: with `engine: { url, token }` in `<home>/agents.yaml` every agent runs as a t3 thread; else, or if unreachable, on Pi (unchanged). The factory never starts the engine
 - The target branch needs a committed `factory.yaml` (`/factory init` drafts one)
 
 ## Where state lives

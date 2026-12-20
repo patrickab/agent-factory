@@ -29,7 +29,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { arr, map, obj, oneOf, opt, str, unknown, type Schema, type Static } from "@earendil-works/pi-schema";
 import { headCommit } from "repo-map";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_MAP_STORE_ENV, readScout } from "../agents/scouts.ts";
-import { AGENT_ROLE_ENV, ROLES, SUPERVISOR_TOOLS, type ToolRole } from "../agents/agent-roles.ts";
+import { AGENT_ROLE_ENV, ROLES, roleTools, type ToolRole } from "../agents/agent-roles.ts";
 import { readThreadRecord } from "../agents/tool-server.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
 import type { AgentSession } from "../agents/agent-contexts.ts";
@@ -533,7 +533,7 @@ export const SUPERVISOR_AGENT_TOOLS: readonly AgentTool[] = [SUPERVISOR_FACTORY_
 /** Whether `role`'s tool list (its factory tools and other tools) names `tool`; an unknown role names none. */
 export function isToolOfRole(role: string, tool: string): boolean {
   if (role !== "supervisor" && !Object.hasOwn(ROLES, role)) return false;
-  const { factoryTools, otherTools } = role === "supervisor" ? SUPERVISOR_TOOLS : ROLES[role as keyof typeof ROLES].tools;
+  const { factoryTools, otherTools } = roleTools(role as ToolRole);
   return factoryTools.includes(tool) || (Array.isArray(otherTools) && otherTools.includes(tool));
 }
 

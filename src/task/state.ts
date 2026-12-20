@@ -385,12 +385,15 @@ const FEEDBACK_TAIL_CHARS = 1500;
 
 const pathList = (paths: readonly string[]): string => paths.map((path) => `- ${path}`).join("\n");
 
+const SHELL_SAFE_WORD = /^[\w@%+=:,./-]+$/;
+const shellWord = (word: string): string => (SHELL_SAFE_WORD.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+
 /** A failed gate: its command, exit and the last lines of its output; the rerun through a test slot shows the rest. */
 export function commandFeedback(round: number, argv: string[], result: Pick<CommandResult, "exitCode" | "output">): string {
   const command = argv.join(" ");
   const how = result.exitCode === null ? "was killed" : `failed (exit ${result.exitCode})`;
   const tail = result.output.trimEnd().split("\n").slice(-FEEDBACK_TAIL_LINES).join("\n").slice(-FEEDBACK_TAIL_CHARS);
-  return `Round ${round}: \`${command}\` ${how}. Fix the cause, then stop. Full output: \`factory slot -- ${command}\`.\n\n${tail}`;
+  return `Round ${round}: \`${command}\` ${how}. Fix the cause, then stop. Full output: \`factory slot -- ${argv.map(shellWord).join(" ")}\`.\n\n${tail}`;
 }
 
 export function protectedFeedback(round: number, paths: string[]): string {

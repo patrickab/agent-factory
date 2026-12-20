@@ -226,15 +226,22 @@ export async function threadSupervisorDigest(session: string): Promise<{ text: s
   const mark = brainstormSession(session);
   if (binding === null || mark === null) return null;
   // A thread's mark is written by today's `brainstorm.open`, which always stores the baseline.
-  const diff = await supervisorDiffs(await openBrainstorm(mark.repo), session, binding.seen ?? mark.seqs!, false);
-  if (diff.text === "") return null;
+  const baseline = binding.seen ?? mark.seqs!;
+  const diff = await supervisorDiffs(await openBrainstorm(mark.repo), session, baseline, false);
   const seen = Object.fromEntries(Object.entries(diff.logs).map(([log, range]) => [log, range.to_seq]));
+  const recordSeen = async () => {
+    // Re-read: a binding revoked meanwhile stays gone.
+    const current = await readSupervisorBinding(session);
+    if (current !== null) await writeAtomic(supervisorBindingPath(session), JSON.stringify({ ...current, seen }));
+  };
+  if (diff.text === "") {
+    // Skip the actions that showed nothing, so a later read scans only new ones.
+    const isBehind = Object.entries(seen).some(([log, seq]) => seq !== (baseline as Record<string, number>)[log]);
+    if (isBehind) await recordSeen();
+    return null;
+  }
   return {
     text: `${THREAD_DIGEST_HEADING}\n\n${diff.text}`,
-    async tell() {
-      // Re-read: a binding revoked meanwhile stays gone.
-      const current = await readSupervisorBinding(session);
-      if (current !== null) await writeAtomic(supervisorBindingPath(session), JSON.stringify({ ...current, seen }));
-    },
+    tell: recordSeen,
   };
 }
