@@ -50,6 +50,7 @@ State:
 - [`src/plan/plan-approval.ts`](plan-approval.ts.md)
 - [`src/plan/plan-points.ts`](plan-points.ts.md)
 - [`src/plan/plan-store.ts`](plan-store.ts.md)
+- [`src/plan/sync-facts.ts`](sync-facts.ts.md)
 - [`src/task/core-test-kit.ts`](../task/core-test-kit.ts.md)
 - [`src/views/tree-input.ts`](../views/tree-input.ts.md)
 
@@ -58,7 +59,7 @@ State:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`Brainstorm`](#interface-Brainstorm) | type | ×6 | ×15 |  | `src/plan/brainstorm.ts:236-251` |
-| [`findBrainstorm`](#interface-findBrainstorm) | function | ×2 | ×2 | The brainstorm of `repo`, or null when it has no brainstorm store. | `src/plan/brainstorm.ts:310-312` |
+| [`findBrainstorm`](#interface-findBrainstorm) | function | ×3 | ×3 | The brainstorm of `repo`, or null when it has no brainstorm store. | `src/plan/brainstorm.ts:310-312` |
 | [`lookBrainstorm`](#interface-lookBrainstorm) | function | ×2 | ×2 | Every log of the brainstorm as the user sees it. | `src/plan/brainstorm.ts:363-367` |
 | [`markBrainstormSession`](#interface-markBrainstormSession) | function | ×2 | ×2 | Make `origin` a factory session of the brainstorm of `repo`, with each log's last seq as its baseline; a later call… | `src/plan/brainstorm.ts:330-336` |
 | [`openBrainstorm`](#interface-openBrainstorm) | function | ×2 | ×3 | The brainstorm of `repo` (its primary checkout), its store created when missing; with `origin`, each add is stamped as… | `src/plan/brainstorm.ts:304-307` |
@@ -84,7 +85,7 @@ export type Brainstorm
 
 <a id="interface-findBrainstorm"></a>
 
-**`findBrainstorm`** · `src/plan/brainstorm.ts:310-312` · function · ×2 files · ×2 uses
+**`findBrainstorm`** · `src/plan/brainstorm.ts:310-312` · function · ×3 files · ×3 uses
 
 ```ts
 export function findBrainstorm(repo: string): Brainstorm | null

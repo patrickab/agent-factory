@@ -55,39 +55,40 @@
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×72 | ×259 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](base/util.ts.md#interface-errorText) | function | ×40 | ×99 |  | `src/base/util.ts:52-54` |
-| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×33 | ×142 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
-| [`short`](base/util.ts.md#interface-short) | function | ×29 | ×130 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`git`](base/git.ts.md#interface-git) | function | ×28 | ×134 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
-| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×42 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
+| [`errorText`](base/util.ts.md#interface-errorText) | function | ×40 | ×101 |  | `src/base/util.ts:52-54` |
+| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×35 | ×151 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`git`](base/git.ts.md#interface-git) | function | ×32 | ×146 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`short`](base/util.ts.md#interface-short) | function | ×30 | ×132 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×23 | ×47 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×21 | ×24 |  | `src/base/settings.ts:217-219` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×21 | ×48 |  | `src/base/util.ts:56-58` |
 | [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×18 | ×40 |  | `src/base/util.ts:14` |
-| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×58 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×59 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
 | [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×16 | ×19 |  | `src/base/util.ts:14` |
 | [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×56 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`recordRunFact`](base/run-facts.ts.md#interface-recordRunFact) | function | ×11 | ×14 | Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on. | `src/base/run-facts.ts:196-202` |
+| [`unlockFile`](base/lock.ts.md#interface-unlockFile) | re-export | ×11 | ×14 |  | `src/base/lock.ts:18` |
 | [`memoryStoreRoot`](base/store.ts.md#interface-memoryStoreRoot) | function | ×10 | ×14 | Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. | `src/base/store.ts:19-21` |
 | [`outputTail`](base/util.ts.md#interface-outputTail) | function | ×10 | ×13 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](base/util.ts.md#interface-plural) | function | ×10 | ×36 |  | `src/base/util.ts:81-83` |
 | [`resolveSettings`](base/settings.ts.md#interface-resolveSettings) | function | ×10 | ×12 | Each key: the last layer that sets it, else the table's default. `models` and `roles` merge per name over… | `src/base/settings.ts:278-289` |
-| [`unlockFile`](base/lock.ts.md#interface-unlockFile) | re-export | ×10 | ×13 |  | `src/base/lock.ts:18` |
 | [`withLock`](base/lock.ts.md#interface-withLock) | re-export | ×10 | ×11 |  | `src/base/lock.ts:18` |
 | [`loadSettings`](base/settings.ts.md#interface-loadSettings) | function | ×9 | ×9 | A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key. | `src/base/settings.ts:249-257` |
+| [`isBusy`](base/util.ts.md#interface-isBusy) | re-export | ×8 | ×9 |  | `src/base/util.ts:14` |
+| [`nulList`](base/git.ts.md#interface-nulList) | function | ×8 | ×13 |  | `src/base/git.ts:51-53` |
 | [`CommandResult`](base/run.ts.md#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
-| [`isBusy`](base/util.ts.md#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
+| [`Exec`](base/run.ts.md#interface-Exec) | type | ×7 | ×33 |  | `src/base/run.ts:53` |
 | [`loadTaskFiles`](base/config.ts.md#interface-loadTaskFiles) | function | ×7 | ×9 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
-| [`nulList`](base/git.ts.md#interface-nulList) | function | ×7 | ×11 |  | `src/base/git.ts:51-53` |
-| [`Exec`](base/run.ts.md#interface-Exec) | type | ×6 | ×31 |  | `src/base/run.ts:53` |
+| [`lockFile`](base/lock.ts.md#interface-lockFile) | re-export | ×7 | ×7 |  | `src/base/lock.ts:18` |
+| [`primaryCheckout`](base/git.ts.md#interface-primaryCheckout) | function | ×7 | ×12 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
 | [`NO_USAGE`](base/util.ts.md#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
 | [`RunFacts`](base/run-facts.ts.md#interface-RunFacts) | type | ×6 | ×8 |  | `src/base/run-facts.ts:61-71` |
 | [`addUsage`](base/util.ts.md#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
 | [`dollars`](base/util.ts.md#interface-dollars) | function | ×6 | ×28 | `$2.10`; `?` for an unknown cost. | `src/base/util.ts:105-107` |
-| [`lockFile`](base/lock.ts.md#interface-lockFile) | re-export | ×6 | ×6 |  | `src/base/lock.ts:18` |
 | [`lockHeld`](base/lock.ts.md#interface-lockHeld) | re-export | ×6 | ×10 |  | `src/base/lock.ts:18` |
-| [`primaryCheckout`](base/git.ts.md#interface-primaryCheckout) | function | ×6 | ×10 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
+| [`mergeTrees`](base/git.ts.md#interface-mergeTrees) | function | ×6 | ×9 | `git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths. | `src/base/git.ts:56-61` |
 | [`taskBase`](base/git.ts.md#interface-taskBase) | function | ×6 | ×12 | The commit the task's own change sits on: its stack commit, else the merge base of HEAD and its target branch. What is… | `src/base/git.ts:155-157` |
 | [`JobKind`](base/job.ts.md#interface-JobKind) | interface | ×5 | ×5 | A kind of detached job; its own module (proofs, land hooks, scouts, architect) owns its paths and its record. | `src/base/job.ts:16-31` |
 | [`cacheHitRate`](base/util.ts.md#interface-cacheHitRate) | function | ×5 | ×5 | Cache reads over all input tokens (input + cacheRead + cacheWrite), 0..1; null without input tokens. | `src/base/util.ts:126-130` |
@@ -106,11 +107,12 @@
 | [`byId`](base/util.ts.md#interface-byId) | function | ×4 | ×5 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`checkedOutBranch`](base/git.ts.md#interface-checkedOutBranch) | function | ×4 | ×4 | The short name of the branch checked out in `cwd`: a linked worktree answers its own. | `src/base/git.ts:44-49` |
 | [`duration`](base/util.ts.md#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
+| [`isAncestor`](base/git.ts.md#interface-isAncestor) | function | ×4 | ×4 | Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise. | `src/base/git.ts:129-133` |
 | [`jsonLines`](base/util.ts.md#interface-jsonLines) | re-export | ×4 | ×5 |  | `src/base/util.ts:14` |
-| [`mergeTrees`](base/git.ts.md#interface-mergeTrees) | function | ×4 | ×6 | `git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths. | `src/base/git.ts:56-61` |
 | [`piUsage`](base/util.ts.md#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
 | [`readJob`](base/job.ts.md#interface-readJob) | function | ×4 | ×6 |  | `src/base/job.ts:68-73` |
 | [`requireModels`](base/models.ts.md#interface-requireModels) | function | ×4 | ×5 | Refuses (`refused`, one sentence) when the list is empty or a given model is not on it, naming it by its key (a role or… | `src/base/models.ts:51-59` |
+| [`snapshotCommit`](base/git.ts.md#interface-snapshotCommit) | function | ×4 | ×4 | The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched. | `src/base/git.ts:104-108` |
 | [`startRunner`](base/lock.ts.md#interface-startRunner) | function | ×4 | ×4 | Starts `bun &lt;argv>` detached in `cwd` (`spawnDetached`), output appended to `log`, with `env` less the runner-only… | `src/base/lock.ts:47-61` |
 | [`treeDiff`](base/git.ts.md#interface-treeDiff) | function | ×4 | ×4 | The tree `tree` (`snapshotTree`: untracked files included) against `base`. `LOCKFILES` go last in the patch. | `src/base/git.ts:217-229` |
 | [`CardRow`](base/card.ts.md#interface-CardRow) | type | ×3 | ×12 |  | `src/base/card.ts:9` |
@@ -120,8 +122,8 @@
 | [`facts`](base/store.ts.md#interface-facts) | function | ×3 | ×4 | The facts of the memory `path`, newest first; none when it does not exist. | `src/base/store.ts:67-75` |
 | [`linkDependencies`](base/dependency-checkouts.ts.md#interface-linkDependencies) | function | ×3 | ×3 | Makes `&lt;dir>/.deps/` hold exactly a link per dependency to its shared read-only checkout of `plan` (the plan name),… | `src/base/dependency-checkouts.ts:28-37` |
 | [`lockRunner`](base/lock.ts.md#interface-lockRunner) | function | ×3 | ×3 | The runner holding the lock file `path`: its pid when that process runs with `id` among its arguments, else null. | `src/base/lock.ts:30-34` |
+| [`readJsonl`](base/util.ts.md#interface-readJsonl) | function | ×3 | ×4 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
 | [`settingsSchema`](base/settings.ts.md#interface-settingsSchema) | function | ×3 | ×3 | The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file. | `src/base/settings.ts:72-74` |
-| [`snapshotCommit`](base/git.ts.md#interface-snapshotCommit) | function | ×3 | ×3 | The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched. | `src/base/git.ts:104-108` |
 | [`snapshotTree`](base/git.ts.md#interface-snapshotTree) | function | ×3 | ×5 | Tree id of the working tree of `root` as it is now: tracked and untracked files, ignored ones left out. Staged in a… | `src/base/git.ts:84-101` |
 | [`stackBase`](base/git.ts.md#interface-stackBase) | function | ×3 | ×5 | The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,… | `src/base/git.ts:141-149` |
 | [`worktreePath`](base/git.ts.md#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:305-307` |
@@ -135,6 +137,7 @@
 | [`PromptPartInput`](base/run-facts.ts.md#interface-PromptPartInput) | type | ×2 | ×2 | A part of an agent's first context as its writer has it; the store keeps its text once by hash. | `src/base/run-facts.ts:74` |
 | [`agentConfig`](base/settings.ts.md#interface-agentConfig) | function | ×2 | ×2 | The shipped `agents` with each key the machine file sets replaced; `~/` expanded in every path. | `src/base/settings.ts:144-150` |
 | [`appendToolFailure`](base/run-facts.ts.md#interface-appendToolFailure) | function | ×2 | ×2 |  | `src/base/run-facts.ts:119-123` |
+| [`assertCheckoutReady`](base/git.ts.md#interface-assertCheckoutReady) | function | ×2 | ×4 | Throws unless `root` is on `branch` with no merge, cherry-pick, revert or rebase in progress. | `src/base/git.ts:173-179` |
 | [`decisionAsk`](base/decision-ask.ts.md#interface-decisionAsk) | function | ×2 | ×2 | The structured ask in `params`, or null for a free-text ask; throws naming the first broken rule. | `src/base/decision-ask.ts:32-49` |
 | [`factoryExtensions`](base/settings.ts.md#interface-factoryExtensions) | function | ×2 | ×2 | Pi's `-e` sources of every factory pi in load order: the factory entry, then the configured extensions, an `npm:` one… | `src/base/settings.ts:204-206` |
 | [`fileStamp`](base/util.ts.md#interface-fileStamp) | function | ×2 | ×5 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
@@ -143,7 +146,6 @@
 | [`jobsOf`](base/job.ts.md#interface-jobsOf) | function | ×2 | ×2 | The jobs Pi session `origin` started; a job whose record does not read is skipped. | `src/base/job.ts:76-79` |
 | [`lastSlotDir`](base/session-move.ts.md#interface-lastSlotDir) | constant | ×2 | ×3 | The slot folder the session ran in last, null before its first run. | `src/base/session-move.ts:17` |
 | [`moveSession`](base/session-move.ts.md#interface-moveSession) | function | ×2 | ×2 | Points the session's folder at `slotDir`. Its file (null before its first run) is rewritten, atomically, only where it… | `src/base/session-move.ts:29-40` |
-| [`readJsonl`](base/util.ts.md#interface-readJsonl) | function | ×2 | ×3 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
 | [`rebaseInProgress`](base/git.ts.md#interface-rebaseInProgress) | function | ×2 | ×4 | The conflicting (unmerged) files of a rebase in progress in `root`, or null when no rebase is in progress. | `src/base/git.ts:182-186` |
 | [`recordTimeoutsIn`](base/run.ts.md#interface-recordTimeoutsIn) | function | ×2 | ×3 | Where this process records the timeouts that end a step: a task's session (its Pi), a wave's log (its runner). | `src/base/run.ts:58-60` |
 | [`registeredRepos`](base/settings.ts.md#interface-registeredRepos) | function | ×2 | ×5 | The repositories that have a settings file, sorted. | `src/base/settings.ts:241-246` |
@@ -158,6 +160,7 @@
 | [`taskCoderTier`](base/settings.ts.md#interface-taskCoderTier) | function | ×2 | ×2 | DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it,… | `src/base/settings.ts:313-318` |
 | [`toCents`](base/util.ts.md#interface-toCents) | function | ×2 | ×5 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
 | [`withoutPaths`](base/util.ts.md#interface-withoutPaths) | function | ×2 | ×2 | Every absolute path in free text as `&lt;path>` (one rule for the agent view and a wave's stage details). | `src/base/util.ts:156-158` |
+| [`worktreeChangedPaths`](base/git.ts.md#interface-worktreeChangedPaths) | function | ×2 | ×2 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`worktreeChanges`](base/git.ts.md#interface-worktreeChanges) | function | ×2 | ×6 | True when tracked files in `root` differ from HEAD, staged or not; with `untracked`, also untracked files that are not… | `src/base/git.ts:192-194` |
 | [`CardKind`](base/card.ts.md#interface-CardKind) | type | ×1 | ×2 | The card model: the one view model of every factory event (contract `cards`), its types and `card()`, which builds one.… | `src/base/card.ts:7` |
 | [`CardSection`](base/card.ts.md#interface-CardSection) | type | ×1 | ×4 | One section of a plan's summary; `items` is never empty. | `src/base/card.ts:29` |
@@ -176,7 +179,6 @@
 | [`addAllArgs`](base/git.ts.md#interface-addAllArgs) | function | ×1 | ×1 | `git add -A` arguments that leave out untracked nested repositories: one without a commit makes `add` fail, one with a… | `src/base/git.ts:75-78` |
 | [`agentConfigPath`](base/settings.ts.md#interface-agentConfigPath) | function | ×1 | ×2 |  | `src/base/settings.ts:139-141` |
 | [`apply`](base/store.ts.md#interface-apply) | function | ×1 | ×1 | Applies `ops` to `store`; ops that succeed stay applied when others fail. | `src/base/store.ts:33-38` |
-| [`assertCheckoutReady`](base/git.ts.md#interface-assertCheckoutReady) | function | ×1 | ×3 | Throws unless `root` is on `branch` with no merge, cherry-pick, revert or rebase in progress. | `src/base/git.ts:173-179` |
 | [`changeId`](base/git.ts.md#interface-changeId) | function | ×1 | ×1 | The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is, so a… | `src/base/git.ts:245-250` |
 | [`checked`](base/util.ts.md#interface-checked) | function | ×1 | ×1 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
 | [`coderModels`](base/settings.ts.md#interface-coderModels) | function | ×1 | ×2 | The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. | `src/base/settings.ts:308-310` |
@@ -185,7 +187,6 @@
 | [`diffFileCounts`](base/git.ts.md#interface-diffFileCounts) | function | ×1 | ×2 | Added and removed lines per changed path of `tree` against `base`, no renames. | `src/base/git.ts:260-266` |
 | [`diffFileCountsIfPresent`](base/git.ts.md#interface-diffFileCountsIfPresent) | function | ×1 | ×2 | `diffFileCounts`, or null when `base` or `tree` is no longer in the repository. | `src/base/git.ts:281-283` |
 | [`handLockFile`](base/lock.ts.md#interface-handLockFile) | function | ×1 | ×1 | Passes the lock file `path` to the process `pid` (a runner this process spawned); only while this process holds it. | `src/base/lock.ts:37-40` |
-| [`isAncestor`](base/git.ts.md#interface-isAncestor) | function | ×1 | ×1 | Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise. | `src/base/git.ts:129-133` |
 | [`loadDefaults`](base/settings.ts.md#interface-loadDefaults) | function | ×1 | ×1 | The factory's default tiers and roles: every tier and role named. | `src/base/settings.ts:94-103` |
 | [`loadModels`](base/models.ts.md#interface-loadModels) | function | ×1 | ×2 | A missing or empty file is `[]`. An invalid file throws an `Error` naming the file. | `src/base/models.ts:31-40` |
 | [`localBranches`](base/git.ts.md#interface-localBranches) | function | ×1 | ×1 | The names of the repository's local branches. | `src/base/git.ts:35-38` |
@@ -206,7 +207,6 @@
 | [`timedOut`](base/run.ts.md#interface-timedOut) | function | ×1 | ×2 | Records that `what` ran into its limit `ms`; answers it as text for the step's error. | `src/base/run.ts:67-70` |
 | [`timeoutText`](base/run.ts.md#interface-timeoutText) | function | ×1 | ×1 |  | `src/base/run.ts:62-64` |
 | [`toolFailureLog`](base/run-facts.ts.md#interface-toolFailureLog) | function | ×1 | ×1 | The tool failures of the plan store `store`, or with null of the factory home. | `src/base/run-facts.ts:115-117` |
-| [`worktreeChangedPaths`](base/git.ts.md#interface-worktreeChangedPaths) | function | ×1 | ×1 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`writeStore`](base/store-test-kit.ts.md#interface-writeStore) | function | ×1 | ×1 |  | `src/base/store-test-kit.ts:27-39` |
 
 **`FactoryError`** · `src/base/util.ts:31-40` · class · ×72 files · ×259 uses
@@ -217,13 +217,13 @@ export class FactoryError extends Error
 
 One sentence with a code (`core.ts` names them).
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×40 files · ×99 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×40 files · ×101 uses
 
 ```ts
 export function errorText(error: unknown): string
 ```
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×33 files · ×142 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×35 files · ×151 uses
 
 ```ts
 export const runCommand: Exec
@@ -231,15 +231,7 @@ export const runCommand: Exec
 
 Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`.
 
-**`short`** · `src/base/util.ts:95-97` · function · ×29 files · ×130 uses
-
-```ts
-export function short(id: string | null | undefined): string
-```
-
-An id as the views show it: its first 8 characters.
-
-**`git`** · `src/base/git.ts:25-32` · function · ×28 files · ×134 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×32 files · ×146 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>
@@ -247,7 +239,15 @@ export async function git(exec: Exec, cwd: string, args: string[], env?: Record<
 
 Stdout of `git <args>` in `cwd`, trimmed. Throws with the end of the output when git fails.
 
-**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×21 files · ×42 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×132 uses
+
+```ts
+export function short(id: string | null | undefined): string
+```
+
+An id as the views show it: its first 8 characters.
+
+**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×23 files · ×47 uses
 
 ```ts
 export type RunnerEnv
@@ -269,7 +269,7 @@ export function isRecord(value: unknown): value is Record<string, unknown>
 
 **`ifMissing`** · `src/base/util.ts:14` · re-export · ×18 files · ×40 uses
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×58 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×59 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard
@@ -309,6 +309,8 @@ export async function recordRunFact(input: RunFactInput): Promise<void>
 
 Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on.
 
+**`unlockFile`** · `src/base/lock.ts:18` · re-export · ×11 files · ×14 uses
+
 **`memoryStoreRoot`** · `src/base/store.ts:19-21` · function · ×10 files · ×14 uses
 
 ```ts
@@ -340,8 +342,6 @@ export function resolveSettings(layers: readonly StoredSettings[]): ResolvedSett
 Each key: the last layer that sets it, else the table's default. `models` and `roles`
 merge per name over `defaults.yaml`.
 
-**`unlockFile`** · `src/base/lock.ts:18` · re-export · ×10 files · ×13 uses
-
 **`withLock`** · `src/base/lock.ts:18` · re-export · ×10 files · ×11 uses
 
 **`loadSettings`** · `src/base/settings.ts:249-257` · function · ×9 files · ×9 uses
@@ -352,13 +352,25 @@ export async function loadSettings(repo: string): Promise<StoredSettings>
 
 A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key.
 
+**`isBusy`** · `src/base/util.ts:14` · re-export · ×8 files · ×9 uses
+
+**`nulList`** · `src/base/git.ts:51-53` · function · ×8 files · ×13 uses
+
+```ts
+export function nulList(text: string): string[]
+```
+
 **`CommandResult`** · `src/base/run.ts:37-51` · interface · ×7 files · ×17 uses
 
 ```ts
 export interface CommandResult
 ```
 
-**`isBusy`** · `src/base/util.ts:14` · re-export · ×7 files · ×8 uses
+**`Exec`** · `src/base/run.ts:53` · type · ×7 files · ×33 uses
+
+```ts
+export type Exec
+```
 
 **`loadTaskFiles`** · `src/base/config.ts:158-168` · function · ×7 files · ×9 uses
 
@@ -368,17 +380,15 @@ export async function loadTaskFiles(exec: Exec, root: string, base: string): Pro
 
 `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does not parse.
 
-**`nulList`** · `src/base/git.ts:51-53` · function · ×7 files · ×11 uses
+**`lockFile`** · `src/base/lock.ts:18` · re-export · ×7 files · ×7 uses
+
+**`primaryCheckout`** · `src/base/git.ts:66-69` · function · ×7 files · ×12 uses
 
 ```ts
-export function nulList(text: string): string[]
+export async function primaryCheckout(exec: Exec, cwd: string): Promise<{ primary: string; gitDir: string }>
 ```
 
-**`Exec`** · `src/base/run.ts:53` · type · ×6 files · ×31 uses
-
-```ts
-export type Exec
-```
+Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives).
 
 **`NO_USAGE`** · `src/base/util.ts:114` · constant · ×6 files · ×8 uses
 
@@ -408,17 +418,15 @@ export function dollars(cost: number | null): string
 
 `$2.10`; `?` for an unknown cost.
 
-**`lockFile`** · `src/base/lock.ts:18` · re-export · ×6 files · ×6 uses
-
 **`lockHeld`** · `src/base/lock.ts:18` · re-export · ×6 files · ×10 uses
 
-**`primaryCheckout`** · `src/base/git.ts:66-69` · function · ×6 files · ×10 uses
+**`mergeTrees`** · `src/base/git.ts:56-61` · function · ×6 files · ×9 uses
 
 ```ts
-export async function primaryCheckout(exec: Exec, cwd: string): Promise<{ primary: string; gitDir: string }>
+export async function mergeTrees(exec: Exec, cwd: string, base: string, ours: string, theirs: string): Promise<{ tree: string; conflicts: string[] }>
 ```
 
-Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives).
+`git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths.
 
 **`taskBase`** · `src/base/git.ts:155-157` · function · ×6 files · ×12 uses
 
@@ -574,15 +582,15 @@ export function duration(ms: number): string
 
 Milliseconds as whole minutes, rounded: `41m`, `1h06m`.
 
-**`jsonLines`** · `src/base/util.ts:14` · re-export · ×4 files · ×5 uses
-
-**`mergeTrees`** · `src/base/git.ts:56-61` · function · ×4 files · ×6 uses
+**`isAncestor`** · `src/base/git.ts:129-133` · function · ×4 files · ×4 uses
 
 ```ts
-export async function mergeTrees(exec: Exec, cwd: string, base: string, ours: string, theirs: string): Promise<{ tree: string; conflicts: string[] }>
+export async function isAncestor(exec: Exec, root: string, ancestor: string, commit: string): Promise<boolean>
 ```
 
-`git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths.
+Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise.
+
+**`jsonLines`** · `src/base/util.ts:14` · re-export · ×4 files · ×5 uses
 
 **`piUsage`** · `src/base/util.ts:133-137` · function · ×4 files · ×4 uses
 
@@ -606,6 +614,14 @@ export async function requireModels(models: Record<string, string | undefined>):
 
 Refuses (`refused`, one sentence) when the list is empty or a given model is not on it, naming it by its key (a
 role or a tier). A key without a model passes.
+
+**`snapshotCommit`** · `src/base/git.ts:104-108` · function · ×4 files · ×4 uses
+
+```ts
+export async function snapshotCommit(exec: Exec, root: string, message: string): Promise<string>
+```
+
+The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched.
 
 **`startRunner`** · `src/base/lock.ts:47-61` · function · ×4 files · ×4 uses
 
@@ -678,6 +694,14 @@ export async function lockRunner(path: string, id: string): Promise<number | nul
 
 The runner holding the lock file `path`: its pid when that process runs with `id` among its arguments, else null.
 
+**`readJsonl`** · `src/base/util.ts:110-112` · function · ×3 files · ×4 uses
+
+```ts
+export async function readJsonl<T = Record<string, unknown>>(path: string): Promise<T[]>
+```
+
+`jsonLines` of the file `path`; none when it does not exist.
+
 **`settingsSchema`** · `src/base/settings.ts:72-74` · function · ×3 files · ×3 uses
 
 ```ts
@@ -685,14 +709,6 @@ export function settingsSchema(scope: Scope): Schema<StoredSettings>
 ```
 
 The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file.
-
-**`snapshotCommit`** · `src/base/git.ts:104-108` · function · ×3 files · ×3 uses
-
-```ts
-export async function snapshotCommit(exec: Exec, root: string, message: string): Promise<string>
-```
-
-The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched.
 
 **`snapshotTree`** · `src/base/git.ts:84-101` · function · ×3 files · ×5 uses
 
@@ -792,6 +808,14 @@ The shipped `agents` with each key the machine file sets replaced; `~/` expanded
 export async function appendToolFailure(store: string | null, failure: { tool: string; action: string; error: string; agent: string }, by: string): Promise<void>
 ```
 
+**`assertCheckoutReady`** · `src/base/git.ts:173-179` · function · ×2 files · ×4 uses
+
+```ts
+export async function assertCheckoutReady(exec: Exec, root: string, branch: string): Promise<void>
+```
+
+Throws unless `root` is on `branch` with no merge, cherry-pick, revert or rebase in progress.
+
 **`decisionAsk`** · `src/base/decision-ask.ts:32-49` · function · ×2 files · ×2 uses
 
 ```ts
@@ -856,14 +880,6 @@ export async function moveSession(session: Session, sessionFile: string | null, 
 
 Points the session's folder at `slotDir`. Its file (null before its first run) is rewritten, atomically, only where it
 names a slot no longer behind the folder: a header from before session folders, a resolved path in a tool's output.
-
-**`readJsonl`** · `src/base/util.ts:110-112` · function · ×2 files · ×3 uses
-
-```ts
-export async function readJsonl<T = Record<string, unknown>>(path: string): Promise<T[]>
-```
-
-`jsonLines` of the file `path`; none when it does not exist.
 
 **`rebaseInProgress`** · `src/base/git.ts:182-186` · function · ×2 files · ×4 uses
 
@@ -977,6 +993,14 @@ export function withoutPaths(text: string): string
 ```
 
 Every absolute path in free text as `<path>` (one rule for the agent view and a wave's stage details).
+
+**`worktreeChangedPaths`** · `src/base/git.ts:237-239` · function · ×2 files · ×2 uses
+
+```ts
+export async function worktreeChangedPaths(exec: Exec, root: string, base: string): Promise<string[]>
+```
+
+The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included).
 
 **`worktreeChanges`** · `src/base/git.ts:192-194` · function · ×2 files · ×6 uses
 
@@ -1109,14 +1133,6 @@ export async function apply(store: string, ops: unknown[]): Promise<MemoryOpResu
 
 Applies `ops` to `store`; ops that succeed stay applied when others fail.
 
-**`assertCheckoutReady`** · `src/base/git.ts:173-179` · function · ×1 files · ×3 uses
-
-```ts
-export async function assertCheckoutReady(exec: Exec, root: string, branch: string): Promise<void>
-```
-
-Throws unless `root` is on `branch` with no merge, cherry-pick, revert or rebase in progress.
-
 **`changeId`** · `src/base/git.ts:245-250` · function · ×1 files · ×1 uses
 
 ```ts
@@ -1182,14 +1198,6 @@ export async function handLockFile(path: string, pid: number): Promise<void>
 ```
 
 Passes the lock file `path` to the process `pid` (a runner this process spawned); only while this process holds it.
-
-**`isAncestor`** · `src/base/git.ts:129-133` · function · ×1 files · ×1 uses
-
-```ts
-export async function isAncestor(exec: Exec, root: string, ancestor: string, commit: string): Promise<boolean>
-```
-
-Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise.
 
 **`loadDefaults`** · `src/base/settings.ts:94-103` · function · ×1 files · ×1 uses
 
@@ -1344,14 +1352,6 @@ export function toolFailureLog(store: string | null)
 ```
 
 The tool failures of the plan store `store`, or with null of the factory home.
-
-**`worktreeChangedPaths`** · `src/base/git.ts:237-239` · function · ×1 files · ×1 uses
-
-```ts
-export async function worktreeChangedPaths(exec: Exec, root: string, base: string): Promise<string[]>
-```
-
-The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included).
 
 **`writeStore`** · `src/base/store-test-kit.ts:27-39` · function · ×1 files · ×1 uses
 

@@ -41,7 +41,7 @@ Facts:
 | [`SessionEntry`](#interface-SessionEntry) | type | ×1 | ×1 |  | `src/task/output-limits.ts:22` |
 | [`callsTool`](#interface-callsTool) | function | ×1 | ×1 | Whether the entry is an assistant message calling one of `tools`. | `src/task/output-limits.ts:37-40` |
 | [`dueTelling`](#interface-dueTelling) | function | ×1 | ×1 | The telling due now under the task's settings, null when none; a limit absent or 0 never fires. | `src/task/output-limits.ts:64-72` |
-| [`isOutputStopped`](#interface-isOutputStopped) | function | ×1 | ×2 | Whether the stop was told in the current round: the agent's tool calls are refused and its round ends blocked. | `src/task/output-limits.ts:59-61` |
+| [`isOutputStopped`](#interface-isOutputStopped) | function | ×1 | ×3 | Whether the stop was told in the current round: the agent's tool calls are refused and its round ends blocked. | `src/task/output-limits.ts:59-61` |
 | [`outputSpan`](#interface-outputSpan) | function | ×1 | ×1 | The output tokens after the last entry `opensSpan` holds for, and whether a `toldType` message came after it. | `src/task/output-limits.ts:45-53` |
 | [`tellingDraft`](#interface-tellingDraft) | function | ×1 | ×1 | The message that tells the agent, a user-role `custom_message` draft. | `src/task/output-limits.ts:75-81` |
 | [`OUTPUT_REPORT_TYPE`](#interface-OUTPUT_REPORT_TYPE) | constant | ×0 | ×0 |  | `src/task/output-limits.ts:17` |
@@ -89,7 +89,7 @@ The telling due now under the task's settings, null when none; a limit absent or
 
 <a id="interface-isOutputStopped"></a>
 
-**`isOutputStopped`** · `src/task/output-limits.ts:59-61` · function · ×1 files · ×2 uses
+**`isOutputStopped`** · `src/task/output-limits.ts:59-61` · function · ×1 files · ×3 uses
 
 ```ts
 export function isOutputStopped(entries: Iterable<SessionEntry>): boolean

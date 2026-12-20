@@ -54,6 +54,7 @@ State:
 - [`src/pi/map-tools.ts`](map-tools.ts.md)
 - [`src/pi/scout-tool.ts`](scout-tool.ts.md)
 - [`src/pi/tool.ts`](tool.ts.md)
+- [`src/plan/sync-facts.ts`](../plan/sync-facts.ts.md)
 - [`src/task/commitmsg.ts`](../task/commitmsg.ts.md)
 - [`src/task/launch.ts`](../task/launch.ts.md)
 - [`src/task/ops.ts`](../task/ops.ts.md)
@@ -63,6 +64,7 @@ State:
 - [`src/task/state.ts`](../task/state.ts.md)
 - [`src/task/task-shape.ts`](../task/task-shape.ts.md)
 - [`src/task/tasks.ts`](../task/tasks.ts.md)
+- [`src/task/worktree-sync.ts`](../task/worktree-sync.ts.md)
 - [`src/wave/contracts.ts`](../wave/contracts.ts.md)
 - [`src/wave/wave-record.ts`](../wave/wave-record.ts.md)
 - [`src/wave/wave-store.ts`](../wave/wave-store.ts.md)
@@ -76,14 +78,14 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`createTaskSession`](#interface-createTaskSession) | function | ×1 | ×1 | The task session of `pi`; `onTask` is told each time `/factory start` leaves the session holding a task. | `src/pi/task-session.ts:227-554` |
-| [`TaskSession`](#interface-TaskSession) | interface | ×0 | ×0 | The task session's part of the extension: `pi/index.ts` runs its hooks while the session is a task's. | `src/pi/task-session.ts:207-224` |
-| [`retitleSessionTask`](#interface-retitleSessionTask) | function | ×0 | ×0 | Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. | `src/pi/task-session.ts:170-183` |
-| [`sessionWave`](#interface-sessionWave) | function | ×0 | ×0 | The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now… | `src/pi/task-session.ts:150-167` |
+| [`createTaskSession`](#interface-createTaskSession) | function | ×1 | ×1 | The task session of `pi`; `onTask` is told each time `/factory start` leaves the session holding a task. | `src/pi/task-session.ts:236-601` |
+| [`TaskSession`](#interface-TaskSession) | interface | ×0 | ×0 | The task session's part of the extension: `pi/index.ts` runs its hooks while the session is a task's. | `src/pi/task-session.ts:216-233` |
+| [`retitleSessionTask`](#interface-retitleSessionTask) | function | ×0 | ×0 | Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. | `src/pi/task-session.ts:179-192` |
+| [`sessionWave`](#interface-sessionWave) | function | ×0 | ×0 | The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now… | `src/pi/task-session.ts:159-176` |
 
 <a id="interface-createTaskSession"></a>
 
-**`createTaskSession`** · `src/pi/task-session.ts:227-554` · function · ×1 files · ×1 uses
+**`createTaskSession`** · `src/pi/task-session.ts:236-601` · function · ×1 files · ×1 uses
 
 ```ts
 export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSession
@@ -93,7 +95,7 @@ The task session of `pi`; `onTask` is told each time `/factory start` leaves the
 
 <a id="interface-TaskSession"></a>
 
-**`TaskSession`** · `src/pi/task-session.ts:207-224` · interface · ×0 files · ×0 uses
+**`TaskSession`** · `src/pi/task-session.ts:216-233` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface TaskSession
@@ -103,7 +105,7 @@ The task session's part of the extension: `pi/index.ts` runs its hooks while the
 
 <a id="interface-retitleSessionTask"></a>
 
-**`retitleSessionTask`** · `src/pi/task-session.ts:170-183` · function · ×0 files · ×0 uses
+**`retitleSessionTask`** · `src/pi/task-session.ts:179-192` · function · ×0 files · ×0 uses
 
 ```ts
 export async function retitleSessionTask(sessionId: string, title: string): Promise<void>
@@ -113,7 +115,7 @@ Sets the title of the task in the Pi session `sessionId`: its record and, for a 
 
 <a id="interface-sessionWave"></a>
 
-**`sessionWave`** · `src/pi/task-session.ts:150-167` · function · ×0 files · ×0 uses
+**`sessionWave`** · `src/pi/task-session.ts:159-176` · function · ×0 files · ×0 uses
 
 ```ts
 export async function sessionWave(sessionId: string): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[]; key: string | null; plan: string | null } | null>

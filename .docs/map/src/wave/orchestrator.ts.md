@@ -92,30 +92,32 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`ORCHESTRATOR_WAVE_ENV`](#interface-ORCHESTRATOR_WAVE_ENV) | constant | ×3 | ×4 |  | `src/wave/orchestrator.ts:67` |
-| [`orchestratorHome`](#interface-orchestratorHome) | function | ×3 | ×3 | The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's… | `src/wave/orchestrator.ts:74-76` |
-| [`ORCHESTRATOR_PLAN_ENV`](#interface-ORCHESTRATOR_PLAN_ENV) | constant | ×2 | ×3 |  | `src/wave/orchestrator.ts:66` |
-| [`ORCHESTRATOR_QUESTION_TASK_ENV`](#interface-ORCHESTRATOR_QUESTION_TASK_ENV) | constant | ×2 | ×2 | The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. | `src/wave/orchestrator.ts:69` |
-| [`ORCHESTRATOR_WORKTREE_ENV`](#interface-ORCHESTRATOR_WORKTREE_ENV) | constant | ×2 | ×2 |  | `src/wave/orchestrator.ts:70` |
-| [`OrchestrationClosing`](#interface-OrchestrationClosing) | type | ×2 | ×3 | The orchestrator's closing of a wave, restated in full by every `orchestration_done`. | `src/wave/orchestrator.ts:79-87` |
-| [`RecordClosing`](#interface-RecordClosing) | type | ×2 | ×6 | `orchestration_done`'s effect on a thread's closing handoff: checks it, stores its decisions in the wave's contract,… | `src/wave/orchestrator.ts:90` |
-| [`ORCHESTRATION_DONE_TOOL`](#interface-ORCHESTRATION_DONE_TOOL) | constant | ×1 | ×6 |  | `src/wave/orchestrator.ts:65` |
-| [`ORCHESTRATOR_TURN_LOCK`](#interface-ORCHESTRATOR_TURN_LOCK) | constant | ×1 | ×1 | In the orchestrator's directory: held while a turn runs, so views know one does. | `src/wave/orchestrator.ts:72` |
-| [`OrchestratingSituation`](#interface-OrchestratingSituation) | type | ×1 | ×1 | What the runner knows for an orchestrating turn: `before` the goal its last finished turn was given (null before one),… | `src/wave/orchestrator.ts:115-119` |
-| [`TurnDeps`](#interface-TurnDeps) | type | ×1 | ×5 |  | `src/wave/orchestrator.ts:290` |
-| [`answerQuestion`](#interface-answerQuestion) | function | ×1 | ×1 | The orchestrator's turn on the question of `task`'s coder in the wave `fold`: its answer (empty: it gave none, or it… | `src/wave/orchestrator.ts:417-430` |
-| [`relayChanges`](#interface-relayChanges) | function | ×1 | ×1 | The orchestrator's turn on the messages, contract changes and coders' handoffs its building wave was not told: it… | `src/wave/orchestrator.ts:462-476` |
-| [`ruleOn`](#interface-ruleOn) | function | ×1 | ×1 | The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.reason`),… | `src/wave/orchestrator.ts:436-454` |
-| [`runOrchestrator`](#interface-runOrchestrator) | function | ×1 | ×1 | One orchestrating turn of the wave's orchestrator for the wave `fold`; `planDocument`: `plans.get`'s text, null for a… | `src/wave/orchestrator.ts:388-402` |
-| [`untoldTaskHandoffs`](#interface-untoldTaskHandoffs) | function | ×1 | ×1 | The handoffs of the wave's started tasks no turn of its orchestrator was told yet (contract coder-handoffs); `events`… | `src/wave/orchestrator.ts:257-271` |
-| [`OrchestratorRun`](#interface-OrchestratorRun) | type | ×0 | ×0 | What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it… | `src/wave/orchestrator.ts:93` |
-| [`freeSlotLine`](#interface-freeSlotLine) | function | ×0 | ×0 | The free pi-slots now; the caller's own turn holds one of them. | `src/wave/orchestrator.ts:170-174` |
-| [`orchestrationClosing`](#interface-orchestrationClosing) | function | ×0 | ×0 | The last successful `orchestration_done` closing in the orchestrator's events, null when it never called it. | `src/wave/orchestrator.ts:99-109` |
-| [`scoutsSection`](#interface-scoutsSection) | function | ×0 | ×0 | The scouts' section: every scout of the plan's store with its state, starter, concern, questions, writes and report. | `src/wave/orchestrator.ts:193-205` |
+| [`ORCHESTRATOR_WAVE_ENV`](#interface-ORCHESTRATOR_WAVE_ENV) | constant | ×3 | ×4 |  | `src/wave/orchestrator.ts:68` |
+| [`orchestratorHome`](#interface-orchestratorHome) | function | ×3 | ×3 | The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's… | `src/wave/orchestrator.ts:75-77` |
+| [`ORCHESTRATOR_PLAN_ENV`](#interface-ORCHESTRATOR_PLAN_ENV) | constant | ×2 | ×3 |  | `src/wave/orchestrator.ts:67` |
+| [`ORCHESTRATOR_QUESTION_TASK_ENV`](#interface-ORCHESTRATOR_QUESTION_TASK_ENV) | constant | ×2 | ×2 | The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. | `src/wave/orchestrator.ts:70` |
+| [`ORCHESTRATOR_WORKTREE_ENV`](#interface-ORCHESTRATOR_WORKTREE_ENV) | constant | ×2 | ×2 |  | `src/wave/orchestrator.ts:71` |
+| [`OrchestrationClosing`](#interface-OrchestrationClosing) | type | ×2 | ×3 | The orchestrator's closing of a wave, restated in full by every `orchestration_done`. | `src/wave/orchestrator.ts:80-88` |
+| [`RecordClosing`](#interface-RecordClosing) | type | ×2 | ×6 | `orchestration_done`'s effect on a thread's closing handoff: checks it, stores its decisions in the wave's contract,… | `src/wave/orchestrator.ts:91` |
+| [`ORCHESTRATION_DONE_TOOL`](#interface-ORCHESTRATION_DONE_TOOL) | constant | ×1 | ×6 |  | `src/wave/orchestrator.ts:66` |
+| [`ORCHESTRATOR_TURN_LOCK`](#interface-ORCHESTRATOR_TURN_LOCK) | constant | ×1 | ×1 | In the orchestrator's directory: held while a turn runs, so views know one does. | `src/wave/orchestrator.ts:73` |
+| [`OrchestratingSituation`](#interface-OrchestratingSituation) | type | ×1 | ×1 | What the runner knows for an orchestrating turn: `before` the goal its last finished turn was given (null before one),… | `src/wave/orchestrator.ts:116-120` |
+| [`TurnDeps`](#interface-TurnDeps) | type | ×1 | ×5 |  | `src/wave/orchestrator.ts:312` |
+| [`answerQuestion`](#interface-answerQuestion) | function | ×1 | ×1 | The orchestrator's turn on the question of `task`'s coder in the wave `fold`: its answer (empty: it gave none, or it… | `src/wave/orchestrator.ts:438-451` |
+| [`relayChanges`](#interface-relayChanges) | function | ×1 | ×1 | The orchestrator's turn on the messages, contract changes, coders' handoffs and branch syncs its building wave was not… | `src/wave/orchestrator.ts:483-498` |
+| [`ruleOn`](#interface-ruleOn) | function | ×1 | ×1 | The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.reason`),… | `src/wave/orchestrator.ts:457-475` |
+| [`runOrchestrator`](#interface-runOrchestrator) | function | ×1 | ×1 | One orchestrating turn of the wave's orchestrator for the wave `fold`; `planDocument`: `plans.get`'s text, null for a… | `src/wave/orchestrator.ts:409-423` |
+| [`untoldItems`](#interface-untoldItems) | function | ×1 | ×1 | What the wave's orchestrator was not told yet: what its next turn is given, and what makes a building wave's relay due. | `src/wave/orchestrator.ts:286-293` |
+| [`OrchestratorRun`](#interface-OrchestratorRun) | type | ×0 | ×0 | What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it… | `src/wave/orchestrator.ts:94` |
+| [`UntoldItems`](#interface-UntoldItems) | interface | ×0 | ×0 |  | `src/wave/orchestrator.ts:277-283` |
+| [`freeSlotLine`](#interface-freeSlotLine) | function | ×0 | ×0 | The free pi-slots now; the caller's own turn holds one of them. | `src/wave/orchestrator.ts:171-175` |
+| [`orchestrationClosing`](#interface-orchestrationClosing) | function | ×0 | ×0 | The last successful `orchestration_done` closing in the orchestrator's events, null when it never called it. | `src/wave/orchestrator.ts:100-110` |
+| [`scoutsSection`](#interface-scoutsSection) | function | ×0 | ×0 | The scouts' section: every scout of the plan's store with its state, starter, concern, questions, writes and report. | `src/wave/orchestrator.ts:194-206` |
+| [`untoldTaskHandoffs`](#interface-untoldTaskHandoffs) | function | ×0 | ×0 | The handoffs of the wave's started tasks no turn of its orchestrator was told yet (contract coder-handoffs); `events`… | `src/wave/orchestrator.ts:261-275` |
 
 <a id="interface-ORCHESTRATOR_WAVE_ENV"></a>
 
-**`ORCHESTRATOR_WAVE_ENV`** · `src/wave/orchestrator.ts:67` · constant · ×3 files · ×4 uses
+**`ORCHESTRATOR_WAVE_ENV`** · `src/wave/orchestrator.ts:68` · constant · ×3 files · ×4 uses
 
 ```ts
 export const ORCHESTRATOR_WAVE_ENV
@@ -123,7 +125,7 @@ export const ORCHESTRATOR_WAVE_ENV
 
 <a id="interface-orchestratorHome"></a>
 
-**`orchestratorHome`** · `src/wave/orchestrator.ts:74-76` · function · ×3 files · ×3 uses
+**`orchestratorHome`** · `src/wave/orchestrator.ts:75-77` · function · ×3 files · ×3 uses
 
 ```ts
 export function orchestratorHome(waveId: string): { dir: string; sessionId: string }
@@ -133,7 +135,7 @@ The session directory (brief, turn lock) and the session id of the orchestrator 
 
 <a id="interface-ORCHESTRATOR_PLAN_ENV"></a>
 
-**`ORCHESTRATOR_PLAN_ENV`** · `src/wave/orchestrator.ts:66` · constant · ×2 files · ×3 uses
+**`ORCHESTRATOR_PLAN_ENV`** · `src/wave/orchestrator.ts:67` · constant · ×2 files · ×3 uses
 
 ```ts
 export const ORCHESTRATOR_PLAN_ENV
@@ -141,7 +143,7 @@ export const ORCHESTRATOR_PLAN_ENV
 
 <a id="interface-ORCHESTRATOR_QUESTION_TASK_ENV"></a>
 
-**`ORCHESTRATOR_QUESTION_TASK_ENV`** · `src/wave/orchestrator.ts:69` · constant · ×2 files · ×2 uses
+**`ORCHESTRATOR_QUESTION_TASK_ENV`** · `src/wave/orchestrator.ts:70` · constant · ×2 files · ×2 uses
 
 ```ts
 export const ORCHESTRATOR_QUESTION_TASK_ENV
@@ -151,7 +153,7 @@ The task whose coder's question the orchestrator's turn answers: its `ask_superv
 
 <a id="interface-ORCHESTRATOR_WORKTREE_ENV"></a>
 
-**`ORCHESTRATOR_WORKTREE_ENV`** · `src/wave/orchestrator.ts:70` · constant · ×2 files · ×2 uses
+**`ORCHESTRATOR_WORKTREE_ENV`** · `src/wave/orchestrator.ts:71` · constant · ×2 files · ×2 uses
 
 ```ts
 export const ORCHESTRATOR_WORKTREE_ENV
@@ -159,7 +161,7 @@ export const ORCHESTRATOR_WORKTREE_ENV
 
 <a id="interface-OrchestrationClosing"></a>
 
-**`OrchestrationClosing`** · `src/wave/orchestrator.ts:79-87` · type · ×2 files · ×3 uses
+**`OrchestrationClosing`** · `src/wave/orchestrator.ts:80-88` · type · ×2 files · ×3 uses
 
 ```ts
 export type OrchestrationClosing
@@ -169,7 +171,7 @@ The orchestrator's closing of a wave, restated in full by every `orchestration_d
 
 <a id="interface-RecordClosing"></a>
 
-**`RecordClosing`** · `src/wave/orchestrator.ts:90` · type · ×2 files · ×6 uses
+**`RecordClosing`** · `src/wave/orchestrator.ts:91` · type · ×2 files · ×6 uses
 
 ```ts
 export type RecordClosing
@@ -179,7 +181,7 @@ export type RecordClosing
 
 <a id="interface-ORCHESTRATION_DONE_TOOL"></a>
 
-**`ORCHESTRATION_DONE_TOOL`** · `src/wave/orchestrator.ts:65` · constant · ×1 files · ×6 uses
+**`ORCHESTRATION_DONE_TOOL`** · `src/wave/orchestrator.ts:66` · constant · ×1 files · ×6 uses
 
 ```ts
 export const ORCHESTRATION_DONE_TOOL
@@ -187,7 +189,7 @@ export const ORCHESTRATION_DONE_TOOL
 
 <a id="interface-ORCHESTRATOR_TURN_LOCK"></a>
 
-**`ORCHESTRATOR_TURN_LOCK`** · `src/wave/orchestrator.ts:72` · constant · ×1 files · ×1 uses
+**`ORCHESTRATOR_TURN_LOCK`** · `src/wave/orchestrator.ts:73` · constant · ×1 files · ×1 uses
 
 ```ts
 export const ORCHESTRATOR_TURN_LOCK
@@ -197,7 +199,7 @@ In the orchestrator's directory: held while a turn runs, so views know one does.
 
 <a id="interface-OrchestratingSituation"></a>
 
-**`OrchestratingSituation`** · `src/wave/orchestrator.ts:115-119` · type · ×1 files · ×1 uses
+**`OrchestratingSituation`** · `src/wave/orchestrator.ts:116-120` · type · ×1 files · ×1 uses
 
 ```ts
 export type OrchestratingSituation
@@ -208,7 +210,7 @@ the wave's tasks with their states, and the started unfinished tasks of the open
 
 <a id="interface-TurnDeps"></a>
 
-**`TurnDeps`** · `src/wave/orchestrator.ts:290` · type · ×1 files · ×5 uses
+**`TurnDeps`** · `src/wave/orchestrator.ts:312` · type · ×1 files · ×5 uses
 
 ```ts
 export type TurnDeps
@@ -216,7 +218,7 @@ export type TurnDeps
 
 <a id="interface-answerQuestion"></a>
 
-**`answerQuestion`** · `src/wave/orchestrator.ts:417-430` · function · ×1 files · ×1 uses
+**`answerQuestion`** · `src/wave/orchestrator.ts:438-451` · function · ×1 files · ×1 uses
 
 ```ts
 export async function answerQuestion(fold: WaveFold & { plan: string }, task: { id: string; key: string; question: string }, deps: TurnDeps): Promise<{ answer: string; passedOn: boolean; edited: string[] } | null>
@@ -227,20 +229,20 @@ passed the question on with `ask_supervisor`) and whether it edited. Null when c
 
 <a id="interface-relayChanges"></a>
 
-**`relayChanges`** · `src/wave/orchestrator.ts:462-476` · function · ×1 files · ×1 uses
+**`relayChanges`** · `src/wave/orchestrator.ts:483-498` · function · ×1 files · ×1 uses
 
 ```ts
 export async function relayChanges(fold: WaveFold & { plan: string }, tasks: OrchestratingSituation["tasks"], deps: TurnDeps): Promise<boolean | null>
 ```
 
-The orchestrator's turn on the messages, contract changes and coders' handoffs its building wave was not told:
-it passes each change on to the coders it affects and acts on each handoff. A closing it ends with is recorded as an
+The orchestrator's turn on the messages, contract changes, coders' handoffs and branch syncs its building wave was not told:
+it passes each change on to the coders it affects and acts on each handoff and sync. A closing it ends with is recorded as an
 `orchestrated` event, so the report reads the closing after the plan changed. True: ran to its end (told recorded);
 false: its pi failed; null: cut short.
 
 <a id="interface-ruleOn"></a>
 
-**`ruleOn`** · `src/wave/orchestrator.ts:436-454` · function · ×1 files · ×1 uses
+**`ruleOn`** · `src/wave/orchestrator.ts:457-475` · function · ×1 files · ×1 uses
 
 ```ts
 export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<{ closing: OrchestrationClosing | null } | null>
@@ -251,7 +253,7 @@ Answers the turn's closing (null: it ended without `orchestration_done`), null w
 
 <a id="interface-runOrchestrator"></a>
 
-**`runOrchestrator`** · `src/wave/orchestrator.ts:388-402` · function · ×1 files · ×1 uses
+**`runOrchestrator`** · `src/wave/orchestrator.ts:409-423` · function · ×1 files · ×1 uses
 
 ```ts
 export async function runOrchestrator(fold: WaveFold & { plan: string }, planDocument: string | null, deps: TurnDeps, situation: OrchestratingSituation): Promise<OrchestratorRun | null>
@@ -259,20 +261,19 @@ export async function runOrchestrator(fold: WaveFold & { plan: string }, planDoc
 
 One orchestrating turn of the wave's orchestrator for the wave `fold`; `planDocument`: `plans.get`'s text, null for a store without a plan record. Null when cut short.
 
-<a id="interface-untoldTaskHandoffs"></a>
+<a id="interface-untoldItems"></a>
 
-**`untoldTaskHandoffs`** · `src/wave/orchestrator.ts:257-271` · function · ×1 files · ×1 uses
+**`untoldItems`** · `src/wave/orchestrator.ts:286-293` · function · ×1 files · ×1 uses
 
 ```ts
-export async function untoldTaskHandoffs(fold: WaveFold, events: readonly WaveEvent[]): Promise<{ key: string; title: string; handoff: string }[]>
+export async function untoldItems(fold: WaveFold, events: readonly WaveEvent[]): Promise<UntoldItems>
 ```
 
-The handoffs of the wave's started tasks no turn of its orchestrator was told yet (contract coder-handoffs); `events` its log.
-A task not cancelled has one once its report holds one, whatever its state; a `done` task without one has `NO_HANDOFF`.
+What the wave's orchestrator was not told yet: what its next turn is given, and what makes a building wave's relay due.
 
 <a id="interface-OrchestratorRun"></a>
 
-**`OrchestratorRun`** · `src/wave/orchestrator.ts:93` · type · ×0 files · ×0 uses
+**`OrchestratorRun`** · `src/wave/orchestrator.ts:94` · type · ×0 files · ×0 uses
 
 ```ts
 export type OrchestratorRun
@@ -280,9 +281,17 @@ export type OrchestratorRun
 
 What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it edited.
 
+<a id="interface-UntoldItems"></a>
+
+**`UntoldItems`** · `src/wave/orchestrator.ts:277-283` · interface · ×0 files · ×0 uses
+
+```ts
+export interface UntoldItems
+```
+
 <a id="interface-freeSlotLine"></a>
 
-**`freeSlotLine`** · `src/wave/orchestrator.ts:170-174` · function · ×0 files · ×0 uses
+**`freeSlotLine`** · `src/wave/orchestrator.ts:171-175` · function · ×0 files · ×0 uses
 
 ```ts
 export async function freeSlotLine(): Promise<string>
@@ -292,7 +301,7 @@ The free pi-slots now; the caller's own turn holds one of them.
 
 <a id="interface-orchestrationClosing"></a>
 
-**`orchestrationClosing`** · `src/wave/orchestrator.ts:99-109` · function · ×0 files · ×0 uses
+**`orchestrationClosing`** · `src/wave/orchestrator.ts:100-110` · function · ×0 files · ×0 uses
 
 ```ts
 export function orchestrationClosing(events: readonly PiEvent[]): OrchestrationClosing | null
@@ -302,10 +311,21 @@ The last successful `orchestration_done` closing in the orchestrator's events, n
 
 <a id="interface-scoutsSection"></a>
 
-**`scoutsSection`** · `src/wave/orchestrator.ts:193-205` · function · ×0 files · ×0 uses
+**`scoutsSection`** · `src/wave/orchestrator.ts:194-206` · function · ×0 files · ×0 uses
 
 ```ts
 export async function scoutsSection(store: string): Promise<string[]>
 ```
 
 The scouts' section: every scout of the plan's store with its state, starter, concern, questions, writes and report.
+
+<a id="interface-untoldTaskHandoffs"></a>
+
+**`untoldTaskHandoffs`** · `src/wave/orchestrator.ts:261-275` · function · ×0 files · ×0 uses
+
+```ts
+export async function untoldTaskHandoffs(fold: WaveFold, events: readonly WaveEvent[]): Promise<{ key: string; title: string; handoff: string }[]>
+```
+
+The handoffs of the wave's started tasks no turn of its orchestrator was told yet (contract coder-handoffs); `events` its log.
+A task not cancelled has one once its report holds one, whatever its state; a `done` task without one has `NO_HANDOFF`.

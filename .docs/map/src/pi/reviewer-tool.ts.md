@@ -20,6 +20,7 @@ Provides:
 
 Invariants:
 - A user's own pi registers only submit_verdict
+- A factory pi's reviewer gets read_diff and browser at every review, so the resumed session's tools stay the same; browser refuses when the review runs no preview
 - A malformed submit_verdict (bad finding, or a failed UI check without screenshot) is refused (isError) and does not end the turn
 - A valid submit_verdict's details are its parameters unchanged: readReviewerOutput parses them like a thread's handoff
 - VERDICT_PARAMS and the handoff schema of roles/reviewer.role.md stay identical

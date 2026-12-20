@@ -127,7 +127,9 @@
 │   │   ├── plan-stage.ts            The wave runner's plan stage: the plan's approval after each final wave, landing a finished plan, the plan document.
 │   │   ├── plan-state.ts            A plan store's own event log and kept fold: declared, landed, landing failed, minors waves declared.
 │   │   ├── plan-store.ts            A plan's store: central branch and worktree, specifications, landing order and the sync of a branch with its source.
-│   │   └── plan-views.ts            A plan's own agents (architect turns, plan scouts) as client views, built from job and agent records.
+│   │   ├── plan-views.ts            A plan's own agents (architect turns, plan scouts) as client views, built from job and agent records.
+│   │   ├── sync-facts.ts            The facts a target sync is built from (contract target-sync), deterministic and without a model: whether a target…
+│   │   └── target-sync.ts           Keeps every branch the factory forked below a repository's target up to date with its source, recursively and without a…
 │   ├── pool/                        ?
 │   │   ├── pi-slot-host-runner.ts   Process hosting one warm `pi --mode rpc` per pi-slot, serving one assignment at a time over host.sock.
 │   │   ├── pi-slot-host.ts          Caller side of a pi-slot host: runs one agent assignment through its socket and records the launch's run facts.
@@ -166,7 +168,8 @@
 │   │   ├── task-shape.ts            Shape of a wave task's body (one text or change/contracts/tests): types, validator, test-file reader and markdown.
 │   │   ├── task-steps.ts            Task steps that need nothing of its wave: its diff, a command to a resting task, and what removing it would drop.
 │   │   ├── task-views.ts            The task as clients see it (TaskView), read from its session file, with timeline, scouts and per-action refusals.
-│   │   └── tasks.ts                 The factory's list of tasks outside any Pi session: one JSON record per task and the task lock.
+│   │   ├── tasks.ts                 The factory's list of tasks outside any Pi session: one JSON record per task and the task lock.
+│   │   └── worktree-sync.ts         Brings a running coder's worktree up to a commit of its mainBranch (contract target-sync, task side). A merge, never a…
 │   ├── test-preload.ts              Test preload: fake systemd-run on PATH, private agent dir and memory-store root, 30 s timeout, no role env.
 │   ├── views/                       ?
 │   │   ├── agent-view.ts            What holds for every text an agent reads: `scrub` (no paths/homes/full uuids) and one-line errors with the way out.

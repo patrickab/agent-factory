@@ -46,15 +46,15 @@
 | [`answerSamples`](src/views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:441-444` |
 | [`computeWaveTable`](src/wave/wave-table.ts.md#interface-computeWaveTable) | function | ×1 | ×1 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:50-79` |
 | [`ifMissing`](src/base/util.ts.md#interface-ifMissing) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
-| [`isWaveId`](src/wave/wave-store.ts.md#interface-isWaveId) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:41-43` |
+| [`isWaveId`](src/wave/wave-store.ts.md#interface-isWaveId) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:43-45` |
 | [`lookWave`](src/wave/wave-views.ts.md#interface-lookWave) | function | ×1 | ×1 | The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and runs.… | `src/wave/wave-views.ts:156-216` |
-| [`readWave`](src/wave/wave-store.ts.md#interface-readWave) | function | ×1 | ×1 | The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. | `src/wave/wave-store.ts:247-252` |
+| [`readWave`](src/wave/wave-store.ts.md#interface-readWave) | function | ×1 | ×1 | The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. | `src/wave/wave-store.ts:269-274` |
 | [`regeneratedShapes`](src/views/view-fixtures.ts.md#interface-regeneratedShapes) | function | ×1 | ×1 | The shape file after regenerating it from the samples' shapes (contract `answer-version`): | `src/views/view-fixtures.ts:479-487` |
 | [`rerunsTrailer`](src/task/gates.ts.md#interface-rerunsTrailer) | function | ×1 | ×1 | The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran… | `src/task/gates.ts:99-101` |
 | [`sampleShapes`](src/views/view-fixtures.ts.md#interface-sampleShapes) | function | ×1 | ×1 | The shape of each published sample, as JSON carries it. | `src/views/view-fixtures.ts:468-471` |
-| [`waveDir`](src/wave/wave-store.ts.md#interface-waveDir) | function | ×1 | ×2 | The wave's entry in `wavesDir()`: a link to its home. | `src/wave/wave-store.ts:57-59` |
-| [`wavePath`](src/wave/wave-store.ts.md#interface-wavePath) | function | ×1 | ×3 |  | `src/wave/wave-store.ts:61-63` |
-| [`wavesDir`](src/wave/wave-store.ts.md#interface-wavesDir) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:45-47` |
+| [`waveDir`](src/wave/wave-store.ts.md#interface-waveDir) | function | ×1 | ×2 | The wave's entry in `wavesDir()`: a link to its home. | `src/wave/wave-store.ts:59-61` |
+| [`wavePath`](src/wave/wave-store.ts.md#interface-wavePath) | function | ×1 | ×3 |  | `src/wave/wave-store.ts:63-65` |
+| [`wavesDir`](src/wave/wave-store.ts.md#interface-wavesDir) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:47-49` |
 | [`withLock`](src/base/lock.ts.md#interface-withLock) | re-export | ×1 | ×1 |  | `src/base/lock.ts:18` |
 | [`writeAtomic`](src/base/util.ts.md#interface-writeAtomic) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
 
@@ -104,7 +104,7 @@ The table of the wave as `look` shows it, computed now.
 
 **`ifMissing`** · `src/base/util.ts:14` · re-export · ×1 files · ×1 uses
 
-**`isWaveId`** · `src/wave/wave-store.ts:41-43` · function · ×1 files · ×1 uses
+**`isWaveId`** · `src/wave/wave-store.ts:43-45` · function · ×1 files · ×1 uses
 
 ```ts
 export function isWaveId(id: string): boolean
@@ -119,7 +119,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
 The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and
 runs. `all`: every wave, read already (else they are read); `read`: a listing's shared reads.
 
-**`readWave`** · `src/wave/wave-store.ts:247-252` · function · ×1 files · ×1 uses
+**`readWave`** · `src/wave/wave-store.ts:269-274` · function · ×1 files · ×1 uses
 
 ```ts
 export async function readWave(id: string): Promise<WaveFile>
@@ -154,7 +154,7 @@ export function sampleShapes(samples: AnswerSamples): AnswerShapes
 
 The shape of each published sample, as JSON carries it.
 
-**`waveDir`** · `src/wave/wave-store.ts:57-59` · function · ×1 files · ×2 uses
+**`waveDir`** · `src/wave/wave-store.ts:59-61` · function · ×1 files · ×2 uses
 
 ```ts
 export function waveDir(id: string): string
@@ -162,13 +162,13 @@ export function waveDir(id: string): string
 
 The wave's entry in `wavesDir()`: a link to its home.
 
-**`wavePath`** · `src/wave/wave-store.ts:61-63` · function · ×1 files · ×3 uses
+**`wavePath`** · `src/wave/wave-store.ts:63-65` · function · ×1 files · ×3 uses
 
 ```ts
 export function wavePath(id: string): string
 ```
 
-**`wavesDir`** · `src/wave/wave-store.ts:45-47` · function · ×1 files · ×1 uses
+**`wavesDir`** · `src/wave/wave-store.ts:47-49` · function · ×1 files · ×1 uses
 
 ```ts
 export function wavesDir(): string

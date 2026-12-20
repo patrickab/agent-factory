@@ -43,6 +43,8 @@ Facts:
 - [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
 - [`src/plan/plan-points.ts`](../plan/plan-points.ts.md)
 - [`src/plan/plan-stage.ts`](../plan/plan-stage.ts.md)
+- [`src/plan/plan-state.ts`](../plan/plan-state.ts.md)
+- [`src/plan/target-sync.ts`](../plan/target-sync.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/wave/orchestrator.ts`](orchestrator.ts.md)
 - [`src/wave/wave-build.ts`](wave-build.ts.md)
@@ -57,11 +59,11 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runWave`](#interface-runWave) | function | ×0 | ×0 |  | `src/wave/wave-runner.ts:172-206` |
+| [`runWave`](#interface-runWave) | function | ×0 | ×0 |  | `src/wave/wave-runner.ts:188-222` |
 
 <a id="interface-runWave"></a>
 
-**`runWave`** · `src/wave/wave-runner.ts:172-206` · function · ×0 files · ×0 uses
+**`runWave`** · `src/wave/wave-runner.ts:188-222` · function · ×0 files · ×0 uses
 
 ```ts
 export async function runWave(id: string): Promise<number>

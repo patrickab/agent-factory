@@ -69,22 +69,23 @@ Facts:
 ## Imported by
 
 - [`src/actions/actions-plans.ts`](../actions/actions-plans.ts.md)
+- [`src/plan/plan-stage.ts`](plan-stage.ts.md)
 - [`src/views/plan-card.ts`](../views/plan-card.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`LandingScope`](#interface-LandingScope) | type | ×1 | ×1 | What a landing covers first: the ids of the waves no earlier landing covered, and their owner entries it appended. | `src/plan/plan-landing.ts:42` |
-| [`PLAN_FIX_WAVES`](#interface-PLAN_FIX_WAVES) | constant | ×1 | ×1 | How many fix waves a plan's landing stops declare; past it a stop fails the landing. | `src/plan/plan-landing.ts:95` |
-| [`finishPlan`](#interface-finishPlan) | function | ×1 | ×1 | Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green… | `src/plan/plan-landing.ts:67-76` |
-| [`LandingCaller`](#interface-LandingCaller) | interface | ×0 | ×0 | What a landing needs of its caller: whom it reports to, and the plan's report and card, which lie above plan. | `src/plan/plan-landing.ts:55-60` |
-| [`PlanLanding`](#interface-PlanLanding) | interface | ×0 | ×0 | What `plans.finish` answers: landed (`alreadyLanded`, `push`), waiting for its `proof`, or handed to its `fixWave`. | `src/plan/plan-landing.ts:79-88` |
-| [`newlyCoveredWaves`](#interface-newlyCoveredWaves) | function | ×0 | ×0 | The waves a landing covers first: those declared after the plan's landing before. `plan` is the state read before this… | `src/plan/plan-landing.ts:49-52` |
+| [`LandingScope`](#interface-LandingScope) | type | ×1 | ×1 | What a landing covers first: the ids of the waves no earlier landing covered, and their owner entries it appended. | `src/plan/plan-landing.ts:44` |
+| [`PLAN_FIX_WAVES`](#interface-PLAN_FIX_WAVES) | constant | ×1 | ×1 | How many fix waves a plan's landing stops declare; past it a stop fails the landing. | `src/plan/plan-landing.ts:101` |
+| [`PlanLanding`](#interface-PlanLanding) | interface | ×1 | ×2 | What `plans.finish` answers: landed (`alreadyLanded`, `push`), waiting for its `proof` or for the target checkout's… | `src/plan/plan-landing.ts:84-94` |
+| [`finishPlan`](#interface-finishPlan) | function | ×1 | ×1 | Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green… | `src/plan/plan-landing.ts:69-78` |
+| [`LandingCaller`](#interface-LandingCaller) | interface | ×0 | ×0 | What a landing needs of its caller: whom it reports to, and the plan's report and card, which lie above plan. | `src/plan/plan-landing.ts:57-62` |
+| [`newlyCoveredWaves`](#interface-newlyCoveredWaves) | function | ×0 | ×0 | The waves a landing covers first: those declared after the plan's landing before. `plan` is the state read before this… | `src/plan/plan-landing.ts:51-54` |
 
 <a id="interface-LandingScope"></a>
 
-**`LandingScope`** · `src/plan/plan-landing.ts:42` · type · ×1 files · ×1 uses
+**`LandingScope`** · `src/plan/plan-landing.ts:44` · type · ×1 files · ×1 uses
 
 ```ts
 export type LandingScope
@@ -94,7 +95,7 @@ What a landing covers first: the ids of the waves no earlier landing covered, an
 
 <a id="interface-PLAN_FIX_WAVES"></a>
 
-**`PLAN_FIX_WAVES`** · `src/plan/plan-landing.ts:95` · constant · ×1 files · ×1 uses
+**`PLAN_FIX_WAVES`** · `src/plan/plan-landing.ts:101` · constant · ×1 files · ×1 uses
 
 ```ts
 export const PLAN_FIX_WAVES
@@ -102,9 +103,20 @@ export const PLAN_FIX_WAVES
 
 How many fix waves a plan's landing stops declare; past it a stop fails the landing.
 
+<a id="interface-PlanLanding"></a>
+
+**`PlanLanding`** · `src/plan/plan-landing.ts:84-94` · interface · ×1 files · ×2 uses
+
+```ts
+export interface PlanLanding
+```
+
+What `plans.finish` answers: landed (`alreadyLanded`, `push`), waiting for its `proof` or for the target checkout's
+uncommitted files it collides with (`checkoutCollides`), or handed to its `fixWave`.
+
 <a id="interface-finishPlan"></a>
 
-**`finishPlan`** · `src/plan/plan-landing.ts:67-76` · function · ×1 files · ×1 uses
+**`finishPlan`** · `src/plan/plan-landing.ts:69-78` · function · ×1 files · ×1 uses
 
 ```ts
 export async function finishPlan(plan: string, caller: LandingCaller): Promise<PlanLanding>
@@ -116,7 +128,7 @@ the merge gates then run on. Then removes the waves' review worktrees.
 
 <a id="interface-LandingCaller"></a>
 
-**`LandingCaller`** · `src/plan/plan-landing.ts:55-60` · interface · ×0 files · ×0 uses
+**`LandingCaller`** · `src/plan/plan-landing.ts:57-62` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface LandingCaller
@@ -124,19 +136,9 @@ export interface LandingCaller
 
 What a landing needs of its caller: whom it reports to, and the plan's report and card, which lie above plan.
 
-<a id="interface-PlanLanding"></a>
-
-**`PlanLanding`** · `src/plan/plan-landing.ts:79-88` · interface · ×0 files · ×0 uses
-
-```ts
-export interface PlanLanding
-```
-
-What `plans.finish` answers: landed (`alreadyLanded`, `push`), waiting for its `proof`, or handed to its `fixWave`.
-
 <a id="interface-newlyCoveredWaves"></a>
 
-**`newlyCoveredWaves`** · `src/plan/plan-landing.ts:49-52` · function · ×0 files · ×0 uses
+**`newlyCoveredWaves`** · `src/plan/plan-landing.ts:51-54` · function · ×0 files · ×0 uses
 
 ```ts
 export function newlyCoveredWaves(plan: PlanState, waves: readonly WaveFile[]): WaveFile[]

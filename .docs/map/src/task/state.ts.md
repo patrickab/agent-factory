@@ -51,6 +51,7 @@ Facts:
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
 - [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
+- [`src/plan/target-sync.ts`](../plan/target-sync.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/task/core-test-kit.ts`](core-test-kit.ts.md)
 - [`src/task/gates.ts`](gates.ts.md)
@@ -62,6 +63,7 @@ Facts:
 - [`src/task/runner.ts`](runner.ts.md)
 - [`src/task/session-inbox.ts`](session-inbox.ts.md)
 - [`src/task/task-views.ts`](task-views.ts.md)
+- [`src/task/worktree-sync.ts`](worktree-sync.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
 - [`src/views/task-detail.ts`](../views/task-detail.ts.md)
 - [`src/wave/orchestrator-session.ts`](../wave/orchestrator-session.ts.md)
@@ -79,11 +81,12 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`isFinal`](#interface-isFinal) | constant | ×12 | ×14 |  | `src/task/state.ts:28` |
+| [`isFinal`](#interface-isFinal) | constant | ×13 | ×15 |  | `src/task/state.ts:28` |
 | [`GateData`](#interface-GateData) | type | ×5 | ×10 | A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it. | `src/task/state.ts:72` |
 | [`messageText`](#interface-messageText) | function | ×5 | ×7 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:311-315` |
 | [`rebuild`](#interface-rebuild) | function | ×5 | ×7 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:295-303` |
 | [`Spent`](#interface-Spent) | type | ×4 | ×5 | Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored. A… | `src/task/state.ts:116` |
+| [`Task`](#interface-Task) | interface | ×4 | ×6 |  | `src/task/state.ts:55-64` |
 | [`TaskAgents`](#interface-TaskAgents) | interface | ×4 | ×4 | A task's launches, written once by `launchTask`: they do not change between rounds. | `src/task/state.ts:34-36` |
 | [`isResting`](#interface-isResting) | constant | ×4 | ×9 |  | `src/task/state.ts:26` |
 | [`passed`](#interface-passed) | function | ×4 | ×10 |  | `src/task/state.ts:370-372` |
@@ -92,7 +95,6 @@ Facts:
 | [`ReviewData`](#interface-ReviewData) | interface | ×3 | ×3 |  | `src/task/state.ts:78-87` |
 | [`Snapshot`](#interface-Snapshot) | interface | ×3 | ×19 | What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. | `src/task/state.ts:132-180` |
 | [`StateData`](#interface-StateData) | interface | ×3 | ×5 |  | `src/task/state.ts:106-110` |
-| [`Task`](#interface-Task) | interface | ×3 | ×5 |  | `src/task/state.ts:55-64` |
 | [`Trigger`](#interface-Trigger) | type | ×3 | ×5 |  | `src/task/state.ts:30` |
 | [`stateDraft`](#interface-stateDraft) | function | ×3 | ×20 |  | `src/task/state.ts:356-358` |
 | [`COMMIT_ASK_TYPE`](#interface-COMMIT_ASK_TYPE) | constant | ×2 | ×2 | The `custom_message` that asks the coder for the commit message once the last round passed. | `src/task/state.ts:184` |
@@ -137,7 +139,7 @@ Facts:
 
 <a id="interface-isFinal"></a>
 
-**`isFinal`** · `src/task/state.ts:28` · constant · ×12 files · ×14 uses
+**`isFinal`** · `src/task/state.ts:28` · constant · ×13 files · ×15 uses
 
 ```ts
 export const isFinal
@@ -183,6 +185,14 @@ export type Spent<K extends string>
 
 Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored.
 A task's gate time moves from the state it ran in to `gates`.
+
+<a id="interface-Task"></a>
+
+**`Task`** · `src/task/state.ts:55-64` · interface · ×4 files · ×6 uses
+
+```ts
+export interface Task extends StartPayload
+```
 
 <a id="interface-TaskAgents"></a>
 
@@ -252,14 +262,6 @@ What the extension knows about its task: rebuilt from the session's entries, upd
 
 ```ts
 export interface StateData
-```
-
-<a id="interface-Task"></a>
-
-**`Task`** · `src/task/state.ts:55-64` · interface · ×3 files · ×5 uses
-
-```ts
-export interface Task extends StartPayload
 ```
 
 <a id="interface-Trigger"></a>

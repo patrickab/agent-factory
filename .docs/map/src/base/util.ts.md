@@ -95,6 +95,7 @@ Invariants:
 - [`src/plan/plan-state.ts`](../plan/plan-state.ts.md)
 - [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
 - [`src/plan/plan-views.ts`](../plan/plan-views.ts.md)
+- [`src/plan/target-sync.ts`](../plan/target-sync.ts.md)
 - [`src/pool/pi-slot-host-runner.ts`](../pool/pi-slot-host-runner.ts.md)
 - [`src/pool/pi-slot-host.ts`](../pool/pi-slot-host.ts.md)
 - [`src/pool/pi-slots-folder.ts`](../pool/pi-slots-folder.ts.md)
@@ -160,8 +161,8 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`FactoryError`](#interface-FactoryError) | class | ×76 | ×270 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×46 | ×109 |  | `src/base/util.ts:52-54` |
-| [`short`](#interface-short) | function | ×29 | ×130 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`errorText`](#interface-errorText) | function | ×46 | ×111 |  | `src/base/util.ts:52-54` |
+| [`short`](#interface-short) | function | ×30 | ×132 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`isRecord`](#interface-isRecord) | function | ×23 | ×55 |  | `src/base/util.ts:56-58` |
 | [`ifMissing`](#interface-ifMissing) | re-export | ×22 | ×48 |  | `src/base/util.ts:14` |
 | [`writeAtomic`](#interface-writeAtomic) | re-export | ×20 | ×24 |  | `src/base/util.ts:14` |
@@ -169,7 +170,7 @@ Invariants:
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](#interface-plural) | function | ×10 | ×36 |  | `src/base/util.ts:81-83` |
-| [`isBusy`](#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
+| [`isBusy`](#interface-isBusy) | re-export | ×8 | ×9 |  | `src/base/util.ts:14` |
 | [`NO_USAGE`](#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
 | [`addUsage`](#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
 | [`dollars`](#interface-dollars) | function | ×6 | ×28 | `$2.10`; `?` for an unknown cost. | `src/base/util.ts:105-107` |
@@ -180,7 +181,7 @@ Invariants:
 | [`duration`](#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
 | [`jsonLines`](#interface-jsonLines) | re-export | ×4 | ×5 |  | `src/base/util.ts:14` |
 | [`piUsage`](#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
-| [`readJsonl`](#interface-readJsonl) | function | ×3 | ×7 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
+| [`readJsonl`](#interface-readJsonl) | function | ×4 | ×8 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
 | [`FactoryErrorDetail`](#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`checked`](#interface-checked) | function | ×2 | ×2 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
 | [`fileStamp`](#interface-fileStamp) | function | ×2 | ×5 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
@@ -201,7 +202,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×46 files · ×109 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×46 files · ×111 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -209,7 +210,7 @@ export function errorText(error: unknown): string
 
 <a id="interface-short"></a>
 
-**`short`** · `src/base/util.ts:95-97` · function · ×29 files · ×130 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×132 uses
 
 ```ts
 export function short(id: string | null | undefined): string
@@ -271,7 +272,7 @@ export function plural(count: number, word: string): string
 
 <a id="interface-isBusy"></a>
 
-**`isBusy`** · `src/base/util.ts:14` · re-export · ×7 files · ×8 uses
+**`isBusy`** · `src/base/util.ts:14` · re-export · ×8 files · ×9 uses
 
 <a id="interface-NO_USAGE"></a>
 
@@ -365,7 +366,7 @@ Pi's `usage` of one assistant message, a field it left out counted 0; null witho
 
 <a id="interface-readJsonl"></a>
 
-**`readJsonl`** · `src/base/util.ts:110-112` · function · ×3 files · ×7 uses
+**`readJsonl`** · `src/base/util.ts:110-112` · function · ×4 files · ×8 uses
 
 ```ts
 export async function readJsonl<T = Record<string, unknown>>(path: string): Promise<T[]>

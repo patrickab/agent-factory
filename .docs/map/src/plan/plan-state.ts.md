@@ -40,17 +40,20 @@ Invariants:
 - [`src/plan/plan-landing.ts`](plan-landing.ts.md)
 - [`src/plan/plan-stage.ts`](plan-stage.ts.md)
 - [`src/plan/plan-store.ts`](plan-store.ts.md)
+- [`src/plan/sync-facts.ts`](sync-facts.ts.md)
+- [`src/plan/target-sync.ts`](target-sync.ts.md)
 - [`src/stats/insights.ts`](../stats/insights.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
 - [`src/views/plan-answer.ts`](../views/plan-answer.ts.md)
 - [`src/views/plan-card.ts`](../views/plan-card.ts.md)
 - [`src/views/tree-input.ts`](../views/tree-input.ts.md)
+- [`src/wave/wave-runner.ts`](../wave/wave-runner.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`readPlanState`](#interface-readPlanState) | function | ×12 | ×16 | The kept fold of `store`; null when the store is no plan. | `src/plan/plan-state.ts:60-64` |
+| [`readPlanState`](#interface-readPlanState) | function | ×15 | ×20 | The kept fold of `store`; null when the store is no plan. | `src/plan/plan-state.ts:60-64` |
 | [`appendPlanEvent`](#interface-appendPlanEvent) | function | ×3 | ×7 | Appends one event under the log's lock; the Log steps its kept fold with it. `event` may be a function of the current… | `src/plan/plan-state.ts:70-82` |
 | [`runDir`](#interface-runDir) | constant | ×1 | ×1 |  | `src/plan/plan-state.ts:27` |
 | [`NewPlanEvent`](#interface-NewPlanEvent) | type | ×0 | ×0 | A plan event as its writer gives it: `at` is stamped at the append. | `src/plan/plan-state.ts:23` |
@@ -58,7 +61,7 @@ Invariants:
 
 <a id="interface-readPlanState"></a>
 
-**`readPlanState`** · `src/plan/plan-state.ts:60-64` · function · ×12 files · ×16 uses
+**`readPlanState`** · `src/plan/plan-state.ts:60-64` · function · ×15 files · ×20 uses
 
 ```ts
 export async function readPlanState(store: string): Promise<PlanState | null>

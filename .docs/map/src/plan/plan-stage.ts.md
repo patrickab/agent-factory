@@ -45,6 +45,7 @@ Facts:
 - [`src/base/settings.ts`](../base/settings.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
 - [`src/plan/plan-approval.ts`](plan-approval.ts.md)
+- [`src/plan/plan-landing.ts`](plan-landing.ts.md)
 - [`src/plan/plan-points.ts`](plan-points.ts.md)
 - [`src/plan/plan-state.ts`](plan-state.ts.md)
 - [`src/plan/plan-store.ts`](plan-store.ts.md)
@@ -61,15 +62,15 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`landFinishedPlan`](#interface-landFinishedPlan) | function | ×1 | ×1 | Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the… | `src/plan/plan-stage.ts:35-82` |
-| [`wavePlanDocument`](#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record. | `src/plan/plan-stage.ts:118-126` |
+| [`landFinishedPlan`](#interface-landFinishedPlan) | function | ×1 | ×1 | Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the… | `src/plan/plan-stage.ts:40-90` |
+| [`wavePlanDocument`](#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record. | `src/plan/plan-stage.ts:126-134` |
 
 <a id="interface-landFinishedPlan"></a>
 
-**`landFinishedPlan`** · `src/plan/plan-stage.ts:35-82` · function · ×1 files · ×1 uses
+**`landFinishedPlan`** · `src/plan/plan-stage.ts:40-90` · function · ×1 files · ×1 uses
 
 ```ts
-export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall): Promise<void>
+export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall): Promise<boolean>
 ```
 
 Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the
@@ -81,10 +82,12 @@ proof or declared the store's fix wave pauses it without a note: the proof's run
 pokes the plan stage again, which goes on from that store.
 Before the first store lands, each store's open minor findings get one minors wave; the plan lands once they are final.
 Once every store has landed, the plan's dependency checkouts are removed.
+Answers whether a store's landing waits on uncommitted files of its target's checkout: nothing pokes it, the caller
+tries again.
 
 <a id="interface-wavePlanDocument"></a>
 
-**`wavePlanDocument`** · `src/plan/plan-stage.ts:118-126` · function · ×1 files · ×1 uses
+**`wavePlanDocument`** · `src/plan/plan-stage.ts:126-134` · function · ×1 files · ×1 uses
 
 ```ts
 export async function wavePlanDocument(fold: WaveFold, callTool: FactoryToolCall): Promise<string | null>

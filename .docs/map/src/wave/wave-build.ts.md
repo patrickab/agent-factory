@@ -63,8 +63,8 @@ Facts:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`build`](#interface-build) | function | ×1 | ×1 | One look at a wave `orchestrating` or `building`. A failed launch blocks a building wave (an orchestrating one leaves… | `src/wave/wave-build.ts:45-82` |
-| [`findingLine`](#interface-findingLine) | constant | ×1 | ×1 |  | `src/wave/wave-build.ts:267` |
-| [`rule`](#interface-rule) | function | ×1 | ×1 | One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites),… | `src/wave/wave-build.ts:305-310` |
+| [`findingLine`](#interface-findingLine) | constant | ×1 | ×1 |  | `src/wave/wave-build.ts:265` |
+| [`rule`](#interface-rule) | function | ×1 | ×1 | One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites),… | `src/wave/wave-build.ts:303-308` |
 
 <a id="interface-build"></a>
 
@@ -80,7 +80,7 @@ them, once); an orchestrating wave that awaits the supervisor's answer rests unt
 
 <a id="interface-findingLine"></a>
 
-**`findingLine`** · `src/wave/wave-build.ts:267` · constant · ×1 files · ×1 uses
+**`findingLine`** · `src/wave/wave-build.ts:265` · constant · ×1 files · ×1 uses
 
 ```ts
 export const findingLine
@@ -88,7 +88,7 @@ export const findingLine
 
 <a id="interface-rule"></a>
 
-**`rule`** · `src/wave/wave-build.ts:305-310` · function · ×1 files · ×1 uses
+**`rule`** · `src/wave/wave-build.ts:303-308` · function · ×1 files · ×1 uses
 
 ```ts
 export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string, recordClosing: RecordClosing): Promise<void>
