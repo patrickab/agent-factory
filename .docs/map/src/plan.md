@@ -70,6 +70,7 @@
 | [`planSpecifications`](plan/plan-store.ts.md#interface-planSpecifications) | function | ×2 | ×2 | The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan… | `src/plan/plan-store.ts:63-68` |
 | [`readArchitectLog`](plan/architect.ts.md#interface-readArchitectLog) | function | ×2 | ×2 |  | `src/plan/architect.ts:56-59` |
 | [`waveFeedback`](plan/feedback.ts.md#interface-waveFeedback) | function | ×2 | ×3 | The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan. | `src/plan/feedback.ts:39-53` |
+| [`waveRetryBase`](plan/plan-store.ts.md#interface-waveRetryBase) | function | ×2 | ×2 | The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync… | `src/plan/plan-store.ts:219-224` |
 | [`ARCHITECT_DONE_TOOL`](plan/architect.ts.md#interface-ARCHITECT_DONE_TOOL) | constant | ×1 | ×3 |  | `src/plan/architect.ts:37` |
 | [`BrainstormRoleName`](plan/brainstorm.ts.md#interface-BrainstormRoleName) | type | ×1 | ×1 |  | `src/plan/brainstorm.ts:170` |
 | [`GraphPlanInput`](plan/brainstorm-graph.ts.md#interface-GraphPlanInput) | type | ×1 | ×1 |  | `src/plan/brainstorm-graph.ts:32` |
@@ -103,7 +104,6 @@
 | [`storeFeedback`](plan/feedback.ts.md#interface-storeFeedback) | function | ×1 | ×1 | Adds the entry to the brainstorm of `plan`'s plan record: true when it landed, false when there is no plan to keep it. | `src/plan/feedback.ts:29-36` |
 | [`syncTarget`](plan/target-sync.ts.md#interface-syncTarget) | function | ×1 | ×1 | Brings every branch of `repo` forked from `target` up to date, recursively: the green target tip into open plan… | `src/plan/target-sync.ts:39-55` |
 | [`wavePlanDocument`](plan/plan-stage.ts.md#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record. | `src/plan/plan-stage.ts:126-134` |
-| [`waveRetryBase`](plan/plan-store.ts.md#interface-waveRetryBase) | function | ×1 | ×1 | The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync… | `src/plan/plan-store.ts:219-224` |
 | [`wavesOfPlan`](plan/plan-store.ts.md#interface-wavesOfPlan) | function | ×1 | ×1 | The waves of the plan, oldest first. | `src/plan/plan-store.ts:227-229` |
 
 **`readPlanState`** · `src/plan/plan-state.ts:60-64` · function · ×6 files · ×6 uses
@@ -240,6 +240,14 @@ export async function waveFeedback(plan: string | null, wave: string): Promise<F
 ```
 
 The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan.
+
+**`waveRetryBase`** · `src/plan/plan-store.ts:219-224` · function · ×2 files · ×2 uses
+
+```ts
+export async function waveRetryBase(declaration: WaveDeclaration): Promise<{ commit: string; conflict: string | null }>
+```
+
+The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync conflicts.
 
 **`ARCHITECT_DONE_TOOL`** · `src/plan/architect.ts:37` · constant · ×1 files · ×3 uses
 
@@ -521,14 +529,6 @@ export async function wavePlanDocument(fold: WaveFold, callTool: FactoryToolCall
 ```
 
 The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record.
-
-**`waveRetryBase`** · `src/plan/plan-store.ts:219-224` · function · ×1 files · ×1 uses
-
-```ts
-export async function waveRetryBase(declaration: WaveDeclaration): Promise<{ commit: string; conflict: string | null }>
-```
-
-The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync conflicts.
 
 **`wavesOfPlan`** · `src/plan/plan-store.ts:227-229` · function · ×1 files · ×1 uses
 

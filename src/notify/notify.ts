@@ -238,12 +238,13 @@ function attentionCard(view: WaveView, changed: ReadonlySet<string> | undefined,
 
 /**
  * The reviewer's word to the supervisor: its `note` events and the `fix:` tasks it started, information each.
- * The orchestrator's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet.
+ * The orchestrator's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet; the
+ * factory's automatic retry of a wave blocked by gates is one line.
  */
 function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskIds: ReadonlySet<string>, landedPlans: ReadonlySet<string>, changed: ReadonlySet<string> | undefined): Notice[] {
   const noticesOf = (entry: NoticeWave["events"][number], index: number): Notice[] => {
     if (entry.kind === "note") {
-      const { text, taskId, to, by, card: noteCard } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard };
+      const { text, taskId, to, by, card: noteCard } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" | "retry"; card?: FactoryCard };
       if (by === "plan") {
         // A landing note from before notes carried the plan's card was delivered already.
         if (noteCard === undefined) return [];
@@ -265,6 +266,10 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskI
         // A done task refuses tasks.message: the question is closed, a reminder would repeat it forever.
         const needsAnswer = taskId !== null && openTaskIds.has(taskId) && !waveFinal(view.stage);
         return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, changed, title, text, "tasks.message"), { withText: true }), needsAnswer }];
+      }
+      if (by === "retry") {
+        const title = `wave ${view.tag} retried by the factory: ${text}`;
+        return [lineNotice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id) }))];
       }
       if (to !== undefined) {
         const title = `task ${short(taskId ?? "")} of wave ${view.tag} hands over to task ${to}, which has ended: route it`;

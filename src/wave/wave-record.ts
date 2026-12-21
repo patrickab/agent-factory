@@ -42,6 +42,9 @@ const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?:
 };
 export const waveRests = (stage: WaveStage): boolean => WAVE_STAGES[stage].rests;
 
+/** Blocked by a failed gate proof of its base or a failed suite: a green target tip may cure it (`retryOnGreenTarget`). */
+export const isBlockedByGates = (fold: Pick<WaveFold, "stage" | "reason">): boolean => fold.stage === "blocked" && fold.reason === "gates";
+
 /** What the active stages are judged on: the stored stage, its tasks' states, whether its scouts and its orchestrator work for it. */
 export type StageFacts = { stage: WaveStage; tasks: (State | "pending")[]; scouting: boolean; orchestrating: boolean };
 
@@ -152,9 +155,10 @@ export type WaveEvent =
    * The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none);
    * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`); `by` the
    * orchestrator: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null; `ask` its structured
-   * fields (`text` then holds them rendered), set only by the orchestrator.
+   * fields (`text` then holds them rendered), set only by the orchestrator; `by` retry: the factory retried the wave
+   * blocked by gates on a green target tip.
    */
-  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard; ask?: DecisionAsk }
+  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" | "retry"; card?: FactoryCard; ask?: DecisionAsk }
   /** The orchestrator's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
   | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */

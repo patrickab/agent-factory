@@ -476,6 +476,6 @@ export async function waveRecords(id: string): Promise<TaskRecord[]> {
 }
 
 /** The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. */
-export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed", card?: FactoryCard, ask?: DecisionAsk): Promise<void> {
+export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed" | "retry", card?: FactoryCard, ask?: DecisionAsk): Promise<void> {
   await appendWaveEvents(waveId, [{ kind: "note", text, taskId, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { card }), ...(ask === undefined ? {} : { ask }) }]);
 }

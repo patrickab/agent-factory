@@ -64,7 +64,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [`TaskView`](task/task-views.ts.md#interface-TaskView) | interface | ×16 | ×45 | A task as every client sees it. `running`: a live runner holds the task. | `src/task/task-views.ts:29-105` |
 | [`TaskRecord`](task/tasks.ts.md#interface-TaskRecord) | interface | ×14 | ×41 |  | `src/task/tasks.ts:14-50` |
-| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | re-export | ×13 | ×28 | from src/base/spawn.ts | `src/task/launch.ts:39` |
+| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | re-export | ×13 | ×29 | from src/base/spawn.ts | `src/task/launch.ts:39` |
 | [`tasksById`](task/tasks.ts.md#interface-tasksById) | function | ×11 | ×12 | Every task record by its id. | `src/task/tasks.ts:124-126` |
 | [`isFinal`](task/state.ts.md#interface-isFinal) | constant | ×10 | ×11 |  | `src/task/state.ts:30` |
 | [`listTasks`](task/tasks.ts.md#interface-listTasks) | function | ×9 | ×11 | Every task, oldest first; only those of `repo` when given. Files that are no valid task record are skipped. | `src/task/tasks.ts:113-121` |
@@ -249,7 +249,7 @@ A task as every client sees it. `running`: a live runner holds the task.
 export interface TaskRecord
 ```
 
-**`RunnerEnv`** · `src/task/launch.ts:39` · re-export · ×13 files · ×28 uses
+**`RunnerEnv`** · `src/task/launch.ts:39` · re-export · ×13 files · ×29 uses
 
 Defined in [`src/base/spawn.ts`](base/spawn.ts.md#interface-RunnerEnv)
 

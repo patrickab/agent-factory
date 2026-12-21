@@ -90,7 +90,7 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`RunnerEnv`](../base/spawn.ts.md#interface-RunnerEnv) | re-export | ×14 | ×29 | from src/base/spawn.ts | `src/task/launch.ts:39` |
+| [`RunnerEnv`](../base/spawn.ts.md#interface-RunnerEnv) | re-export | ×14 | ×30 | from src/base/spawn.ts | `src/task/launch.ts:39` |
 | [`liveRunners`](#interface-liveRunners) | function | ×6 | ×6 | The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. | `src/task/launch.ts:383-386` |
 | [`messageTask`](#interface-messageTask) | function | ×5 | ×5 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:317-375` |
 | [`localBranchExists`](#interface-localBranchExists) | function | ×4 | ×4 |  | `src/task/launch.ts:41-44` |
@@ -116,7 +116,7 @@ Facts:
 
 <a id="interface-RunnerEnv"></a>
 
-**`RunnerEnv`** · `src/task/launch.ts:39` · re-export · ×14 files · ×29 uses
+**`RunnerEnv`** · `src/task/launch.ts:39` · re-export · ×14 files · ×30 uses
 
 Defined in [`src/base/spawn.ts`](../base/spawn.ts.md#interface-RunnerEnv)
 

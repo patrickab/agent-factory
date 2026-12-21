@@ -8,6 +8,7 @@
  *   passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
+ * - A passing end pokes the repository's waves blocked by gates: their runner retries one whose target tip it proved
  * - A proof of a plan's central branch records the plan's cross-repository dependencies with its declaration and links
  *   them into its worktree before the gates (contract dependency-checkouts); a proof without them links none
  */
@@ -25,7 +26,7 @@ import { jobsOf, readJob, runJob, startJob, type Job, type JobKind } from "../ba
 import { json, line, Log, record } from "memory-store";
 import type { RunnerEnv } from "../base/spawn.ts";
 import { requireTarget } from "../task/launch.ts";
-import { gateStepPassed, waveFinal, type WaveFile } from "./wave-record.ts";
+import { gateStepPassed, isBlockedByGates, waveFinal, type WaveFile } from "./wave-record.ts";
 import { pokeWave, listWaves } from "./wave-store.ts";
 import { byId, errorText, FactoryError, ifMissing, outputTail } from "../base/util.ts";
 
@@ -207,7 +208,7 @@ export async function baseProof(repo: string, branch: string, commit: string, or
   return startProof(repo, branch, commit, origin, dependencies, env);
 }
 
-async function proofsOfCommit(repo: string, commit: string): Promise<ProofView[]> {
+export async function proofsOfCommit(repo: string, commit: string): Promise<ProofView[]> {
   const views = await Promise.all((await proofIds()).map((id) => proofView(id).catch(() => undefined)));
   return views.filter((view): view is ProofView => view?.repo === repo && view.commit === commit);
 }
@@ -298,8 +299,12 @@ export async function runProof(id: string): Promise<void> {
   await proofLog(id).event({ ...end, steps }, "factory");
   log(id, end.state);
   const waves = await listWaves({ repo: declaration.repo });
+  const isPassed = end.state !== "failing";
   for (const wave of waves) {
-    if (!waveFinal(wave.fold.stage) && wave.fold.proof === id) await pokeFromProof(id, wave.fold.id);
+    const waitsForProof = !waveFinal(wave.fold.stage) && wave.fold.proof === id;
+    // Which of them descends from the proven branch only its runner knows: a plan's target lies above wave.
+    const mayBeCured = isPassed && isBlockedByGates(wave.fold);
+    if (waitsForProof || mayBeCured) await pokeFromProof(id, wave.fold.id);
   }
   await pokeEndedPlans(id, declaration.branch, waves);
 }

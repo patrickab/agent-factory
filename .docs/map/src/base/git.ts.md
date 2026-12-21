@@ -82,6 +82,7 @@ Invariants:
 - [`src/wave/wave-fixes.ts`](../wave/wave-fixes.ts.md)
 - [`src/wave/wave-process.ts`](../wave/wave-process.ts.md)
 - [`src/wave/wave-queue.ts`](../wave/wave-queue.ts.md)
+- [`src/wave/wave-retry.ts`](../wave/wave-retry.ts.md)
 - [`src/wave/wave-review.ts`](../wave/wave-review.ts.md)
 - [`src/wave/wave-task-steps.ts`](../wave/wave-task-steps.ts.md)
 
@@ -89,7 +90,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`git`](#interface-git) | function | ×33 | ×152 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`git`](#interface-git) | function | ×34 | ×153 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
 | [`primaryCheckout`](#interface-primaryCheckout) | function | ×9 | ×14 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
 | [`nulList`](#interface-nulList) | function | ×8 | ×13 |  | `src/base/git.ts:51-53` |
 | [`mergeTrees`](#interface-mergeTrees) | function | ×6 | ×9 | `git merge-tree --write-tree` of `theirs` onto `ours` from `base`: the tree and the conflicting paths. | `src/base/git.ts:56-61` |
@@ -124,7 +125,7 @@ Invariants:
 
 <a id="interface-git"></a>
 
-**`git`** · `src/base/git.ts:25-32` · function · ×33 files · ×152 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×34 files · ×153 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>

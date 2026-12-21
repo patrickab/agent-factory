@@ -129,9 +129,9 @@ Facts:
 | [`findWave`](#interface-findWave) | function | ×14 | ×18 | The wave `name` names: its id or a unique prefix of it, else its tag (the newest wave carrying it that is not… | `src/wave/wave-store.ts:462-471` |
 | [`planNameOf`](#interface-planNameOf) | function | ×12 | ×20 | The plan name of a store `&lt;repo dir>/&lt;plan name>`. | `src/wave/wave-store.ts:313-315` |
 | [`pokeWave`](#interface-pokeWave) | function | ×9 | ×12 | Makes the wave's runner look at the wave: the marker, then a new runner with `env` (default `process.env`) unless a… | `src/wave/wave-store.ts:101-114` |
+| [`noteToSupervisor`](#interface-noteToSupervisor) | function | ×7 | ×14 | The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. | `src/wave/wave-store.ts:479-481` |
 | [`appendWaveEvent`](#interface-appendWaveEvent) | function | ×6 | ×10 | Appends one event to an existing wave. Returns the event as written. | `src/wave/wave-store.ts:220-223` |
 | [`liveWaveRunners`](#interface-liveWaveRunners) | function | ×6 | ×6 | The wave's live runner: the holder of its lock (`lockRunner`), named by the wave id; as a list. | `src/wave/wave-store.ts:126-129` |
-| [`noteToSupervisor`](#interface-noteToSupervisor) | function | ×6 | ×13 | The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. | `src/wave/wave-store.ts:479-481` |
 | [`stopWaveRunners`](#interface-stopWaveRunners) | function | ×5 | ×5 | Ends the wave's runners (SIGTERM: the runner cancels its commands and lets the lock go). | `src/wave/wave-store.ts:132-134` |
 | [`waveDir`](#interface-waveDir) | function | ×5 | ×6 | The wave's entry in `wavesDir()`: a link to its home. | `src/wave/wave-store.ts:59-61` |
 | [`storeDependencies`](#interface-storeDependencies) | function | ×4 | ×4 | The plan store's dependencies: those of its most recently declared wave that has any; [] when none has. | `src/wave/wave-store.ts:324-328` |
@@ -226,6 +226,16 @@ export async function pokeWave(id: string, env: RunnerEnv = process.env): Promis
 Makes the wave's runner look at the wave: the marker, then a new runner with `env` (default `process.env`) unless a
 live one holds the wave's lock. Resolves with true when it started a runner.
 
+<a id="interface-noteToSupervisor"></a>
+
+**`noteToSupervisor`** · `src/wave/wave-store.ts:479-481` · function · ×7 files · ×14 uses
+
+```ts
+export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed" | "retry", card?: FactoryCard, ask?: DecisionAsk): Promise<void>
+```
+
+The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin.
+
 <a id="interface-appendWaveEvent"></a>
 
 **`appendWaveEvent`** · `src/wave/wave-store.ts:220-223` · function · ×6 files · ×10 uses
@@ -245,16 +255,6 @@ export async function liveWaveRunners(id: string): Promise<number[]>
 ```
 
 The wave's live runner: the holder of its lock (`lockRunner`), named by the wave id; as a list.
-
-<a id="interface-noteToSupervisor"></a>
-
-**`noteToSupervisor`** · `src/wave/wave-store.ts:479-481` · function · ×6 files · ×13 uses
-
-```ts
-export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed", card?: FactoryCard, ask?: DecisionAsk): Promise<void>
-```
-
-The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin.
 
 <a id="interface-stopWaveRunners"></a>
 

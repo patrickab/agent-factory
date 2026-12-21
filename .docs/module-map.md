@@ -211,7 +211,7 @@
 │       ├── wave-queue.ts            Queue of waves waiting on others (`after`): resolving names, the wait/stack look, starting a queued wave, pokes.
 │       ├── wave-record.ts           Wave record: event union, WaveFold, the pure fold (`applyWaveEvent`), stage table and readers of events.
 │       ├── wave-remove.ts           waves.remove: deletes a wave's record, its tasks and, when nothing can be lost, its branch.
-│       ├── wave-retry.ts            waves.retry: runs a blocked or interrupted wave again, with its interrupted tasks.
+│       ├── wave-retry.ts            Retries a blocked or interrupted wave (waves.retry), and retries a gates-blocked wave by itself on a green target tip.
 │       ├── wave-review.ts           Wave runner stages reviewing and merging: rebase, suite gates, fit pass, conflicts, the one-commit landing.
 │       ├── wave-runner.ts           Detached process driving one wave to rest: lock, poke loop, stage dispatch; the runner's composition root.
 │       ├── wave-store.ts            A wave's log, kept fold, per-repo index, markers, lock and poke; the one place waves are read and appended.

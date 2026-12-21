@@ -57,7 +57,7 @@ State:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`choice`](#interface-choice) | function | ×3 | ×27 |  | `src/wave/wave-process.ts:54-56` |
-| [`log`](#interface-log) | function | ×3 | ×26 |  | `src/wave/wave-process.ts:38-40` |
+| [`log`](#interface-log) | function | ×3 | ×27 |  | `src/wave/wave-process.ts:38-40` |
 | [`runner`](#interface-runner) | constant | ×3 | ×21 |  | `src/wave/wave-process.ts:28` |
 | [`stopping`](#interface-stopping) | constant | ×3 | ×8 |  | `src/wave/wave-process.ts:30` |
 | [`Chooser`](#interface-Chooser) | type | ×2 | ×5 | Chooses a stage change from the wave's fold read under its log lock. | `src/wave/wave-process.ts:52` |
@@ -87,7 +87,7 @@ export function choice(to: WaveStage, reason: WaveReason | null, detail: string 
 
 <a id="interface-log"></a>
 
-**`log`** · `src/wave/wave-process.ts:38-40` · function · ×3 files · ×26 uses
+**`log`** · `src/wave/wave-process.ts:38-40` · function · ×3 files · ×27 uses
 
 ```ts
 export function log(id: string, text: string): void

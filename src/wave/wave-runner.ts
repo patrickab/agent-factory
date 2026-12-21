@@ -7,6 +7,8 @@
  * - Never rests while a background job (an orchestrator turn, a task review) runs, and awaits them before it ends
  * - A started wave not yet final syncs its repository's target down every forked branch each step (`syncTarget`); a
  *   failing sync is only logged, it never stops the wave's own step
+ * - A wave blocked by gates is retried once its target's tip passed a gate proof (`retryOnGreenTarget`); a passing
+ *   proof's end pokes it
  * - The process's composition root: it hands its stages what lies above wave (`callFactoryTool`, the plan's steps,
  *   `orchestration_done`'s effect on an orchestrator thread's closing)
  */
@@ -27,6 +29,8 @@ import { landFinishedPlan, wavePlanDocument } from "../plan/plan-stage.ts";
 import { recordWavePoints } from "../plan/plan-points.ts";
 import { readPlanState } from "../plan/plan-state.ts";
 import { syncTarget } from "../plan/target-sync.ts";
+import { waveRetryBase } from "../plan/plan-store.ts";
+import { retryOnGreenTarget } from "./wave-retry.ts";
 import { writePlanReport } from "../stats/plan-report.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
 import { recordOrchestration, type OrchestrationDoneParams } from "../pi/reviewer-tool.ts";
@@ -106,7 +110,10 @@ async function step(id: string): Promise<Next> {
     await rule(fold, null, detail, recordClosing);
     return "again";
   }
-  if (waveRests(fold.stage)) return isLandingWaiting ? "wait" : "rest";
+  if (waveRests(fold.stage)) {
+    if (await retriedOnGreenTarget(fold)) return "again";
+    return isLandingWaiting ? "wait" : "rest";
+  }
   if (fold.stage === "orchestrating" || fold.stage === "building") return build(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool), recordClosing);
   const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold, recordWavePoints);
   const chosen = await moveStage(fold, fold.stage, choose);
@@ -116,13 +123,29 @@ async function step(id: string): Promise<Next> {
   return "again";
 }
 
-/** Syncs the repository target the wave's branch descends from (its plan's target, else its own); a failure is only logged. */
+/** The repository target the wave's branch descends from: its plan's target, else its own. */
+async function repositoryTarget(fold: WaveFold): Promise<string> {
+  const plan = fold.plan === null ? null : await readPlanState(fold.plan);
+  return plan?.target ?? fold.target;
+}
+
+/** Syncs the repository target the wave's branch descends from; a failure is only logged. */
 async function syncRepositoryTarget(fold: WaveFold): Promise<void> {
   try {
-    const plan = fold.plan === null ? null : await readPlanState(fold.plan);
-    await syncTarget(fold.repo, plan?.target ?? fold.target, fold.origin, process.env);
+    await syncTarget(fold.repo, await repositoryTarget(fold), fold.origin, process.env);
   } catch (error) {
     log(fold.id, `syncing the target: ${errorText(error)}`);
+  }
+}
+
+/** Whether the wave, blocked by gates, was retried on a green tip of its repository target or its own; a failure is only logged. */
+async function retriedOnGreenTarget(fold: WaveFold): Promise<boolean> {
+  try {
+    const branches = [...new Set([await repositoryTarget(fold), fold.target])];
+    return await retryOnGreenTarget(fold, branches, process.env, waveRetryBase);
+  } catch (error) {
+    log(fold.id, `retrying on a green target: ${errorText(error)}`);
+    return false;
   }
 }
 

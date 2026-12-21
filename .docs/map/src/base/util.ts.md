@@ -168,8 +168,8 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`FactoryError`](#interface-FactoryError) | class | ×78 | ×274 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×49 | ×121 |  | `src/base/util.ts:52-54` |
-| [`short`](#interface-short) | function | ×30 | ×132 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`errorText`](#interface-errorText) | function | ×49 | ×122 |  | `src/base/util.ts:52-54` |
+| [`short`](#interface-short) | function | ×30 | ×134 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`isRecord`](#interface-isRecord) | function | ×23 | ×57 |  | `src/base/util.ts:56-58` |
 | [`writeAtomic`](#interface-writeAtomic) | re-export | ×23 | ×27 |  | `src/base/util.ts:14` |
 | [`ifMissing`](#interface-ifMissing) | re-export | ×22 | ×48 |  | `src/base/util.ts:14` |
@@ -209,7 +209,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×49 files · ×121 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×49 files · ×122 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -217,7 +217,7 @@ export function errorText(error: unknown): string
 
 <a id="interface-short"></a>
 
-**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×132 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×134 uses
 
 ```ts
 export function short(id: string | null | undefined): string

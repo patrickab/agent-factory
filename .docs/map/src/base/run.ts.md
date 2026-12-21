@@ -81,6 +81,7 @@ Invariants:
 - [`src/wave/wave-process.ts`](../wave/wave-process.ts.md)
 - [`src/wave/wave-queue.ts`](../wave/wave-queue.ts.md)
 - [`src/wave/wave-remove.ts`](../wave/wave-remove.ts.md)
+- [`src/wave/wave-retry.ts`](../wave/wave-retry.ts.md)
 - [`src/wave/wave-runner.ts`](../wave/wave-runner.ts.md)
 - [`src/wave/wave-task-start.ts`](../wave/wave-task-start.ts.md)
 - [`src/wave/wave-task-steps.ts`](../wave/wave-task-steps.ts.md)
@@ -89,7 +90,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runCommand`](#interface-runCommand) | constant | ×39 | ×160 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`runCommand`](#interface-runCommand) | constant | ×40 | ×161 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`Exec`](#interface-Exec) | type | ×11 | ×69 |  | `src/base/run.ts:53` |
 | [`CommandResult`](#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`CommandRunner`](#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
@@ -102,7 +103,7 @@ Invariants:
 
 <a id="interface-runCommand"></a>
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×39 files · ×160 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×40 files · ×161 uses
 
 ```ts
 export const runCommand: Exec

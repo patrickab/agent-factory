@@ -67,6 +67,7 @@ Invariants:
 - [`src/views/brainstorm-answer.ts`](../views/brainstorm-answer.ts.md)
 - [`src/views/plan-answer.ts`](../views/plan-answer.ts.md)
 - [`src/views/tree-input.ts`](../views/tree-input.ts.md)
+- [`src/wave/wave-runner.ts`](../wave/wave-runner.ts.md)
 
 ## Interfaces
 
@@ -83,6 +84,7 @@ Invariants:
 | [`specificationMarkdown`](#interface-specificationMarkdown) | function | ×2 | ×3 | What was asked of one specification as markdown, a wave's `goal`: its heading, its own id as `From`, then Today,… | `src/plan/plan-store.ts:118-122` |
 | [`syncCentral`](#interface-syncCentral) | function | ×2 | ×4 | `syncPlanBranch` of any branch and its source that answers the move `CHECKOUT_RESET_EXIT` ended (`resetMove`, branch… | `src/plan/plan-store.ts:182-200` |
 | [`tipOf`](#interface-tipOf) | function | ×2 | ×6 | The commit `branch` of the plan's repository points at. | `src/plan/plan-store.ts:247-249` |
+| [`waveRetryBase`](#interface-waveRetryBase) | function | ×2 | ×2 | The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync… | `src/plan/plan-store.ts:219-224` |
 | [`ForkedBranch`](#interface-ForkedBranch) | type | ×1 | ×1 | A branch and its source (`target`): a plan's central branch, or a wave's branch on its central or the repository target. | `src/plan/plan-store.ts:159` |
 | [`planSpecificationOf`](#interface-planSpecificationOf) | function | ×1 | ×1 | The specification item of `brainstorm` as a `PlanSpecification`. | `src/plan/plan-store.ts:57-60` |
 | [`planStoresInLandingOrder`](#interface-planStoresInLandingOrder) | function | ×1 | ×1 | Every store of the plan `state` belongs to, in landing order: by each store's first specification in a topological… | `src/plan/plan-store.ts:86-95` |
@@ -90,7 +92,6 @@ Invariants:
 | [`specificationRepo`](#interface-specificationRepo) | function | ×1 | ×1 | The primary checkout of a specification item's repository; its `""` names the brainstorm's own. | `src/plan/plan-store.ts:44-49` |
 | [`syncConflictText`](#interface-syncConflictText) | function | ×1 | ×2 | Why a sync's conflict stops its caller, and the merge by hand that resolves it. | `src/plan/plan-store.ts:203-205` |
 | [`syncMoveError`](#interface-syncMoveError) | function | ×1 | ×1 |  | `src/plan/plan-store.ts:174-176` |
-| [`waveRetryBase`](#interface-waveRetryBase) | function | ×1 | ×1 | The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync… | `src/plan/plan-store.ts:219-224` |
 | [`PlanStoreShare`](#interface-PlanStoreShare) | type | ×0 | ×0 | One store of a plan and the ids of the plan's specifications in its repository. | `src/plan/plan-store.ts:78` |
 | [`requireSpecifications`](#interface-requireSpecifications) | function | ×0 | ×0 | Throws `invalid` unless every id of `ids` is a specification of `plan`; `action` starts the error's text. | `src/plan/plan-store.ts:125-129` |
 | [`syncPlanBranch`](#interface-syncPlanBranch) | function | ×0 | ×0 | Brings `plan.target`'s tip into the central branch: nothing when central holds it already, a fast-forward when central… | `src/plan/plan-store.ts:168-172` |
@@ -208,6 +209,16 @@ export function tipOf({ repo }: Pick<PlanState, "repo">, branch: string): Promis
 
 The commit `branch` of the plan's repository points at.
 
+<a id="interface-waveRetryBase"></a>
+
+**`waveRetryBase`** · `src/plan/plan-store.ts:219-224` · function · ×2 files · ×2 uses
+
+```ts
+export async function waveRetryBase(declaration: WaveDeclaration): Promise<{ commit: string; conflict: string | null }>
+```
+
+The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync conflicts.
+
 <a id="interface-ForkedBranch"></a>
 
 **`ForkedBranch`** · `src/plan/plan-store.ts:159` · type · ×1 files · ×1 uses
@@ -278,16 +289,6 @@ Why a sync's conflict stops its caller, and the merge by hand that resolves it.
 ```ts
 export function syncMoveError({ branch, target }: ForkedBranch, moved: CommandResult): FactoryError
 ```
-
-<a id="interface-waveRetryBase"></a>
-
-**`waveRetryBase`** · `src/plan/plan-store.ts:219-224` · function · ×1 files · ×1 uses
-
-```ts
-export async function waveRetryBase(declaration: WaveDeclaration): Promise<{ commit: string; conflict: string | null }>
-```
-
-The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync conflicts.
 
 <a id="interface-PlanStoreShare"></a>
 

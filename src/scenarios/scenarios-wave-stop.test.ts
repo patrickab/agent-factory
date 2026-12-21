@@ -1,8 +1,11 @@
-/** Waves that conflict, stop or are told, end to end (`scenario-kit.ts`): real git, runners and `pi`; the model scripted. Outcome only. */
+/** Waves that conflict, stop, are told or block on gates, end to end (`scenario-kit.ts`): real git, runners and `pi`; the model scripted. Outcome only. */
 import { expect } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bash, events, scenario, terminate, verdict, write, writesNamed, type Case, type Script } from "./scenario-kit.ts";
+import { lockHeld } from "../base/lock.ts";
+import { proofsDir } from "../wave/gates-prove.ts";
+import { liveWaveRunners, readWave, wavePokePath } from "../wave/wave-store.ts";
 
 /**
  * Task x writes `a.txt` and `b.txt`; the target gets a conflicting `a.txt` once x merged into the wave's branch, while
@@ -150,3 +153,51 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
     },
   );
 }
+
+/** The suite fails while the tree holds `broken` (the target's fault) or `own` (the wave's). */
+const SUITE_FAILS_ON_BREAKAGE = 'gates: []\nmerge_gates:\n  - [sh, -c, "test ! -e broken && test ! -e own"]\n';
+
+const stageOf = async (c: Case, id: string): Promise<string> => (await c.act("waves.get", { id })).wave.stage;
+const factoryRetries = async (id: string): Promise<number> => (await readWave(id)).events.filter((event) => event.kind === "note" && event.by === "retry").length;
+
+/** Proves `main` and waits until the proof's runner and the wave runners it poked rested. */
+async function proveMain(c: Case, pokedWave: string): Promise<void> {
+  const { proof } = await c.act("gates.prove", { branch: "main" });
+  const proofRunnerLock = join(proofsDir(), `${proof.id}.runner.lock`);
+  await c.until(async () => {
+    const isProofDone = !(await lockHeld(proofRunnerLock));
+    return isProofDone && !existsSync(wavePokePath(pokedWave)) && (await liveWaveRunners(pokedWave)).length === 0;
+  });
+}
+
+scenario(
+  "S21 a wave blocked by its target's gates retries itself once the fixed target passes its proof; a wave broken by its own work is retried once per tip",
+  writesNamed,
+  async (c) => {
+    await c.act("repos.add");
+    writeFileSync(join(c.repo, "broken"), "x\n");
+    c.git("add", "broken");
+    c.git("commit", "--quiet", "-m", "break main");
+    const { wave: inherited } = await c.act("waves.start", { tag: "s21a", title: "feat: b", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    await c.until(async () => (await stageOf(c, inherited.id)) === "blocked");
+    c.git("rm", "--quiet", "broken");
+    c.git("commit", "--quiet", "-m", "fix main");
+    await c.act("gates.prove", { branch: "main" });
+    await c.until(async () => (await stageOf(c, inherited.id)) === "merged");
+    expect(c.git("show", "main:b.txt")).toBe("b.txt");
+    expect(await factoryRetries(inherited.id)).toBe(1);
+    await c.until(() => events(c.notices).includes(`wave:${inherited.id}:note`));
+
+    const { wave: own } = await c.act("waves.start", { tag: "s21b", title: "feat: own", request: "review", tasks: [{ key: "y", title: "feat: add own", request: "WRITE own" }] });
+    await c.until(async () => (await stageOf(c, own.id)) === "blocked");
+    // The first passing proof of the tip after the block: one retry, which blocks again on the wave's own file.
+    await proveMain(c, own.id);
+    expect([await stageOf(c, own.id), await factoryRetries(own.id)]).toEqual(["blocked", 1]);
+    // The same tip proven again: no second retry.
+    await proveMain(c, own.id);
+    expect([await stageOf(c, own.id), await factoryRetries(own.id)]).toEqual(["blocked", 1]);
+    expect(c.git("ls-tree", "--name-only", "main", "own")).toBe("");
+  },
+  { factory: SUITE_FAILS_ON_BREAKAGE },
+  150_000,
+);

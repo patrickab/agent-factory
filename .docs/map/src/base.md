@@ -55,16 +55,16 @@
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×74 | ×263 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](base/util.ts.md#interface-errorText) | function | ×43 | ×111 |  | `src/base/util.ts:52-54` |
-| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×38 | ×154 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
-| [`git`](base/git.ts.md#interface-git) | function | ×31 | ×146 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
-| [`short`](base/util.ts.md#interface-short) | function | ×30 | ×132 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×24 | ×48 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
+| [`errorText`](base/util.ts.md#interface-errorText) | function | ×43 | ×112 |  | `src/base/util.ts:52-54` |
+| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×39 | ×155 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`git`](base/git.ts.md#interface-git) | function | ×32 | ×147 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`short`](base/util.ts.md#interface-short) | function | ×30 | ×134 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×24 | ×49 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×21 | ×25 |  | `src/base/settings.ts:236-238` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×21 | ×48 |  | `src/base/util.ts:56-58` |
 | [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×19 | ×22 |  | `src/base/util.ts:14` |
 | [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×18 | ×40 |  | `src/base/util.ts:14` |
-| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×59 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×60 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
 | [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×15 | ×29 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×56 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
@@ -221,13 +221,13 @@ export class FactoryError extends Error
 
 One sentence with a code (`core.ts` names them).
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×111 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×112 uses
 
 ```ts
 export function errorText(error: unknown): string
 ```
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×38 files · ×154 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×39 files · ×155 uses
 
 ```ts
 export const runCommand: Exec
@@ -235,7 +235,7 @@ export const runCommand: Exec
 
 Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`.
 
-**`git`** · `src/base/git.ts:25-32` · function · ×31 files · ×146 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×32 files · ×147 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>
@@ -243,7 +243,7 @@ export async function git(exec: Exec, cwd: string, args: string[], env?: Record<
 
 Stdout of `git <args>` in `cwd`, trimmed. Throws with the end of the output when git fails.
 
-**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×132 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×134 uses
 
 ```ts
 export function short(id: string | null | undefined): string
@@ -251,7 +251,7 @@ export function short(id: string | null | undefined): string
 
 An id as the views show it: its first 8 characters.
 
-**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×24 files · ×48 uses
+**`RunnerEnv`** · `src/base/spawn.ts:12` · type · ×24 files · ×49 uses
 
 ```ts
 export type RunnerEnv
@@ -275,7 +275,7 @@ export function isRecord(value: unknown): value is Record<string, unknown>
 
 **`ifMissing`** · `src/base/util.ts:14` · re-export · ×18 files · ×40 uses
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×59 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×60 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard

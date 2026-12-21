@@ -24,6 +24,7 @@ Invariants:
 - A plan-landed notice's brief points to `plans.report plan=<store>`
 - Wave notices, asks and wave silence use the compact notice card: tasks changed since `noticedAt` (every started task before the first), scouts by id and state, never their concern
 - Blocks with the same repo, failed step and first error line within BLOCK_GROUP_WINDOW_MS of the earliest are one notice covering the others' keys; held while the window is open and another task of the repo is running or merging
+- A wave `note` with `by: retry` (the factory's automatic retry of a gates-blocked wave) is one quiet line, key `wave:<id>:note:<index>`
 
 Facts:
 - A task counts as changed when its TaskView.at is after the wave's noticedAt; final tasks skipped by the look count as unchanged
@@ -66,22 +67,22 @@ Facts:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`Notice`](#interface-Notice) | type | ×11 | ×20 | `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole… | `src/notify/notify.ts:32` |
-| [`scoutNoticeKey`](#interface-scoutNoticeKey) | function | ×3 | ×4 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:285-287` |
+| [`scoutNoticeKey`](#interface-scoutNoticeKey) | function | ×3 | ×4 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:290-292` |
 | [`NamespaceNotices`](#interface-NamespaceNotices) | type | ×2 | ×2 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:44` |
 | [`LookedItems`](#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:41` |
 | [`NoticeWave`](#interface-NoticeWave) | type | ×1 | ×3 | A wave as notifications judge it: its view and the kinds and times of its log's events. `noticedAt`: when a notice of… | `src/notify/notify.ts:38` |
-| [`foldedNotices`](#interface-foldedNotices) | function | ×1 | ×1 | One quiet line per plan (null: no plan) for the `folded` notices: how many, the waves and tasks they concern, where the… | `src/notify/notify.ts:367-376` |
+| [`foldedNotices`](#interface-foldedNotices) | function | ×1 | ×1 | One quiet line per plan (null: no plan) for the `folded` notices: how many, the waves and tasks they concern, where the… | `src/notify/notify.ts:372-381` |
 | [`groupBlockedTasks`](#interface-groupBlockedTasks) | function | ×1 | ×1 | `pending` (notices not delivered yet) with the blocks of one cause grouped: the blocks within `BLOCK_GROUP_WINDOW_MS`… | `src/notify/notify.ts:88-111` |
-| [`isFoldable`](#interface-isFoldable) | function | ×1 | ×1 | Whether `notice` only informs of a state older than the session's last turn (`lastTurnAt`): it arrives folded. | `src/notify/notify.ts:355-359` |
-| [`openWork`](#interface-openWork) | function | ×1 | ×1 |  | `src/notify/notify.ts:381-386` |
+| [`isFoldable`](#interface-isFoldable) | function | ×1 | ×1 | Whether `notice` only informs of a state older than the session's last turn (`lastTurnAt`): it arrives folded. | `src/notify/notify.ts:360-364` |
+| [`openWork`](#interface-openWork) | function | ×1 | ×1 |  | `src/notify/notify.ts:386-391` |
 | [`orchestratorQuestionKey`](#interface-orchestratorQuestionKey) | function | ×1 | ×1 | The notice key of the orchestrator's last own question that no `message` event follows. | `src/notify/notify.ts:227-230` |
-| [`peerNote`](#interface-peerNote) | function | ×1 | ×1 | One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session. | `src/notify/notify.ts:350-352` |
-| [`peerNotices`](#interface-peerNotices) | function | ×1 | ×1 | What other sessions' work (`peers`: their tasks and wave files) did that `origin`'s `open` work on the same repository… | `src/notify/notify.ts:393-418` |
-| [`pendingNotices`](#interface-pendingNotices) | function | ×1 | ×1 | The notices of the events in `tasks`, `waves` and the items of the namespaces (`looked`, by namespace name: `scouts`,… | `src/notify/notify.ts:295-347` |
+| [`peerNote`](#interface-peerNote) | function | ×1 | ×1 | One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session. | `src/notify/notify.ts:355-357` |
+| [`peerNotices`](#interface-peerNotices) | function | ×1 | ×1 | What other sessions' work (`peers`: their tasks and wave files) did that `origin`'s `open` work on the same repository… | `src/notify/notify.ts:398-423` |
+| [`pendingNotices`](#interface-pendingNotices) | function | ×1 | ×1 | The notices of the events in `tasks`, `waves` and the items of the namespaces (`looked`, by namespace name: `scouts`,… | `src/notify/notify.ts:300-352` |
 | [`taskNotice`](#interface-taskNotice) | function | ×1 | ×1 |  | `src/notify/notify.ts:63-70` |
 | [`waveNotice`](#interface-waveNotice) | function | ×1 | ×1 |  | `src/notify/notify.ts:136-176` |
 | [`BLOCK_GROUP_WINDOW_MS`](#interface-BLOCK_GROUP_WINDOW_MS) | constant | ×0 | ×0 | Time in which blocks of one cause reach the supervisor as one notice; the first block's notice waits for it. | `src/notify/notify.ts:73` |
-| [`OpenWork`](#interface-OpenWork) | type | ×0 | ×0 | A session's open work: each unfinished task's and wave's repository, target branch and start. | `src/notify/notify.ts:379` |
+| [`OpenWork`](#interface-OpenWork) | type | ×0 | ×0 | A session's open work: each unfinished task's and wave's repository, target branch and start. | `src/notify/notify.ts:384` |
 
 <a id="interface-Notice"></a>
 
@@ -98,7 +99,7 @@ context. `needsAnswer`: its task or wave needs attention as `tasks.wait` judges 
 
 <a id="interface-scoutNoticeKey"></a>
 
-**`scoutNoticeKey`** · `src/notify/notify.ts:285-287` · function · ×3 files · ×4 uses
+**`scoutNoticeKey`** · `src/notify/notify.ts:290-292` · function · ×3 files · ×4 uses
 
 ```ts
 export function scoutNoticeKey(id: string): string
@@ -139,7 +140,7 @@ it was last sent (epoch ms), absent before the first.
 
 <a id="interface-foldedNotices"></a>
 
-**`foldedNotices`** · `src/notify/notify.ts:367-376` · function · ×1 files · ×1 uses
+**`foldedNotices`** · `src/notify/notify.ts:372-381` · function · ×1 files · ×1 uses
 
 ```ts
 export function foldedNotices(origin: string, folded: readonly Notice[]): Notice[]
@@ -161,7 +162,7 @@ of the earliest are one notice naming each task, keyed by the earliest's and cov
 
 <a id="interface-isFoldable"></a>
 
-**`isFoldable`** · `src/notify/notify.ts:355-359` · function · ×1 files · ×1 uses
+**`isFoldable`** · `src/notify/notify.ts:360-364` · function · ×1 files · ×1 uses
 
 ```ts
 export function isFoldable(notice: Notice, lastTurnAt: string | null): boolean
@@ -171,7 +172,7 @@ Whether `notice` only informs of a state older than the session's last turn (`la
 
 <a id="interface-openWork"></a>
 
-**`openWork`** · `src/notify/notify.ts:381-386` · function · ×1 files · ×1 uses
+**`openWork`** · `src/notify/notify.ts:386-391` · function · ×1 files · ×1 uses
 
 ```ts
 export function openWork(tasks: readonly TaskView[], waves: readonly NoticeWave[]): OpenWork
@@ -189,7 +190,7 @@ The notice key of the orchestrator's last own question that no `message` event f
 
 <a id="interface-peerNote"></a>
 
-**`peerNote`** · `src/notify/notify.ts:350-352` · function · ×1 files · ×1 uses
+**`peerNote`** · `src/notify/notify.ts:355-357` · function · ×1 files · ×1 uses
 
 ```ts
 export function peerNote(origin: string, event: string, line: string): Notice
@@ -199,7 +200,7 @@ One quiet line to `origin` about work it did not cause: it never starts a turn; 
 
 <a id="interface-peerNotices"></a>
 
-**`peerNotices`** · `src/notify/notify.ts:393-418` · function · ×1 files · ×1 uses
+**`peerNotices`** · `src/notify/notify.ts:398-423` · function · ×1 files · ×1 uses
 
 ```ts
 export function peerNotices(origin: string, open: OpenWork, waves: readonly NoticeWave[], peers: { tasks: readonly TaskView[]; waves: readonly WaveFile[] }): Notice[]
@@ -211,7 +212,7 @@ blocked by `infra`, a contract of its `waves` changed by another session's `cont
 
 <a id="interface-pendingNotices"></a>
 
-**`pendingNotices`** · `src/notify/notify.ts:295-347` · function · ×1 files · ×1 uses
+**`pendingNotices`** · `src/notify/notify.ts:300-352` · function · ×1 files · ×1 uses
 
 ```ts
 export function pendingNotices(
@@ -262,7 +263,7 @@ Time in which blocks of one cause reach the supervisor as one notice; the first 
 
 <a id="interface-OpenWork"></a>
 
-**`OpenWork`** · `src/notify/notify.ts:379` · type · ×0 files · ×0 uses
+**`OpenWork`** · `src/notify/notify.ts:384` · type · ×0 files · ×0 uses
 
 ```ts
 export type OpenWork

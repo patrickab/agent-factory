@@ -3,14 +3,20 @@
  * - The tip it works from comes from the caller's `RetryBase`: a plan's wave syncs its central branch first, a step of
  *   plan/, which lies above wave (`waveRetryBase` in `plan-store.ts`). A conflict blocks the wave and ends the retry
  * - A stage change is a compare-and-append on the log (`wave-store.ts`), then a poke
+ * - Automatic retry (`retryOnGreenTarget`, from the wave's runner): a wave blocked by gates is retried once per target
+ *   tip whose first passing gate proof ended after the block; a wave whose own work fails blocks again after that proof,
+ *   so it waits for the next tip. No diagnosis of whose failure it was
  */
 import type { WaveDeclaration, WaveStage, WaveView } from "../answers.ts";
 import type { RunnerEnv } from "../task/launch.ts";
 import { tasksById, type TaskRecord } from "../task/tasks.ts";
 import { errorText, FactoryError, oneLine, short } from "../base/util.ts";
-import { waveFinal, type NewWaveEvent } from "./wave-record.ts";
-import { appendWaveEvents, findWave, pokeWaveRunner } from "./wave-store.ts";
+import { isBlockedByGates, waveFinal, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
+import { appendWaveEvents, findWave, noteToSupervisor, pokeWaveRunner } from "./wave-store.ts";
 import { reproveWave } from "./wave-proof-gate.ts";
+import { proofsOfCommit, type ProofView } from "./gates-prove.ts";
+import { git } from "../base/git.ts";
+import { runCommand } from "../base/run.ts";
 import { retryRestingTask } from "./wave-task-steps.ts";
 import { lookWave, waveTaskViews } from "./wave-views.ts";
 
@@ -77,4 +83,28 @@ export async function retryWave(waveId: string, env: RunnerEnv | undefined, retr
   const refused = outcomes.flatMap((outcome) => (outcome.why === null ? [] : [{ id: outcome.id, why: outcome.why }]));
   await pokeWaveRunner(id, env);
   return { wave: (await lookWave(id)).view, commit, retried, refused };
+}
+
+/** Whether a wave blocked by gates gets its one automatic retry on a tip: the tip's first passing proof ended after the block. */
+export function isRetryDue(fold: Pick<WaveFold, "stage" | "reason" | "spent">, tipProofs: readonly Pick<ProofView, "state" | "endedAt">[]): boolean {
+  if (!isBlockedByGates(fold)) return false;
+  const passedAt = tipProofs.flatMap((proof) => (proof.state === "passed" || proof.state === "flaky") && proof.endedAt !== null ? [proof.endedAt] : []);
+  const firstPassedAt = passedAt.sort().at(0);
+  return firstPassedAt !== undefined && firstPassedAt > fold.spent.since;
+}
+
+/**
+ * Retries a wave blocked by gates through `retryWave` when the tip of one of `branches` (the branches it descends from)
+ * is due (`isRetryDue`); a retry that did not end blocked again notes it to the supervisor. Resolves whether it retried.
+ */
+export async function retryOnGreenTarget(fold: WaveFold, branches: readonly string[], env: RunnerEnv, retryBase: RetryBase): Promise<boolean> {
+  if (!isBlockedByGates(fold)) return false;
+  for (const branch of branches) {
+    const tip = await git(runCommand, fold.repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+    if (!isRetryDue(fold, await proofsOfCommit(fold.repo, tip))) continue;
+    const { wave } = await retryWave(fold.id, env, retryBase);
+    if (wave.stage !== "blocked") await noteToSupervisor(fold.id, `${branch} at ${short(tip)} passed its gate proof: retried`, null, "retry");
+    return true;
+  }
+  return false;
 }
