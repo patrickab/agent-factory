@@ -43,12 +43,15 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`writeAtomic`](src/base/util.ts.md#interface-writeAtomic) | re-export | ×2 | ×2 |  | `src/base/util.ts:14` |
 | [`AnswerShapes`](src/views/view-fixtures.ts.md#interface-AnswerShapes) | type | ×1 | ×1 | The shape file `answer-shapes.json`: one shape per action. | `src/views/view-fixtures.ts:449` |
 | [`CommandRunner`](src/base/run.ts.md#interface-CommandRunner) | class | ×1 | ×1 |  | `src/base/run.ts:158-188` |
 | [`SCENARIOS_DIR`](src/release.ts.md#interface-SCENARIOS_DIR) | constant | ×1 | ×1 | The end-to-end scenario tests, relative to the repository. | `src/release.ts:152` |
-| [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:480-492` |
+| [`SETTINGS`](src/base/settings.ts.md#interface-SETTINGS) | constant | ×1 | ×2 | Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. | `src/base/settings.ts:40-66` |
+| [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:482-494` |
 | [`answerSamples`](src/views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:441-444` |
 | [`computeWaveTable`](src/wave/wave-table.ts.md#interface-computeWaveTable) | function | ×1 | ×1 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:52-81` |
+| [`factoryHome`](src/base/settings.ts.md#interface-factoryHome) | function | ×1 | ×3 |  | `src/base/settings.ts:227-229` |
 | [`ifMissing`](src/base/util.ts.md#interface-ifMissing) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
 | [`isWaveId`](src/wave/wave-store.ts.md#interface-isWaveId) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:43-45` |
 | [`lookWave`](src/wave/wave-views.ts.md#interface-lookWave) | function | ×1 | ×1 | The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and runs.… | `src/wave/wave-views.ts:156-216` |
@@ -60,7 +63,8 @@
 | [`wavePath`](src/wave/wave-store.ts.md#interface-wavePath) | function | ×1 | ×3 |  | `src/wave/wave-store.ts:63-65` |
 | [`wavesDir`](src/wave/wave-store.ts.md#interface-wavesDir) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:47-49` |
 | [`withLock`](src/base/lock.ts.md#interface-withLock) | re-export | ×1 | ×1 |  | `src/base/lock.ts:18` |
-| [`writeAtomic`](src/base/util.ts.md#interface-writeAtomic) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
+
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×2 files · ×2 uses
 
 **`AnswerShapes`** · `src/views/view-fixtures.ts:449` · type · ×1 files · ×1 uses
 
@@ -84,7 +88,15 @@ export const SCENARIOS_DIR
 
 The end-to-end scenario tests, relative to the repository.
 
-**`WaveTable`** · `src/answers.ts:480-492` · interface · ×1 files · ×1 uses
+**`SETTINGS`** · `src/base/settings.ts:40-66` · constant · ×1 files · ×2 uses
+
+```ts
+export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scopes: Scope[] }>
+```
+
+Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it.
+
+**`WaveTable`** · `src/answers.ts:482-494` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface WaveTable
@@ -105,6 +117,12 @@ export async function computeWaveTable(look: WaveLook): Promise<WaveTable>
 ```
 
 The table of the wave as `look` shows it, computed now.
+
+**`factoryHome`** · `src/base/settings.ts:227-229` · function · ×1 files · ×3 uses
+
+```ts
+export function factoryHome(): string
+```
 
 **`ifMissing`** · `src/base/util.ts:14` · re-export · ×1 files · ×1 uses
 
@@ -179,5 +197,3 @@ export function wavesDir(): string
 ```
 
 **`withLock`** · `src/base/lock.ts:18` · re-export · ×1 files · ×1 uses
-
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×1 files · ×1 uses

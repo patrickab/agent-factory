@@ -12,19 +12,20 @@ Consumes:
 
 Provides:
 - Notice (with optional `covers`), NoticeWave (with optional `noticedAt`), NamespaceNotices, LookedItems, OpenWork types
-- pendingNotices, taskNotice, waveNotice, groupBlockedTasks, BLOCK_GROUP_WINDOW_MS, peerNotices, peerNote, foldedNotices, isFoldable
+- pendingNotices, taskNotice, waveNotice, groupBlockedTasks, BLOCK_GROUP_WINDOW_MS, peerNotices, foldedNotices, isFoldable
 - orchestratorQuestionKey, scoutNoticeKey, openWork
 
 Invariants:
 - A key names one event: the same event never gets a second key, a new one always does
 - Origin-less waves/tasks notify the `receiver` passed to pendingNotices
 - Notice keys here are the ones decisions.ts answers; a grouped block notice keeps its earliest member's key
+- Peer notes are built only here (peerNote is module-private); a peer note never starts a turn
 - Namespace notices come last, from a function handed in by the actions tier
 - Questions (coder asks, orchestrator asks or passes on, handover to route, unread message to an orchestrator) keep their text whole in the brief
 - A plan-landed notice's brief points to `plans.report plan=<store>`
-- Wave notices, asks and wave silence use the compact notice card: tasks changed since `noticedAt` (every started task before the first), scouts by id and state, never their concern
+- Wave notices, asks and wave silence use the compact notice card: tasks changed since `noticedAt`, scouts by id and state, never their concern
 - Blocks with the same repo, failed step and first error line within BLOCK_GROUP_WINDOW_MS of the earliest are one notice covering the others' keys; held while the window is open and another task of the repo is running or merging
-- A wave `note` with `by: retry` (the factory's automatic retry of a gates-blocked wave) is one quiet line, key `wave:<id>:note:<index>`
+- A wave `note` with `by: retry` is one quiet line, key `wave:<id>:note:<index>`
 
 Facts:
 - A task counts as changed when its TaskView.at is after the wave's noticedAt; final tasks skipped by the look count as unchanged
@@ -66,7 +67,7 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`Notice`](#interface-Notice) | type | ×11 | ×20 | `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole… | `src/notify/notify.ts:32` |
+| [`Notice`](#interface-Notice) | type | ×11 | ×18 | `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole… | `src/notify/notify.ts:32` |
 | [`scoutNoticeKey`](#interface-scoutNoticeKey) | function | ×3 | ×4 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:290-292` |
 | [`NamespaceNotices`](#interface-NamespaceNotices) | type | ×2 | ×2 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:44` |
 | [`LookedItems`](#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:41` |
@@ -76,7 +77,6 @@ Facts:
 | [`isFoldable`](#interface-isFoldable) | function | ×1 | ×1 | Whether `notice` only informs of a state older than the session's last turn (`lastTurnAt`): it arrives folded. | `src/notify/notify.ts:360-364` |
 | [`openWork`](#interface-openWork) | function | ×1 | ×1 |  | `src/notify/notify.ts:386-391` |
 | [`orchestratorQuestionKey`](#interface-orchestratorQuestionKey) | function | ×1 | ×1 | The notice key of the orchestrator's last own question that no `message` event follows. | `src/notify/notify.ts:227-230` |
-| [`peerNote`](#interface-peerNote) | function | ×1 | ×1 | One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session. | `src/notify/notify.ts:355-357` |
 | [`peerNotices`](#interface-peerNotices) | function | ×1 | ×1 | What other sessions' work (`peers`: their tasks and wave files) did that `origin`'s `open` work on the same repository… | `src/notify/notify.ts:398-423` |
 | [`pendingNotices`](#interface-pendingNotices) | function | ×1 | ×1 | The notices of the events in `tasks`, `waves` and the items of the namespaces (`looked`, by namespace name: `scouts`,… | `src/notify/notify.ts:300-352` |
 | [`taskNotice`](#interface-taskNotice) | function | ×1 | ×1 |  | `src/notify/notify.ts:63-70` |
@@ -86,7 +86,7 @@ Facts:
 
 <a id="interface-Notice"></a>
 
-**`Notice`** · `src/notify/notify.ts:32` · type · ×11 files · ×20 uses
+**`Notice`** · `src/notify/notify.ts:32` · type · ×11 files · ×18 uses
 
 ```ts
 export type Notice
@@ -187,16 +187,6 @@ export function orchestratorQuestionKey(waveId: string, events: readonly { kind:
 ```
 
 The notice key of the orchestrator's last own question that no `message` event follows.
-
-<a id="interface-peerNote"></a>
-
-**`peerNote`** · `src/notify/notify.ts:355-357` · function · ×1 files · ×1 uses
-
-```ts
-export function peerNote(origin: string, event: string, line: string): Notice
-```
-
-One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session.
 
 <a id="interface-peerNotices"></a>
 

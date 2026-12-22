@@ -2,7 +2,7 @@
 
 Delivers factory notices into a Pi session: watches files, calls `notices.pending`, sends, feeds the widget.
 
-`startNotifier` runs looks (one `notices.pending` call via `factoryCall`) whenever watched dirs/files change (debounced 500 ms) plus a 60 s fallback for dead runners; looks never overlap. It keeps what only this process knows (final delivered tasks/waves skipped while their file stamp is unchanged, reported scouts, settled peers, settings seen) and passes it into each call; makes claimed retries (`waves.retry`/`tasks.retry`) and looks again; sends each notice's brief with the notice itself, only the last starting a turn when any needs an answer; calls `onWaves` with the tree input.
+`startNotifier` runs looks (one `notices.pending` call via `factoryCall`) whenever watched dirs/files change (debounced 500 ms) plus a 60 s fallback for dead runners; looks never overlap. It keeps what only this process knows (final delivered tasks/waves skipped while their file stamp is unchanged, reported scouts, settled peers) and passes it into each call; makes claimed retries (`waves.retry`/`tasks.retry`) and looks again; sends each notice's brief with the notice itself, only the last starting a turn when any needs an answer; calls `onWaves` with the tree input.
 
 Consumes:
 - tool.ts factoryCall (notices.pending, waves.retry, tasks.retry)
@@ -44,13 +44,13 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`startNotifier`](#interface-startNotifier) | function | ×3 | ×3 |  | `src/pi/notifier.ts:58-224` |
+| [`startNotifier`](#interface-startNotifier) | function | ×3 | ×3 |  | `src/pi/notifier.ts:58-221` |
 | [`Notifier`](#interface-Notifier) | interface | ×2 | ×2 |  | `src/pi/notifier.ts:43-47` |
 | [`NotifierOptions`](#interface-NotifierOptions) | interface | ×0 | ×0 |  | `src/pi/notifier.ts:25-41` |
 
 <a id="interface-startNotifier"></a>
 
-**`startNotifier`** · `src/pi/notifier.ts:58-224` · function · ×3 files · ×3 uses
+**`startNotifier`** · `src/pi/notifier.ts:58-221` · function · ×3 files · ×3 uses
 
 ```ts
 export function startNotifier(options: NotifierOptions): Notifier

@@ -90,7 +90,7 @@
 | [`landFinishedPlan`](plan/plan-stage.ts.md#interface-landFinishedPlan) | function | ×1 | ×1 | Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the… | `src/plan/plan-stage.ts:40-90` |
 | [`lookBrainstorm`](plan/brainstorm.ts.md#interface-lookBrainstorm) | function | ×1 | ×1 | Every log of the brainstorm as the user sees it. | `src/plan/brainstorm.ts:363-367` |
 | [`ownerNotesPath`](plan/owner-notes.ts.md#interface-ownerNotesPath) | constant | ×1 | ×1 |  | `src/plan/owner-notes.ts:25` |
-| [`performUserCall`](plan/plan-approval.ts.md#interface-performUserCall) | function | ×1 | ×1 | `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification. | `src/plan/plan-approval.ts:480-508` |
+| [`performUserCall`](plan/plan-approval.ts.md#interface-performUserCall) | function | ×1 | ×1 | `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification. | `src/plan/plan-approval.ts:488-516` |
 | [`planLook`](plan/plan-views.ts.md#interface-planLook) | function | ×1 | ×1 | `planView` and the time of the last fact its records hold of each agent's run, by handle: the architect's last ended… | `src/plan/plan-views.ts:24-37` |
 | [`recordGraph`](plan/brainstorm-graph.ts.md#interface-recordGraph) | function | ×1 | ×1 | The graph of the brainstorm records alone, without the work they reached. | `src/plan/brainstorm-graph.ts:196-198` |
 | [`recordWavePoints`](plan/plan-points.ts.md#interface-recordWavePoints) | function | ×1 | ×1 | Appends the wave's points to its plan's list and settles the points its minors task was given; for a wave with a plan… | `src/plan/plan-points.ts:157-164` |
@@ -402,7 +402,7 @@ Every log of the brainstorm as the user sees it.
 export const ownerNotesPath
 ```
 
-**`performUserCall`** · `src/plan/plan-approval.ts:480-508` · function · ×1 files · ×1 uses
+**`performUserCall`** · `src/plan/plan-approval.ts:488-516` · function · ×1 files · ×1 uses
 
 ```ts
 export async function performUserCall(
@@ -415,7 +415,8 @@ export async function performUserCall(
 
 `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification.
 - `brainstorm` writes as the calling session `context.origin`: an add belongs to it, an edit adopts a record without owner
-- An edit or purge of a record of another brainstorm session is refused before the write
+- An edit or purge of a record of another brainstorm session is refused before the write, except parking, unparking or
+  purging an idea (`isIdeaHousekeeping`): the owner clears ideas from any session, and the idea keeps its session
 - An edit of a specification whose wave takes no new goal is refused before the write
 - A plan that fails to start after the write keeps the item written; the error says so
 

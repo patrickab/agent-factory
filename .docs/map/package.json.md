@@ -21,7 +21,8 @@ Invariants:
 - Coders never touch manifests or lockfiles unless their task names them: a dependency change is named, not made
 - The repo-map pin must include the `affectedTests` export that scripts/changed-tests.ts uses (contract repo-map-affected-tests)
 - harness-bridge is a private GitHub repo: the `github:` form 404s on the tarball API, so it is pinned as `git+ssh://git@github.com/patrickab/harness-bridge.git#<commit>`
-- The harness-bridge pin (branch factory-on-t3) must carry run hooks and `RoleRunInput.hooks` (contract thread-coders)
+- The harness-bridge pin must carry run hooks and `RoleRunInput.hooks` (contract thread-coders) and the place resolver: `resolvePlace`, `RoleRunInput.places`, `piAgentDir`, plus the package-root exports `defaultBranch`, `defaultBranchCommit`, `findProjectPlaceFile`, `readCommittedFile` (commit b253773 on branch `places`; src/base/settings.ts needs `defaultBranch`)
+- package.json and bun.lock carry the same harness-bridge commit
 
 ## Directory
 

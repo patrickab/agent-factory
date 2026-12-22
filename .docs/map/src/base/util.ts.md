@@ -31,6 +31,7 @@ Invariants:
 ## Imported by
 
 - [`scripts/backfill-wave-tables.ts`](../../scripts/backfill-wave-tables.ts.md)
+- [`scripts/migrate-repo-settings.ts`](../../scripts/migrate-repo-settings.ts.md)
 - [`src/actions/action.ts`](../actions/action.ts.md)
 - [`src/actions/actions-brainstorm.ts`](../actions/actions-brainstorm.ts.md)
 - [`src/actions/actions-contexts.ts`](../actions/actions-contexts.ts.md)
@@ -167,12 +168,12 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×78 | ×274 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×49 | ×122 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](#interface-FactoryError) | class | ×78 | ×276 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×49 | ×121 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×30 | ×134 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`isRecord`](#interface-isRecord) | function | ×23 | ×57 |  | `src/base/util.ts:56-58` |
-| [`writeAtomic`](#interface-writeAtomic) | re-export | ×23 | ×27 |  | `src/base/util.ts:14` |
-| [`ifMissing`](#interface-ifMissing) | re-export | ×22 | ×48 |  | `src/base/util.ts:14` |
+| [`writeAtomic`](#interface-writeAtomic) | re-export | ×24 | ×28 |  | `src/base/util.ts:14` |
+| [`isRecord`](#interface-isRecord) | function | ×22 | ×57 |  | `src/base/util.ts:56-58` |
+| [`ifMissing`](#interface-ifMissing) | re-export | ×21 | ×46 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×15 | ×29 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×21 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
@@ -191,15 +192,15 @@ Invariants:
 | [`piUsage`](#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
 | [`FactoryErrorDetail`](#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`checked`](#interface-checked) | function | ×2 | ×2 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
-| [`fileStamp`](#interface-fileStamp) | function | ×2 | ×5 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
 | [`splitTitle`](#interface-splitTitle) | function | ×2 | ×4 | A title split at its conventional prefix; no prefix leaves `prefix` empty. | `src/base/util.ts:89-92` |
 | [`toCents`](#interface-toCents) | function | ×2 | ×5 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
 | [`withoutPaths`](#interface-withoutPaths) | function | ×2 | ×2 | Every absolute path in free text as `&lt;path>` (one rule for the agent view and a wave's stage details). | `src/base/util.ts:156-158` |
 | [`ERROR_TAIL_CHARS`](#interface-ERROR_TAIL_CHARS) | constant | ×1 | ×1 | How much of a failed command's output an error message keeps. | `src/base/util.ts:23` |
+| [`fileStamp`](#interface-fileStamp) | function | ×1 | ×4 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×78 files · ×274 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×78 files · ×276 uses
 
 ```ts
 export class FactoryError extends Error
@@ -209,7 +210,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×49 files · ×122 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×49 files · ×121 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -225,21 +226,21 @@ export function short(id: string | null | undefined): string
 
 An id as the views show it: its first 8 characters.
 
+<a id="interface-writeAtomic"></a>
+
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×24 files · ×28 uses
+
 <a id="interface-isRecord"></a>
 
-**`isRecord`** · `src/base/util.ts:56-58` · function · ×23 files · ×57 uses
+**`isRecord`** · `src/base/util.ts:56-58` · function · ×22 files · ×57 uses
 
 ```ts
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
-<a id="interface-writeAtomic"></a>
-
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×23 files · ×27 uses
-
 <a id="interface-ifMissing"></a>
 
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×22 files · ×48 uses
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×21 files · ×46 uses
 
 <a id="interface-oneLine"></a>
 
@@ -402,16 +403,6 @@ export function checked<T>(validator: Validator<T>, value: unknown, name: string
 `value` when `validator` accepts it, else `invalid`: `<name>: <field> <why>; ...`, the field a dotted JSON Pointer
 (`/tasks/0/key` reads `tasks.0.key`), the root `params`.
 
-<a id="interface-fileStamp"></a>
-
-**`fileStamp`** · `src/base/util.ts:17-20` · function · ×2 files · ×5 uses
-
-```ts
-export function fileStamp(path: string): string | null
-```
-
-What changes when a file is written: size and mtime; null when it is gone.
-
 <a id="interface-splitTitle"></a>
 
 **`splitTitle`** · `src/base/util.ts:89-92` · function · ×2 files · ×4 uses
@@ -451,3 +442,13 @@ export const ERROR_TAIL_CHARS
 ```
 
 How much of a failed command's output an error message keeps.
+
+<a id="interface-fileStamp"></a>
+
+**`fileStamp`** · `src/base/util.ts:17-20` · function · ×1 files · ×4 uses
+
+```ts
+export function fileStamp(path: string): string | null
+```
+
+What changes when a file is written: size and mtime; null when it is gone.

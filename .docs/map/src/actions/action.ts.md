@@ -80,7 +80,7 @@ Invariants:
 | --- | --- | --- | --- | --- | --- |
 | [`action`](#interface-action) | function | ×16 | ×54 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
 | [`namespace`](#interface-namespace) | function | ×16 | ×16 | `declared` as it is, its action names and types inferred for `ActionName` and `ActionResult`. | `src/actions/action.ts:104-106` |
-| [`primaryOf`](#interface-primaryOf) | function | ×9 | ×18 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
+| [`primaryOf`](#interface-primaryOf) | function | ×9 | ×17 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
 | [`REPO`](#interface-REPO) | constant | ×7 | ×14 |  | `src/actions/action.ts:137` |
 | [`ActionSpec`](#interface-ActionSpec) | interface | ×3 | ×2 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
 | [`AnyAction`](#interface-AnyAction) | type | ×2 | ×4 | An action as the core and the `factory` tool call it: params checked by the schema, result plain JSON. | `src/actions/action.ts:65` |
@@ -121,7 +121,7 @@ export function namespace<const Actions extends Record<string, AnyAction>>(decla
 
 <a id="interface-primaryOf"></a>
 
-**`primaryOf`** · `src/actions/action.ts:171-178` · function · ×9 files · ×18 uses
+**`primaryOf`** · `src/actions/action.ts:171-178` · function · ×9 files · ×17 uses
 
 ```ts
 export async function primaryOf(repo: string, cwd: string | undefined): Promise<string>

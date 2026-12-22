@@ -2,7 +2,7 @@
 
 The supervisor (task-less) session part of the extension: notifier, waves widget, brainstorm tools, commands.
 
-Used while a Pi session holds no task. Registers the `scout` tool, supervisor `map_read`, tool-failure recording and `/factory-defaults` (outside a factory pi); on session start starts the notifier and registers brainstorm tools; draws the mouse-scrollable waves widget in the TUI only; handles `/factory models|show|waves`; injects the brainstorm diff before user turns. Each notice becomes a `factory-notice` custom entry (card, full text, brief: shown, never sent to the model) plus a hidden `factory-notice` message whose content is the brief; only a startsTurn one triggers a turn. `end()` runs when the session gets a task: notifier stops and widget goes.
+Used while a Pi session holds no task. Registers the `scout` tool, supervisor `map_read`, tool-failure recording and `/factory-defaults` (a read-only view of the repo's tiers and roles) outside a factory pi; on session start starts the notifier and registers brainstorm tools; draws the mouse-scrollable waves widget in the TUI only; handles `/factory models|show|waves`; injects the brainstorm diff before user turns. Each notice becomes a `factory-notice` custom entry (card, full text, brief: shown, never sent to the model) plus a hidden `factory-notice` message whose content is the brief; only a startsTurn one triggers a turn. `end()` runs when the session gets a task: notifier stops and widget goes.
 
 Consumes:
 - notifier.ts startNotifier

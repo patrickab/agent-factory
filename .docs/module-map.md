@@ -26,6 +26,7 @@
 │   ├── answer-samples.ts            Regenerates src/answer-samples.ts and src/answer-shapes.json from the view fixtures.
 │   ├── backfill-wave-tables.ts      One-time backfill of `Kept.table` (contract agent-table): `bun scripts/backfill-wave-tables.ts`, run once by the…
 │   ├── changed-tests.ts             The test gate: runs the test files repo-map says a change can affect (or all), one bun test per file, with flaky rerun.
+│   ├── migrate-repo-settings.ts     One-time move of the per-repository settings out of the core store (contract factory-yaml-settings): `bun…
 │   ├── tool-sizes.ts                Prints a markdown report of each role's factory tool sizes (name+description+parameters chars).
 │   └── waves-list-sample.ts         Prints one real `waves.list {origin}` answer as JSON over a seeded temp home, for other repos' tests.
 ├── src/                             ?
@@ -77,7 +78,7 @@
 │   │   ├── dependency-checkouts.ts  Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the…
 │   │   ├── draft.ts                 Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present.
 │   │   ├── engine.ts                The t3 engine of this process, through `harness-bridge/t3` only: no t3 type reaches the factory.
-│   │   ├── factory.template.yaml    The shipped factory.yaml template, commented on hooks, gates, test-selecting task gates and the review preview.
+│   │   ├── factory.template.yaml    The shipped factory.yaml template, commented on hooks, gates, task gates, the review preview and repo settings.
 │   │   ├── git.ts                   Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state.
 │   │   ├── job.ts                   Detached job lifecycle (pid lock, start, read state, stop, run) for proofs, land hooks, scouts, architect.
 │   │   ├── lock.ts                  Pid-lock helpers for runners: re-exports memory-store locks, finds a lock's runner, starts and hands off runners.
@@ -85,7 +86,7 @@
 │   │   ├── run-facts.ts             The recorded run facts (contract run-facts): their types and enumerations, the one writer (`recordRunFact`,…
 │   │   ├── run.ts                   Runs pipeline commands in their own process group with bounded output, timeouts and cancel.
 │   │   ├── session-move.ts          Keeps a pi session's cwd stable via a symlink folder repointed at the current pi-slot, rewriting stale paths.
-│   │   ├── settings.ts              Per-repository settings table, tier/role model resolution over defaults.yaml, agent config and factory home paths.
+│   │   ├── settings.ts              Per-repository settings table, committed-settings read, tier/role model resolution, agent config and factory home paths.
 │   │   ├── spawn.ts                 Detached spawn of factory runners (optionally in a systemd user scope) with log output, plus stop helpers.
 │   │   ├── store-test-kit.ts        Test kit: seeds and reads memory stores synchronously in memory-store's on-disk format.
 │   │   ├── store.ts                 The one in-process wrapper over the memory-store library: apply, create, read, facts, ls.
@@ -102,7 +103,7 @@
 │   │   ├── agent-values.ts          Agent values a factory agent's tools and hooks read, from the slot host's assignment file.
 │   │   ├── brainstorm-session.ts    Brainstorm tool and change digests, scoped to the session's own records, for Pi and thread supervisor sessions.
 │   │   ├── cards-tui.ts             Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch.
-│   │   ├── defaults-command.ts      `/factory-defaults`: shows a repository's tier models and role tiers and stores a pick via settings.set.
+│   │   ├── defaults-command.ts      `/factory-defaults`: shows a repository's tier models and role tiers and where each comes from; changes nothing.
 │   │   ├── factory-agent.ts         The extension every factory pi loads first: role tool visibility, every role's extension, run-fact recording.
 │   │   ├── feedback-tool.ts         The `feedback` tool: an agent reports what cost runtime or context; stored in the plan's brainstorm.
 │   │   ├── git-tool.ts              The read-only `git` tool of the agent tool table, and `gitRefusal`, the shared read-only git command check.

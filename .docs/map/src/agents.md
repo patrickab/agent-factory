@@ -76,15 +76,15 @@
 | [`AGENT_ROLES`](agents/agent-roles.ts.md#interface-AGENT_ROLES) | constant | ×3 | ×6 |  | `src/agents/agent-roles.ts:208` |
 | [`AgentRecord`](agents/agent-runs.ts.md#interface-AgentRecord) | type | ×3 | ×4 | `handle`: `&lt;type>:&lt;id>` (`contexts.get`'s handle); `at`: the launch, ISO. | `src/agents/agent-runs.ts:24` |
 | [`CHARS_PER_TOKEN`](agents/agent-contexts.ts.md#interface-CHARS_PER_TOKEN) | constant | ×3 | ×3 | Estimated characters per token: the factory's one token estimate, no tokenizer runs. | `src/agents/agent-contexts.ts:13` |
-| [`ComposedPrompt`](agents/role-child.ts.md#interface-ComposedPrompt) | type | ×3 | ×5 | A composed message and its volatile parts, to record with the launch. | `src/agents/role-child.ts:208` |
+| [`ComposedPrompt`](agents/role-child.ts.md#interface-ComposedPrompt) | type | ×3 | ×5 | A composed message and its volatile parts, to record with the launch. | `src/agents/role-child.ts:220` |
 | [`agentSessionIds`](agents/agent-runs.ts.md#interface-agentSessionIds) | function | ×3 | ×4 | The Pi session ids of the distinct sessions of `handle`, oldest first. | `src/agents/agent-runs.ts:61-63` |
 | [`cancelScouts`](agents/scouts.ts.md#interface-cancelScouts) | function | ×3 | ×4 | Cancels every scout of `caller` that has not ended (a cancelled task or wave). | `src/agents/scouts.ts:316-318` |
-| [`composedPrompt`](agents/role-child.ts.md#interface-composedPrompt) | constant | ×3 | ×3 |  | `src/agents/role-child.ts:210` |
+| [`composedPrompt`](agents/role-child.ts.md#interface-composedPrompt) | constant | ×3 | ×3 |  | `src/agents/role-child.ts:222` |
 | [`isProbe`](agents/session-figures.ts.md#interface-isProbe) | function | ×3 | ×3 | Whether a failed result only probed: a bash command that exited 1 printing nothing (a grep without a match, `test`), an… | `src/agents/session-figures.ts:41-48` |
 | [`readSupervisorBinding`](agents/tool-server.ts.md#interface-readSupervisorBinding) | function | ×3 | ×4 | The supervisor binding of the engine session; null when it has none. | `src/agents/tool-server.ts:98-100` |
-| [`runRoleChild`](agents/role-child.ts.md#interface-runRoleChild) | function | ×3 | ×4 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:183-192` |
+| [`runRoleChild`](agents/role-child.ts.md#interface-runRoleChild) | function | ×3 | ×4 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:195-204` |
 | [`scoutView`](agents/scouts.ts.md#interface-scoutView) | function | ×3 | ×4 | The scout's view; `usage.cost` in dollars, unrounded. | `src/agents/scouts.ts:274-295` |
-| [`withRoleSlot`](agents/role-child.ts.md#interface-withRoleSlot) | function | ×3 | ×3 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:161-175` |
+| [`withRoleSlot`](agents/role-child.ts.md#interface-withRoleSlot) | function | ×3 | ×3 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:173-187` |
 | [`CACHE_RETENTION`](agents/agent-roles.ts.md#interface-CACHE_RETENTION) | constant | ×2 | ×3 | The one cache retention of every agent's pi. | `src/agents/agent-roles.ts:273` |
 | [`ContextPartRecord`](agents/agent-contexts.ts.md#interface-ContextPartRecord) | type | ×2 | ×2 | One rendered part of an agent's first context, as the agent got it. | `src/agents/agent-contexts.ts:16` |
 | [`Kept`](agents/metrics.ts.md#interface-Kept) | interface | ×2 | ×4 | A final wave's kept record: its runs and task facts, not sums, and its table. `began`: its start event, else its… | `src/agents/metrics.ts:50-56` |
@@ -96,7 +96,7 @@
 | [`fiveNumbers`](agents/metrics.ts.md#interface-fiveNumbers) | function | ×2 | ×8 | Min, quartiles and max of `values`, quartiles interpolated at (n − 1) × p of the sorted values; null for none. | `src/agents/metrics.ts:174-184` |
 | [`goalMap`](agents/context-map.ts.md#interface-goalMap) | function | ×2 | ×2 | The map of a goal: the index with files and the `full` views of the directories the goal names (a path token that is a… | `src/agents/context-map.ts:167-182` |
 | [`known`](agents/metrics.ts.md#interface-known) | function | ×2 | ×7 |  | `src/agents/metrics.ts:169-171` |
-| [`rateLimitError`](agents/role-child.ts.md#interface-rateLimitError) | function | ×2 | ×3 | The provider's rate-limit error that ended the child's run, null when its run did not end on one. | `src/agents/role-child.ts:106-112` |
+| [`rateLimitError`](agents/role-child.ts.md#interface-rateLimitError) | function | ×2 | ×3 | The provider's rate-limit error that ended the child's run, null when its run did not end on one. | `src/agents/role-child.ts:118-124` |
 | [`readThreadRecord`](agents/tool-server.ts.md#interface-readThreadRecord) | function | ×2 | ×2 | The thread record of the engine session; null when it has none. | `src/agents/tool-server.ts:93-95` |
 | [`realPath`](agents/scouts.ts.md#interface-realPath) | function | ×2 | ×2 | `path` with its symlinks resolved; as given (absolute) when it does not exist. | `src/agents/scouts.ts:355-361` |
 | [`recordAgentLaunch`](agents/agent-runs.ts.md#interface-recordAgentLaunch) | function | ×2 | ×2 | Appends the record with one write, so launches from different processes never tear a line. | `src/agents/agent-runs.ts:35-38` |
@@ -122,11 +122,11 @@
 | [`NoteOutcome`](agents/map-use.ts.md#interface-NoteOutcome) | type | ×1 | ×2 |  | `src/agents/map-use.ts:30` |
 | [`PlanScout`](agents/scouts.ts.md#interface-PlanScout) | type | ×1 | ×1 | A scout started for a plan, whoever started it. | `src/agents/scouts.ts:333` |
 | [`PlanTasks`](agents/metrics.ts.md#interface-PlanTasks) | type | ×1 | ×1 | A plan as `perTask` reads it: its done tasks, its whole cost (dollars) and its duration (ms). | `src/agents/metrics.ts:127` |
-| [`RATE_LIMIT_RETRIES`](agents/role-child.ts.md#interface-RATE_LIMIT_RETRIES) | constant | ×1 | ×2 | Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. | `src/agents/role-child.ts:55` |
+| [`RATE_LIMIT_RETRIES`](agents/role-child.ts.md#interface-RATE_LIMIT_RETRIES) | constant | ×1 | ×2 | Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. | `src/agents/role-child.ts:60` |
 | [`ROLES_DIR`](agents/prompts.ts.md#interface-ROLES_DIR) | constant | ×1 | ×1 | The read-only roles' role files (harness-bridge's role file format) and the files they load as context. | `src/agents/prompts.ts:16` |
-| [`RoleLaunch`](agents/role-child.ts.md#interface-RoleLaunch) | interface | ×1 | ×1 | A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. | `src/agents/role-child.ts:71-103` |
+| [`RoleLaunch`](agents/role-child.ts.md#interface-RoleLaunch) | interface | ×1 | ×1 | A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. | `src/agents/role-child.ts:83-115` |
 | [`RoleRow`](agents/agent-roles.ts.md#interface-RoleRow) | interface | ×1 | ×1 | - `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as | `src/agents/agent-roles.ts:50-57` |
-| [`RoleRun`](agents/role-child.ts.md#interface-RoleRun) | interface | ×1 | ×2 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:132-139` |
+| [`RoleRun`](agents/role-child.ts.md#interface-RoleRun) | interface | ×1 | ×2 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:144-151` |
 | [`SCOUT_LENGTHS`](agents/scouts.ts.md#interface-SCOUT_LENGTHS) | constant | ×1 | ×1 | How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). | `src/agents/scouts.ts:60` |
 | [`SCOUT_MEMORY_SECTION`](agents/prompts.ts.md#interface-SCOUT_MEMORY_SECTION) | constant | ×1 | ×1 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:132` |
 | [`SCOUT_REPORT_HEAD_COUNT`](agents/prompts.ts.md#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:130` |
@@ -158,14 +158,14 @@
 | [`piEvents`](agents/thread-transcript.ts.md#interface-piEvents) | function | ×1 | ×1 | Pi's events of `messages`: each one's `message_end`, a tool result's `tool_execution_end` before it. | `src/agents/thread-transcript.ts:79-86` |
 | [`piMessages`](agents/thread-transcript.ts.md#interface-piMessages) | function | ×1 | ×1 | A turn's transcript items as Pi messages: a user message, one assistant message per text or tool call, one tool result… | `src/agents/thread-transcript.ts:53-76` |
 | [`planScouts`](agents/scouts.ts.md#interface-planScouts) | function | ×1 | ×1 | Every scout of `plan` (its store), oldest first. | `src/agents/scouts.ts:336-348` |
-| [`rateLimitWaitMs`](agents/role-child.ts.md#interface-rateLimitWaitMs) | constant | ×1 | ×1 | The wait before the rerun after the `retry`-th rate limit (0 first); `FACTORY_RATE_LIMIT_WAIT_MS` sets the first. | `src/agents/role-child.ts:115` |
+| [`rateLimitWaitMs`](agents/role-child.ts.md#interface-rateLimitWaitMs) | constant | ×1 | ×1 | The wait before the rerun after the `retry`-th rate limit (0 first); `FACTORY_RATE_LIMIT_WAIT_MS` sets the first. | `src/agents/role-child.ts:127` |
 | [`readAgentContexts`](agents/agent-contexts.ts.md#interface-readAgentContexts) | function | ×1 | ×1 | The session's launches in file order; lines before any launch are skipped. | `src/agents/agent-contexts.ts:45-62` |
 | [`readMapReport`](agents/map-use.ts.md#interface-readMapReport) | function | ×1 | ×1 | The map report last written for `store`; null before any. | `src/agents/map-use.ts:93-96` |
 | [`readMapUse`](agents/map-use.ts.md#interface-readMapUse) | function | ×1 | ×1 | The uses of `plan`, oldest first. | `src/agents/map-use.ts:66-77` |
 | [`readScout`](agents/scouts.ts.md#interface-readScout) | function | ×1 | ×1 |  | `src/agents/scouts.ts:233-237` |
 | [`recordScoutState`](agents/scouts.ts.md#interface-recordScoutState) | function | ×1 | ×2 | Sets the scout's state unless it is final already; a stale read is read again. | `src/agents/scouts.ts:200-220` |
 | [`recordSessionThread`](agents/agent-runs.ts.md#interface-recordSessionThread) | function | ×1 | ×1 | Appends `thread` to the session's threads unless it is already the last; null drops its entry. | `src/agents/agent-runs.ts:102-107` |
-| [`recordingToolServer`](agents/role-child.ts.md#interface-recordingToolServer) | function | ×1 | ×1 | The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before the… | `src/agents/role-child.ts:423-448` |
+| [`recordingToolServer`](agents/role-child.ts.md#interface-recordingToolServer) | function | ×1 | ×1 | The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before the… | `src/agents/role-child.ts:438-463` |
 | [`revokeGrant`](agents/tool-server.ts.md#interface-revokeGrant) | function | ×1 | ×1 | Drops an issued, unbound grant; one that is bound or gone is no error (`revokeSession` drops a bound one). | `src/agents/tool-server.ts:151-153` |
 | [`revokeSession`](agents/tool-server.ts.md#interface-revokeSession) | function | ×1 | ×1 | Drops every token bound to the session, on both servers, and its supervisor binding. | `src/agents/tool-server.ts:156-158` |
 | [`scoutDir`](agents/scouts.ts.md#interface-scoutDir) | function | ×1 | ×1 |  | `src/agents/scouts.ts:107-109` |
@@ -180,10 +180,11 @@
 | [`supervisorBindingsDir`](agents/tool-server.ts.md#interface-supervisorBindingsDir) | function | ×1 | ×1 |  | `src/agents/tool-server.ts:75-77` |
 | [`taskUsage`](agents/metrics.ts.md#interface-taskUsage) | function | ×1 | ×1 | A task's whole usage: its own run and its scouts' (the runs of its id) and its review records (contract review-records). | `src/agents/metrics.ts:104-106` |
 | [`threadBriefing`](agents/context-launcher.ts.md#interface-threadBriefing) | function | ×1 | ×1 | The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none. | `src/agents/context-launcher.ts:133-135` |
+| [`threadPlaces`](agents/role-child.ts.md#interface-threadPlaces) | constant | ×1 | ×1 | The places a new factory thread resolves in: the global place file and the workspace's project place file. The global… | `src/agents/role-child.ts:80` |
 | [`transcriptItems`](agents/thread-transcript.ts.md#interface-transcriptItems) | function | ×1 | ×1 | Every item of the thread's transcript, oldest first, over all its pages. | `src/agents/thread-transcript.ts:29-38` |
 | [`visibleTools`](agents/agent-roles.ts.md#interface-visibleTools) | function | ×1 | ×1 | The subset of `loaded` that the role's model sees; the configured hidden tools never. | `src/agents/agent-roles.ts:283-290` |
 | [`waitForScout`](agents/scouts.ts.md#interface-waitForScout) | function | ×1 | ×1 | Waits until the scout in `dir` ended or was interrupted, 15 minutes at the latest. | `src/agents/scouts.ts:383-391` |
-| [`waitUnlessCancelled`](agents/role-child.ts.md#interface-waitUnlessCancelled) | function | ×1 | ×1 | Sleeps `ms`, ending within a second once `cancelled()`; answers whether it slept to the end. | `src/agents/role-child.ts:118-125` |
+| [`waitUnlessCancelled`](agents/role-child.ts.md#interface-waitUnlessCancelled) | function | ×1 | ×1 | Sleeps `ms`, ending within a second once `cancelled()`; answers whether it slept to the end. | `src/agents/role-child.ts:130-137` |
 | [`waveFlow`](agents/wave-flow.ts.md#interface-waveFlow) | function | ×1 | ×1 |  | `src/agents/wave-flow.ts:30-39` |
 | [`waveTime`](agents/metrics.ts.md#interface-waveTime) | function | ×1 | ×1 | Where the wave's wall time went. `tasks`: each started task's time by state (`spentUntil`). The wave's `reviewing` and… | `src/agents/metrics.ts:152-167` |
 | [`writeMapReport`](agents/map-use.ts.md#interface-writeMapReport) | function | ×1 | ×1 |  | `src/agents/map-use.ts:98-100` |
@@ -367,7 +368,7 @@ export const CHARS_PER_TOKEN
 
 Estimated characters per token: the factory's one token estimate, no tokenizer runs.
 
-**`ComposedPrompt`** · `src/agents/role-child.ts:208` · type · ×3 files · ×5 uses
+**`ComposedPrompt`** · `src/agents/role-child.ts:220` · type · ×3 files · ×5 uses
 
 ```ts
 export type ComposedPrompt
@@ -391,7 +392,7 @@ export async function cancelScouts(caller: AgentCaller): Promise<void>
 
 Cancels every scout of `caller` that has not ended (a cancelled task or wave).
 
-**`composedPrompt`** · `src/agents/role-child.ts:210` · constant · ×3 files · ×3 uses
+**`composedPrompt`** · `src/agents/role-child.ts:222` · constant · ×3 files · ×3 uses
 
 ```ts
 export const composedPrompt
@@ -414,7 +415,7 @@ export function readSupervisorBinding(session: string): Promise<SupervisorBindin
 
 The supervisor binding of the engine session; null when it has none.
 
-**`runRoleChild`** · `src/agents/role-child.ts:183-192` · function · ×3 files · ×4 uses
+**`runRoleChild`** · `src/agents/role-child.ts:195-204` · function · ×3 files · ×4 uses
 
 ```ts
 export async function runRoleChild(role: ReadOnlyRole, input: RoleLaunch): Promise<RoleRun | null>
@@ -433,7 +434,7 @@ export async function scoutView(dir: string): Promise<ScoutView>
 
 The scout's view; `usage.cost` in dollars, unrounded.
 
-**`withRoleSlot`** · `src/agents/role-child.ts:161-175` · function · ×3 files · ×3 uses
+**`withRoleSlot`** · `src/agents/role-child.ts:173-187` · function · ×3 files · ×3 uses
 
 ```ts
 export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot, folder: string) => Promise<T>): Promise<T | null>
@@ -525,7 +526,7 @@ is a directory of the map, else its dirname when that is one), in order of first
 export function known(values: readonly (number | null)[]): number[]
 ```
 
-**`rateLimitError`** · `src/agents/role-child.ts:106-112` · function · ×2 files · ×3 uses
+**`rateLimitError`** · `src/agents/role-child.ts:118-124` · function · ×2 files · ×3 uses
 
 ```ts
 export function rateLimitError(events: readonly PiEvent[]): string | null
@@ -716,7 +717,7 @@ export type PlanTasks
 
 A plan as `perTask` reads it: its done tasks, its whole cost (dollars) and its duration (ms).
 
-**`RATE_LIMIT_RETRIES`** · `src/agents/role-child.ts:55` · constant · ×1 files · ×2 uses
+**`RATE_LIMIT_RETRIES`** · `src/agents/role-child.ts:60` · constant · ×1 files · ×2 uses
 
 ```ts
 export const RATE_LIMIT_RETRIES
@@ -732,7 +733,7 @@ export const ROLES_DIR
 
 The read-only roles' role files (harness-bridge's role file format) and the files they load as context.
 
-**`RoleLaunch`** · `src/agents/role-child.ts:71-103` · interface · ×1 files · ×1 uses
+**`RoleLaunch`** · `src/agents/role-child.ts:83-115` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface RoleLaunch
@@ -751,7 +752,7 @@ export interface RoleRow
 - `extension`: the factory extension module `pi/factory-agent.ts` runs for the role
 - `planValue`: the agent value naming the role's plan store; without one, a coder kind's plan is its task's
 
-**`RoleRun`** · `src/agents/role-child.ts:132-139` · interface · ×1 files · ×2 uses
+**`RoleRun`** · `src/agents/role-child.ts:144-151` · interface · ×1 files · ×2 uses
 
 ```ts
 export interface RoleRun
@@ -1008,7 +1009,7 @@ export async function planScouts(plan: string): Promise<PlanScout[]>
 
 Every scout of `plan` (its store), oldest first.
 
-**`rateLimitWaitMs`** · `src/agents/role-child.ts:115` · constant · ×1 files · ×1 uses
+**`rateLimitWaitMs`** · `src/agents/role-child.ts:127` · constant · ×1 files · ×1 uses
 
 ```ts
 export const rateLimitWaitMs
@@ -1062,15 +1063,16 @@ export async function recordSessionThread(session: AgentSession, thread: Session
 
 Appends `thread` to the session's threads unless it is already the last; null drops its entry.
 
-**`recordingToolServer`** · `src/agents/role-child.ts:423-448` · function · ×1 files · ×1 uses
+**`recordingToolServer`** · `src/agents/role-child.ts:438-463` · function · ×1 files · ×1 uses
 
 ```ts
 export async function recordingToolServer(grant: { role: string; tools: readonly string[] }, record: ThreadRecord): Promise<{ server: ToolServer; revokeUnsettled(): Promise<void> }>
 ```
 
 The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before
-the first run. `revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the
-machine-wide tool server would keep it for the life of its process (runRole revokes its own failures).
+the first run. It issues `grant` whatever the places asked of it: the factory's tools are its own.
+`revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the machine-wide tool
+server would keep it for the life of its process (runRole revokes its own failures).
 
 **`revokeGrant`** · `src/agents/tool-server.ts:151-153` · function · ×1 files · ×1 uses
 
@@ -1176,6 +1178,16 @@ export function threadBriefing(parts: readonly ContextPartRecord[]): string
 
 The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none.
 
+**`threadPlaces`** · `src/agents/role-child.ts:80` · constant · ×1 files · ×1 uses
+
+```ts
+export const threadPlaces
+```
+
+The places a new factory thread resolves in: the global place file and the workspace's project place file. The
+global file is named from `$HOME` at each start, since harness-bridge's default and Bun's `homedir()` keep the home
+the process started with: a test's own home then holds.
+
 **`transcriptItems`** · `src/agents/thread-transcript.ts:29-38` · function · ×1 files · ×1 uses
 
 ```ts
@@ -1200,7 +1212,7 @@ export async function waitForScout(dir: string, signal?: AbortSignal): Promise<{
 
 Waits until the scout in `dir` ended or was interrupted, 15 minutes at the latest.
 
-**`waitUnlessCancelled`** · `src/agents/role-child.ts:118-125` · function · ×1 files · ×1 uses
+**`waitUnlessCancelled`** · `src/agents/role-child.ts:130-137` · function · ×1 files · ×1 uses
 
 ```ts
 export async function waitUnlessCancelled(ms: number, cancelled: () => boolean): Promise<boolean>

@@ -60,7 +60,7 @@ Invariants:
 | --- | --- | --- | --- | --- | --- |
 | [`toolError`](#interface-toolError) | constant | ×7 | ×15 |  | `src/pi/tool.ts:28` |
 | [`toolText`](#interface-toolText) | constant | ×6 | ×17 | A Pi tool's text result, and its error form. | `src/pi/tool.ts:27` |
-| [`factoryCall`](#interface-factoryCall) | function | ×4 | ×13 | Runs one core action in the checkout's CLI (`--call`); throws the core's `FactoryError`. | `src/pi/tool.ts:103-110` |
+| [`factoryCall`](#interface-factoryCall) | function | ×4 | ×11 | Runs one core action in the checkout's CLI (`--call`); throws the core's `FactoryError`. | `src/pi/tool.ts:103-110` |
 | [`FACTORY_TOOL_NAME`](#interface-FACTORY_TOOL_NAME) | constant | ×2 | ×6 |  | `src/pi/tool.ts:30` |
 | [`callFactoryToolChild`](#interface-callFactoryToolChild) | function | ×2 | ×3 | Runs one factory tool call (`{action, ...}`) in the checkout's CLI; throws a `ToolCallFailure`. | `src/pi/tool.ts:76-82` |
 | [`cliJsonSync`](#interface-cliJsonSync) | function | ×2 | ×3 | Runs the checkout's CLI with `args` once and answers the JSON it prints: the registration-time reads of the actions'… | `src/pi/tool.ts:92-98` |
@@ -91,7 +91,7 @@ A Pi tool's text result, and its error form.
 
 <a id="interface-factoryCall"></a>
 
-**`factoryCall`** · `src/pi/tool.ts:103-110` · function · ×4 files · ×13 uses
+**`factoryCall`** · `src/pi/tool.ts:103-110` · function · ×4 files · ×11 uses
 
 ```ts
 export async function factoryCall<N extends ActionName>(action: N, params: Record<string, unknown>, options: { cwd: string; origin?: string; signal?: AbortSignal }): Promise<ActionResult<N>>

@@ -153,7 +153,7 @@
 | [`SquashLanding`](task/merge.ts.md#interface-SquashLanding) | interface | ×1 | ×1 |  | `src/task/merge.ts:132-137` |
 | [`StateData`](task/state.ts.md#interface-StateData) | interface | ×1 | ×1 |  | `src/task/state.ts:110-114` |
 | [`TARGET_MOVED_EXIT`](task/merge.ts.md#interface-TARGET_MOVED_EXIT) | constant | ×1 | ×1 | Exit code of `move-target.sh` when the branch moved past the base of the commit it was to move to: read again and retry. | `src/task/merge.ts:77` |
-| [`TASK_ENTRY`](task/core-test-kit.ts.md#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:592` |
+| [`TASK_ENTRY`](task/core-test-kit.ts.md#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:603` |
 | [`TASK_ID_VALUE`](task/launch.ts.md#interface-TASK_ID_VALUE) | constant | ×1 | ×1 | The thread record value naming a coder thread's task id: its tools find their task by `readTask(value)`. | `src/task/launch.ts:30` |
 | [`TASK_WAVE_ENV`](task/launch.ts.md#interface-TASK_WAVE_ENV) | constant | ×1 | ×1 | The env var naming a wave task's wave to its runner, which pokes that wave when it ends with the task at rest. | `src/task/launch.ts:28` |
 | [`Task`](task/state.ts.md#interface-Task) | interface | ×1 | ×1 |  | `src/task/state.ts:57-66` |
@@ -229,7 +229,7 @@
 | [`taskSpan`](task/task-views.ts.md#interface-taskSpan) | function | ×1 | ×1 | From its launch to its last state entry while it rests (done, cancelled or blocked, not interrupted), else open. | `src/task/task-views.ts:280-283` |
 | [`tasksDir`](task/tasks.ts.md#interface-tasksDir) | function | ×1 | ×1 |  | `src/task/tasks.ts:78-80` |
 | [`tellingDraft`](task/output-limits.ts.md#interface-tellingDraft) | function | ×1 | ×1 | The message that tells the agent, a user-role `custom_message` draft. | `src/task/output-limits.ts:85-91` |
-| [`until`](task/core-test-kit.ts.md#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:503-509` |
+| [`until`](task/core-test-kit.ts.md#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:514-520` |
 | [`verdictEnding`](task/reviewer.ts.md#interface-verdictEnding) | function | ×1 | ×2 | How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool. | `src/task/reviewer.ts:192-194` |
 | [`worktreeRefusal`](task/worktree-sync.ts.md#interface-worktreeRefusal) | function | ×1 | ×1 | Why the call of `tool` writing `paths` must not run: one lies outside the worktree `cwd`; null when it may. | `src/task/worktree-sync.ts:119-124` |
 | [`worktreeSection`](task/ops.ts.md#interface-worktreeSection) | function | ×1 | ×1 | The task's worktree section of the coder's context: where its work goes. | `src/task/ops.ts:107-110` |
@@ -943,7 +943,7 @@ export const TARGET_MOVED_EXIT
 
 Exit code of `move-target.sh` when the branch moved past the base of the commit it was to move to: read again and retry.
 
-**`TASK_ENTRY`** · `src/task/core-test-kit.ts:592` · constant · ×1 files · ×2 uses
+**`TASK_ENTRY`** · `src/task/core-test-kit.ts:603` · constant · ×1 files · ×2 uses
 
 ```ts
 export const TASK_ENTRY
@@ -1546,7 +1546,7 @@ export function tellingDraft(telling: OutputTelling, settings: Settings)
 
 The message that tells the agent, a user-role `custom_message` draft.
 
-**`until`** · `src/task/core-test-kit.ts:503-509` · function · ×1 files · ×1 uses
+**`until`** · `src/task/core-test-kit.ts:514-520` · function · ×1 files · ×1 uses
 
 ```ts
 export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 30_000): Promise<void>

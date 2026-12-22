@@ -44,10 +44,9 @@
 | [`LookedItems`](notify/notify.ts.md#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:41` |
 | [`NamespaceNotices`](notify/notify.ts.md#interface-NamespaceNotices) | type | ×1 | ×1 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:44` |
 | [`OnBehalf`](notify/decisions.ts.md#interface-OnBehalf) | type | ×1 | ×2 | A decision taken on the owner's behalf: what was decided, the option rejected, the record id it belongs to. | `src/notify/decisions.ts:28` |
-| [`SeenSettings`](notify/notice-look.ts.md#interface-SeenSettings) | type | ×1 | ×1 | Each repository's stored settings as a session last saw them: JSON by key. | `src/notify/notice-look.ts:38` |
 | [`claimNotices`](notify/notified.ts.md#interface-claimNotices) | function | ×1 | ×1 | Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and… | `src/notify/notified.ts:41-52` |
 | [`contractCause`](notify/decisions.ts.md#interface-contractCause) | function | ×1 | ×1 | The latest rejection or block among the waves of `plan` that list the contract `name`. | `src/notify/decisions.ts:80-91` |
-| [`lookNotices`](notify/notice-look.ts.md#interface-lookNotices) | function | ×1 | ×1 | `notices.pending`: what is due to a session claimed, with what the plugin draws and watches. | `src/notify/notice-look.ts:143-190` |
+| [`lookNotices`](notify/notice-look.ts.md#interface-lookNotices) | function | ×1 | ×1 | `notices.pending`: what is due to a session claimed, with what the plugin draws and watches. | `src/notify/notice-look.ts:117-162` |
 | [`orchestratorQuestionCause`](notify/decisions.ts.md#interface-orchestratorQuestionCause) | function | ×1 | ×1 | The cause of `waves.message` on wave `id`: the orchestrator's open question. | `src/notify/decisions.ts:74-77` |
 | [`readDecisions`](notify/decisions.ts.md#interface-readDecisions) | function | ×1 | ×1 | The decisions of `origin` in the order they were taken; none without a log. | `src/notify/decisions.ts:107-116` |
 | [`taskCause`](notify/decisions.ts.md#interface-taskCause) | function | ×1 | ×4 | The cause of an action on task `id`. `asked`: only a task in `waiting_answer` or `blocked` is settled (null: not a… | `src/notify/decisions.ts:57-63` |
@@ -117,14 +116,6 @@ export type OnBehalf
 
 A decision taken on the owner's behalf: what was decided, the option rejected, the record id it belongs to.
 
-**`SeenSettings`** · `src/notify/notice-look.ts:38` · type · ×1 files · ×1 uses
-
-```ts
-export type SeenSettings
-```
-
-Each repository's stored settings as a session last saw them: JSON by key.
-
 **`claimNotices`** · `src/notify/notified.ts:41-52` · function · ×1 files · ×1 uses
 
 ```ts
@@ -143,7 +134,7 @@ export async function contractCause(plan: string, name: string): Promise<Cause>
 
 The latest rejection or block among the waves of `plan` that list the contract `name`.
 
-**`lookNotices`** · `src/notify/notice-look.ts:143-190` · function · ×1 files · ×1 uses
+**`lookNotices`** · `src/notify/notice-look.ts:117-162` · function · ×1 files · ×1 uses
 
 ```ts
 export async function lookNotices(request: LookRequest, namespaceNotices: NamespaceNotices): Promise<NoticeLook>

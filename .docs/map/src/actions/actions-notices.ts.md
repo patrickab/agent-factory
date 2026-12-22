@@ -2,10 +2,10 @@
 
 notices.pending and notices.claim: the notifier's look in the core, claiming what is due to a session.
 
-Built by noticesNamespace(namespaceNotices) (namespaces.ts passes it). `pending` claims due notices and answers {retries, notices, tree, tasks, settled, scouts, watch, settings} via lookNotices; skip sets and last-seen settings come from the plugin. `claim` claims a waited scout's report key. Neither has a view, so no role's factory tool offers them; the plugin calls them through factoryCall.
+Built by noticesNamespace(namespaceNotices) (namespaces.ts passes it). `pending` claims due notices and answers {retries, notices, tree, tasks, settled, scouts, watch} via lookNotices; the skip sets come from the plugin. `claim` claims a waited scout's report key. Neither has a view, so no role's factory tool offers them; the plugin calls them through factoryCall.
 
 Consumes:
-- lookNotices, SeenSettings from src/notify/notice-look.ts
+- lookNotices from src/notify/notice-look.ts
 - claimNotices from src/notify/notified.ts
 - scoutNoticeKey, NamespaceNotices from src/notify/notify.ts
 
@@ -34,11 +34,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`noticesNamespace`](#interface-noticesNamespace) | function | ×1 | ×1 | The namespace; `namespaceNotices` (`namespaces.ts`) turns the items a look read into every namespace's notices. | `src/actions/actions-notices.ts:20-65` |
+| [`noticesNamespace`](#interface-noticesNamespace) | function | ×1 | ×1 | The namespace; `namespaceNotices` (`namespaces.ts`) turns the items a look read into every namespace's notices. | `src/actions/actions-notices.ts:20-62` |
 
 <a id="interface-noticesNamespace"></a>
 
-**`noticesNamespace`** · `src/actions/actions-notices.ts:20-65` · function · ×1 files · ×1 uses
+**`noticesNamespace`** · `src/actions/actions-notices.ts:20-62` · function · ×1 files · ×1 uses
 
 ```ts
 export function noticesNamespace(namespaceNotices: NamespaceNotices)

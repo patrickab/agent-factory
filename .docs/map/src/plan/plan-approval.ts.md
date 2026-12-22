@@ -87,7 +87,7 @@ Facts:
 | --- | --- | --- | --- | --- | --- |
 | [`startApprovedPlan`](#interface-startApprovedPlan) | function | ×4 | ×4 | Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores, the waves its specifications may… | `src/plan/plan-approval.ts:410-434` |
 | [`approvalPlanName`](#interface-approvalPlanName) | function | ×1 | ×1 | The plan name a written plan or specification item belongs to; undefined for any other record or a purge. | `src/plan/plan-approval.ts:465-468` |
-| [`performUserCall`](#interface-performUserCall) | function | ×1 | ×1 | `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification. | `src/plan/plan-approval.ts:480-508` |
+| [`performUserCall`](#interface-performUserCall) | function | ×1 | ×1 | `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification. | `src/plan/plan-approval.ts:488-516` |
 | [`requireSpecificationEditable`](#interface-requireSpecificationEditable) | function | ×1 | ×1 | Throws `refused` when the specification `id` has a wave that takes no new goal any more (reviewing, merging, merged). | `src/plan/plan-approval.ts:209-218` |
 
 <a id="interface-startApprovedPlan"></a>
@@ -114,7 +114,7 @@ The plan name a written plan or specification item belongs to; undefined for any
 
 <a id="interface-performUserCall"></a>
 
-**`performUserCall`** · `src/plan/plan-approval.ts:480-508` · function · ×1 files · ×1 uses
+**`performUserCall`** · `src/plan/plan-approval.ts:488-516` · function · ×1 files · ×1 uses
 
 ```ts
 export async function performUserCall(
@@ -127,7 +127,8 @@ export async function performUserCall(
 
 `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification.
 - `brainstorm` writes as the calling session `context.origin`: an add belongs to it, an edit adopts a record without owner
-- An edit or purge of a record of another brainstorm session is refused before the write
+- An edit or purge of a record of another brainstorm session is refused before the write, except parking, unparking or
+  purging an idea (`isIdeaHousekeeping`): the owner clears ideas from any session, and the idea keeps its session
 - An edit of a specification whose wave takes no new goal is refused before the write
 - A plan that fails to start after the write keeps the item written; the error says so
 

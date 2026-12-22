@@ -2,22 +2,22 @@
 
 `notices.pending`: claims what is due to a Pi session and answers with notices, retries, tree and watch info.
 
-`lookNotices` gathers a session's tasks, waves and peers (`noticeInputs`), claims retries for interrupted work (answering those only, so the plugin retries and looks again), otherwise builds pending notices (waves, tasks, scouts, gate proofs, land hooks, architect plans, settings changes by other sessions, peer notes), groups blocks of one cause among the undelivered ones, claims them once via `claimNotices`, folds old informing ones per plan, and returns settled ids, reported scouts, dirs to watch and the settings last seen. State only the plugin process knows (skip sets, last turn time, seen settings) comes in the request and goes back in the answer.
+`lookNotices` gathers a session's tasks, waves and peers (`noticeInputs`), claims retries for interrupted work (answering those only, so the plugin retries and looks again), otherwise builds pending notices (waves, tasks, scouts, gate proofs, land hooks, architect plans, peer notes), groups blocks of one cause among the undelivered ones, claims them once via `claimNotices`, folds old informing ones per plan, and returns settled ids, reported scouts and dirs to watch. State only the plugin process knows (skip sets, last turn time) comes in the request.
 
 Consumes:
-- notify.ts pendingNotices, groupBlockedTasks, peerNotices, foldedNotices, isFoldable
+- notify.ts pendingNotices, groupBlockedTasks, peerNotices, foldedNotices, isFoldable, openWork
 - notified.ts claimNotices, readDelivered
 - views/tree-input.ts noticeInputs
-- scouts, proofs, land hooks, architect views, settings files
+- scouts, proofs, land hooks, architect views
 
 Provides:
 - lookNotices(request, namespaceNotices)
-- LookRequest, SeenSettings types
+- LookRequest type
 
 Invariants:
 - Every answered notice was claimed here: a key reaches one session once across sessions, processes and restarts
 - A look that claims interrupted work answers those retries only
-- Notices are ordered with peer/settings notes first because a look's last message starts its turn and a peer note never does
+- Peer notes come first because a look's last message starts its turn and a peer note never does
 - Only this session's claims are folded
 - Each wave gets `noticedAt`: the latest sending time of its `wave:<id>:` keys in notified.jsonl, so its next notice shows only what changed since
 - A held block group is not claimed: a later look (file change or the plugin's 60 s fallback) delivers it
@@ -31,7 +31,6 @@ Invariants:
 - [`src/agents/agent-runs.ts`](../agents/agent-runs.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/base/card.ts`](../base/card.ts.md)
-- [`src/base/settings.ts`](../base/settings.ts.md)
 - [`src/base/store.ts`](../base/store.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
 - [`src/notify/notified.ts`](notified.ts.md)
@@ -57,23 +56,12 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`SeenSettings`](#interface-SeenSettings) | type | ×1 | ×1 | Each repository's stored settings as a session last saw them: JSON by key. | `src/notify/notice-look.ts:38` |
-| [`lookNotices`](#interface-lookNotices) | function | ×1 | ×1 | `notices.pending`: what is due to a session claimed, with what the plugin draws and watches. | `src/notify/notice-look.ts:143-190` |
-| [`LookRequest`](#interface-LookRequest) | type | ×0 | ×0 | What a session's look reads from the plugin process. | `src/notify/notice-look.ts:44-50` |
-
-<a id="interface-SeenSettings"></a>
-
-**`SeenSettings`** · `src/notify/notice-look.ts:38` · type · ×1 files · ×1 uses
-
-```ts
-export type SeenSettings
-```
-
-Each repository's stored settings as a session last saw them: JSON by key.
+| [`lookNotices`](#interface-lookNotices) | function | ×1 | ×1 | `notices.pending`: what is due to a session claimed, with what the plugin draws and watches. | `src/notify/notice-look.ts:117-162` |
+| [`LookRequest`](#interface-LookRequest) | type | ×0 | ×0 | What a session's look reads from the plugin process. | `src/notify/notice-look.ts:38-43` |
 
 <a id="interface-lookNotices"></a>
 
-**`lookNotices`** · `src/notify/notice-look.ts:143-190` · function · ×1 files · ×1 uses
+**`lookNotices`** · `src/notify/notice-look.ts:117-162` · function · ×1 files · ×1 uses
 
 ```ts
 export async function lookNotices(request: LookRequest, namespaceNotices: NamespaceNotices): Promise<NoticeLook>
@@ -83,7 +71,7 @@ export async function lookNotices(request: LookRequest, namespaceNotices: Namesp
 
 <a id="interface-LookRequest"></a>
 
-**`LookRequest`** · `src/notify/notice-look.ts:44-50` · type · ×0 files · ×0 uses
+**`LookRequest`** · `src/notify/notice-look.ts:38-43` · type · ×0 files · ×0 uses
 
 ```ts
 export type LookRequest

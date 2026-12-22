@@ -39,7 +39,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`requireModels`](#interface-requireModels) | function | ×4 | ×5 | Refuses (`refused`, one sentence) when the list is empty or a given model is not on it, naming it by its key (a role or… | `src/base/models.ts:51-59` |
+| [`requireModels`](#interface-requireModels) | function | ×3 | ×4 | Refuses (`refused`, one sentence) when the list is empty or a given model is not on it, naming it by its key (a role or… | `src/base/models.ts:51-59` |
 | [`loadModels`](#interface-loadModels) | function | ×1 | ×2 | A missing or empty file is `[]`. An invalid file throws an `Error` naming the file. | `src/base/models.ts:31-40` |
 | [`modelsCommand`](#interface-modelsCommand) | function | ×1 | ×1 | `/factory models [add &lt;id> \| remove &lt;id> \| set &lt;id> ...]`; no args lists them. Reports through `ctx.ui.notify`. | `src/base/models.ts:84-117` |
 | [`saveModels`](#interface-saveModels) | function | ×1 | ×1 | Checks each id (`provider/model`, else `invalid`), drops repeats (first one kept), writes atomically. | `src/base/models.ts:43-45` |
@@ -49,7 +49,7 @@ Invariants:
 
 <a id="interface-requireModels"></a>
 
-**`requireModels`** · `src/base/models.ts:51-59` · function · ×4 files · ×5 uses
+**`requireModels`** · `src/base/models.ts:51-59` · function · ×3 files · ×4 uses
 
 ```ts
 export async function requireModels(models: Record<string, string | undefined>): Promise<void>

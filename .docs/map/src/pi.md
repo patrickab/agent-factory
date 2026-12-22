@@ -14,7 +14,7 @@
 | [`agent-values.ts`](pi/agent-values.ts.md)             | Agent values a factory agent's tools and hooks read, from the slot host's assignment file. |
 | [`brainstorm-session.ts`](pi/brainstorm-session.ts.md) | Brainstorm tool and change digests, scoped to the session's own records, for Pi and thread supervisor sessions. |
 | [`cards-tui.ts`](pi/cards-tui.ts.md)                   | Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch. |
-| [`defaults-command.ts`](pi/defaults-command.ts.md)     | `/factory-defaults`: shows a repository's tier models and role tiers and stores a pick via settings.set. |
+| [`defaults-command.ts`](pi/defaults-command.ts.md)     | `/factory-defaults`: shows a repository's tier models and role tiers and where each comes from; changes nothing. |
 | [`factory-agent.ts`](pi/factory-agent.ts.md)           | The extension every factory pi loads first: role tool visibility, every role's extension, run-fact recording. |
 | [`feedback-tool.ts`](pi/feedback-tool.ts.md)           | The `feedback` tool: an agent reports what cost runtime or context; stored in the plan's brainstorm. |
 | [`git-tool.ts`](pi/git-tool.ts.md)                     | The read-only `git` tool of the agent tool table, and `gitRefusal`, the shared read-only git command check. |
@@ -71,7 +71,7 @@
 | [`recordOrchestration`](pi/reviewer-tool.ts.md#interface-recordOrchestration) | function | ×1 | ×1 | `orchestration_done`'s effect: checks the closing and adds its decisions as a fact of the wave's own contract; answers… | `src/pi/reviewer-tool.ts:157-168` |
 | [`retitleSessionTask`](pi/task-session.ts.md#interface-retitleSessionTask) | function | ×1 | ×1 | Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. | `src/pi/task-session.ts:144-157` |
 | [`sessionWave`](pi/task-session.ts.md#interface-sessionWave) | function | ×1 | ×1 | The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now… | `src/pi/task-session.ts:124-141` |
-| [`startNotifier`](pi/notifier.ts.md#interface-startNotifier) | function | ×1 | ×1 |  | `src/pi/notifier.ts:58-224` |
+| [`startNotifier`](pi/notifier.ts.md#interface-startNotifier) | function | ×1 | ×1 |  | `src/pi/notifier.ts:58-221` |
 | [`startThreadSupervisors`](pi/thread-supervisors.ts.md#interface-startThreadSupervisors) | function | ×1 | ×1 |  | `src/pi/thread-supervisors.ts:44-103` |
 
 **`AGENT_TOOLS`** · `src/pi/agent-tools.ts:514-529` · constant · ×2 files · ×2 uses
@@ -169,7 +169,7 @@ merges as before. `testFiles`: the test files the wave's task names now, read at
 holds for the next round. `key` (null when the wave lists no such task) and `plan` name the task's gate runs and merge
 in the run facts.
 
-**`startNotifier`** · `src/pi/notifier.ts:58-224` · function · ×1 files · ×1 uses
+**`startNotifier`** · `src/pi/notifier.ts:58-221` · function · ×1 files · ×1 uses
 
 ```ts
 export function startNotifier(options: NotifierOptions): Notifier
