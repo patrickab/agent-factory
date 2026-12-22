@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction, type TaskView } from "../core.ts";
-import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, until, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
+import { caseDir, commitSettings, fakeRecord, git, ID_1, ID_2, makeRepo, until, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { scoutTier, sendScout, waitForScout } from "./scouts.ts";
 import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { AgentLaunch, Tier } from "../answers.ts";
@@ -49,7 +49,7 @@ describe("scouts.start", () => {
   test("a waited scout returns its report, run on the small model with the read tools and the scout's map tools only", async () => {
     const repo = makeRepo();
     await callAction("repos.add", { repo });
-    await callAction("settings.set", { repo, settings: { models: { small: "a/b" } } });
+    commitSettings(repo, { models: { small: "a/b" } });
     const result = (await callAction("scouts.start", { concern: "how a.txt is made", questions: ["who writes it?"], writes: ["src"], wait: true }, { cwd: repo, origin: "session-1" })) as {
       scout: ScoutView;
       timedOut: boolean;
@@ -61,7 +61,7 @@ describe("scouts.start", () => {
   test("the scout's view records the tier picked and the model it resolved to", async () => {
     const repo = makeRepo();
     await callAction("repos.add", { repo });
-    await callAction("settings.set", { repo, settings: { models: { mini: "c/d" } } });
+    commitSettings(repo, { models: { mini: "c/d" } });
     const waveId = ID_1;
     await createWave({ id: waveId, repo, tag: "factory/w1", plan: null, title: "feat: w", request: "r", branch: "main-factory-w1", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: { roles: { scout: "big" }, models: { big: "a/b" } } });
     const cases: [string, Record<string, unknown>, string | undefined, AgentLaunch][] = [

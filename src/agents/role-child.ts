@@ -18,7 +18,11 @@
  * - First run of a session: `runRole` on the tier's harness (`threadHarness`) with the briefing (`threadBriefing`: the
  *   system parts not in the role file) and the prompt; `recordSessionThread` (`agent-runs.ts`) adds the engine's
  *   session to the factory session's threads. A later run (a rate-limit rerun, the orchestrator's next turns) sends
- *   its prompt to the last thread; a deleted thread starts a new one
+ *   its prompt to the last thread, never resolved again; a deleted thread starts a new one
+ * - Places (contract factory-place-resolution, `threadPlaces`): a new thread's definition layers the machine's global
+ *   place file, the role file, and the workspace repository's `.agents/place.md` as committed on its default branch;
+ *   the run's harness, model and thinking win over every place, and the `factory` tool grant stays the role file's
+ *   (`recordingToolServer`). A `PlaceError` or `RoleError` ends the run `failed`, naming the file and its issues
  * - The turn's output schema: `RoleLaunch.outputSchema`, else the role file's handoff
  * - Its thread record (`tool-server.ts`) is written before each run: in the grant's bind on a new thread
  * - Events reach `onEvent` when the turn ended, mapped from the transcript to Pi's shapes (`thread-transcript.ts`);
@@ -29,8 +33,9 @@
  *   thread listed, so each run stays readable
  */
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { EngineError, loadRole, runRole, type Engine, type HarnessId, type Json, type JsonSchema, type ModelId, type Role, type SessionId, type TurnId, type TurnResult } from "harness-bridge";
+import { EngineError, loadRole, PlaceError, RoleError, runRole, type Engine, type HarnessId, type Json, type JsonSchema, type ModelId, type Role, type SessionId, type TurnId, type TurnResult } from "harness-bridge";
 import type { ToolGrant, ToolServer } from "harness-bridge/tools";
 import { agentEngine } from "../base/engine.ts";
 import { ROLES_DIR } from "./prompts.ts";
@@ -66,6 +71,13 @@ type ReadOnlyRole = "reviewer" | "orchestrator" | "architect" | "scout";
 
 /** Roles whose thread serves one run: revoked when it ends. The others keep theirs for their wave. */
 const ONE_RUN_ROLES: ReadonlySet<ReadOnlyRole> = new Set(["scout", "reviewer", "architect"]);
+
+/**
+ * The places a new factory thread resolves in: the global place file and the workspace's project place file. The
+ * global file is named from `$HOME` at each start, since harness-bridge's default and Bun's `homedir()` keep the home
+ * the process started with: a test's own home then holds.
+ */
+export const threadPlaces = (): { globalFile: string } => ({ globalFile: join(process.env.HOME ?? homedir(), ".config", "agents", "place.md") });
 
 /** A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. */
 export interface RoleLaunch {
@@ -329,7 +341,8 @@ async function runThread(engine: Engine, role: ReadOnlyRole, input: RoleLaunch, 
     const thread = await resumableThread(engine, input, earlierThread);
     started = thread === null ? await startThread(engine, { ...roleFile, handoffSchema: outputSchema, hasHandoff: outputSchema !== null }, input, briefing, record) : await resumeThread(engine, thread, input, outputSchema, record);
   } catch (error) {
-    if (!(error instanceof EngineError || error instanceof FactoryError)) throw error;
+    const isStartRefused = error instanceof EngineError || error instanceof FactoryError || error instanceof PlaceError || error instanceof RoleError;
+    if (!isStartRefused) throw error;
     return { events, end: { kind: "failed", error: error.message }, handoff: null };
   }
   try {
@@ -359,6 +372,7 @@ async function startThread(engine: Engine, roleFile: Role, input: RoleLaunch, br
       ...(input.agent.thinking === null ? {} : { thinking: input.agent.thinking }),
       title: input.handle,
       toolServers: [tools.server],
+      places: threadPlaces(),
     });
   } catch (error) {
     await tools.revokeUnsettled();
@@ -417,7 +431,7 @@ async function threadWorkspace(input: RoleLaunch): Promise<string> {
 
 /**
  * The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before
- * the first run. `revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the
+ * the first run. It issues `grant` whatever the places asked of it: the factory's tools are its own. `revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the
  * machine-wide tool server would keep it for the life of its process (runRole revokes its own failures).
  */
 export async function recordingToolServer(grant: { role: string; tools: readonly string[] }, record: ThreadRecord): Promise<{ server: ToolServer; revokeUnsettled(): Promise<void> }> {
@@ -426,8 +440,8 @@ export async function recordingToolServer(grant: { role: string; tools: readonly
   let isSettled = false;
   const recording: ToolServer = {
     ...server,
-    issue(requested): ToolGrant {
-      const own = server.issue(requested);
+    issue(): ToolGrant {
+      const own = server.issue(grant);
       issued = own;
       const bind = async (thread: SessionId) => {
         isSettled = true;

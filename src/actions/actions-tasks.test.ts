@@ -6,7 +6,7 @@ import { markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { callAction } from "../core.ts";
 import { ACTIONS } from "./namespaces.ts";
 import { summarize, type TaskView, type TimelineEntry } from "../task/task-views.ts";
-import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, RUN, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
+import { caseDir, commitSettings, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, RUN, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { stopRunners, taskInboxPath } from "../task/launch.ts";
 import { lastFactoryState, takeInboxLine } from "../task/session-inbox.ts";
 import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "../task/tasks.ts";
@@ -15,7 +15,7 @@ import { lookPiSlots } from "../pool/pi-slots.ts";
 import { liveWaveRunners, waveLockPath, appendWaveEvent, createWave, readWave } from "../wave/wave-store.ts";
 import { startableKeys } from "../wave/wave-tasks.ts";
 import type { AgentLaunch, WaveView } from "../answers.ts";
-import { factoryHome, saveSettings } from "../base/settings.ts";
+import { factoryHome } from "../base/settings.ts";
 import { SNAPSHOT_VERSION, type StartPayload, type TaskAgents } from "../task/state.ts";
 
 useCoreFixture();
@@ -183,7 +183,7 @@ describe("task actions", () => {
 
   test("tasks.start records its settings and refuses unknown tiers and thinking levels", async () => {
     const repo = makeRepo();
-    await saveSettings(repo, { models: { small: "a/b", big: "c/d" } });
+    commitSettings(repo, { models: { small: "a/b", big: "c/d" } });
     for (const invalid of [{ tier: "tiny" }, { thinking: "max" }]) {
       await expectError(callAction("tasks.start", { title: "feat: Add c", request: "add c.txt", ...invalid }, { cwd: repo }), "invalid");
     }

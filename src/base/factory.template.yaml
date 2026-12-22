@@ -72,3 +72,14 @@ merge_gates: []
 #   ready_timeout_s: 300                      # optional: start is killed after this many seconds (default 300)
 # render_map: a landing first commits the rendered map (.docs/module-map.md, .docs/map/) on the target when it changed. Default true.
 # render_map: false
+# settings: optional, the repo's factory settings; every key optional, a key left out keeps its default. Read only as
+# committed on the default branch's tip (the branch origin/HEAD names, else main, else master): a change on another
+# branch counts once it is merged there. waves.start / tasks.start overrides go over them; settings.get shows them.
+# settings:
+#   maxRounds: 2                 # coder rounds of a wave's task, 1..20
+#   models: { big: anthropic/claude-sonnet-4-5 }   # tier (mini, small, big, huge) -> provider/model
+#   roles: { coder: [small, big], reviewer: big, orchestrator: big, scout: small, architect: big }
+#   outputReportTokens: 25000    # a task's agent is told once to report after this many output tokens; 0: off
+#   outputStopTokens: 100000     # a round ends blocked after this many output tokens; 0: off
+#   fixMinors: true              # one fix wave for a plan's open minor findings once its waves ended
+#   preview: false               # for clients only

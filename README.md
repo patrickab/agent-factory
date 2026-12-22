@@ -61,7 +61,7 @@ A commit reaches every branch forked from it: each branch merges its source (tar
 
 ## `factory.yaml`
 
-The repository's contract with the factory, read from a target-branch commit. Example: `src/base/factory.template.yaml`.
+The repository's contract with the factory, read from a target-branch commit, `settings` from the default branch's tip. Example: `src/base/factory.template.yaml`.
 
 | Key | What |
 |---|---|
@@ -76,12 +76,13 @@ The repository's contract with the factory, read from a target-branch commit. Ex
 | `push` | push a landed target upstream (default `true`) |
 | `render_map` | a landing first commits the changed rendered map; never blocks (default `true`) |
 | `review_preview`, `preview` | the app a reviewer checks live (below); clients only |
+| `settings` | repo settings (`maxRounds`, `models`, `roles`, ...) under start overrides |
 
 Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails; a failed step reruns once, passing then is `flaky`.
 
 Task gate runs get `FACTORY_BASE` and `FACTORY_CHANGED` (a file of changed paths); both or neither. Every other gate run runs the whole suite.
 
-`review_preview` (`start`, `stop`: argv; `user_visible`: globs; `ready_timeout_s`: 300) runs in the reviewer's slot (env `FACTORY_TASK_ID`) while a task changing a `user_visible` path is reviewed. `start` exits 0 once the app serves, its URL (the browser's only origin) last on stdout, writing only git-ignored paths; an idempotent `stop` follows every `start`.
+`review_preview` (`start`, `stop`: argv; `user_visible`: globs; `ready_timeout_s`: 300) runs in the reviewer's slot while a task changing a `user_visible` path is reviewed.
 
 ## Install
 
@@ -111,6 +112,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/supervisors/<engine session id>.json` | a bound supervisor thread |
 | `<home>/agents/<caller>.jsonl` | per agent launch, per task, wave, plan store or session; a session dir holds `system-prompt.md`, `contexts/` |
 | `<home>/agents.yaml` | per-machine `agents` override (below) |
+| `<home>/repos/` | a file per registered repository |
 | `<home>/releases/<commit>/`, `releases/current` | releases; current and previous |
 | `<root>/<repo>/` (map store) | its map |
 | `<root>/<repo>/<plan>/owner-notes.md` | owner notes, appended once per wave at landing |

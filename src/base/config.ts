@@ -3,6 +3,8 @@
  * base commit holds them. The working tree is the coder's to edit, so it is never the source of the rules the coder
  * is held to.
  * - `preview` belongs to the backend and is not read here; `review_preview` is the factory's own (contract review-preview)
+ * - `settings` is checked strictly against the repo settings (`settings.ts`), so a wrong key fails the branch's launch
+ *   and gates; the settings that apply are read from the default branch by `settings.ts`, not from here
  * - Rendered map files (repo-map's `isRenderedPath`) are always protected: a render lands only as its own commit after a
  *   landing (`land-hook.ts`), never on a task branch
  */
@@ -10,6 +12,7 @@ import { join } from "node:path";
 import { isRenderedPath } from "repo-map";
 import { git } from "./git.ts";
 import { timedOut, type Exec } from "./run.ts";
+import { checkSettings } from "./settings.ts";
 import { errorText, isRecord, outputTail } from "./util.ts";
 
 export interface FactoryConfig {
@@ -84,7 +87,7 @@ async function afterCreateHooks(worktree: string): Promise<string[][]> {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "gates_at_task_merge", "preview", "review_preview"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "gates_at_task_merge", "preview", "review_preview", "settings"];
 
 function isArgv(value: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === "string" && part !== "");
@@ -140,6 +143,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (typeof renderMap !== "boolean") throw new Error("factory.yaml: render_map must be true or false");
   const gatesAtTaskMerge = raw.gates_at_task_merge ?? true;
   if (typeof gatesAtTaskMerge !== "boolean") throw new Error("factory.yaml: gates_at_task_merge must be true or false");
+  checkSettings(raw.settings, "factory.yaml: settings");
   return {
     hooks: {
       after_create: argvList(hooks.after_create, "hooks.after_create"),

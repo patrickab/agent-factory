@@ -1,10 +1,12 @@
 /**
- * Per-repository task settings the plugin owns, so a task can start without a caller supplying them.
+ * Per-repository task settings, so a task can start without a caller supplying them.
  * - `SETTINGS` is the one table of the settings: pi-schema schema, default and the scopes it may be given in (`repo`
- *   stored, `task` and `wave` overrides). `preview` is stored for clients and never acted on
- * - `settingsSchema(scope)` is the closed params schema of a scope; `checkSettings` loads tolerantly: keys outside the
- *   scope (another scope's, a removed one, `by`) are dropped before the scope's validator runs
- * - One YAML file per repository, named after its URI-encoded path, is also its registration (`registeredRepos`)
+ *   committed, `task` and `wave` overrides). `preview` is kept for clients and never acted on
+ * - A repo's stored settings are the `settings` section of its `factory.yaml` committed at its default branch's tip
+ *   (`committedSettings`), read through harness-bridge's default-branch rule (the one its place resolver uses): the
+ *   working tree and other branches never count. `config.ts` checks the same section with `checkSettings`
+ * - One empty file per repository under `<factoryHome>/repos`, named after its URI-encoded path, is its registration
+ *   (`registeredRepos`); its content is never read
  * - `models` and `roles` resolve over `defaults.yaml`, merged per name; `roleModel` alone picks a role's model
  * - `agentConfig`: the agent configuration (extensions, reading and hidden tools, prompt fragments, the machine's t3
  *   engine, the harness per tier of its threads), the `agents` key
@@ -13,11 +15,12 @@
  * - `factoryExtensions` resolves and checks the configured extensions: a missing one fails the launch, never pi's install
  */
 import { existsSync, readFileSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { arr, bool, compile, int, obj, oneOf, opt, type Schema, str, type Validator } from "@earendil-works/pi-schema";
-import { MODEL_ROLES, type ModelRole, type Roles, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "../answers.ts";
+import { MODEL_ROLES, type ModelRole, type Roles, type SettingsSource, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "../answers.ts";
+import { defaultBranch, piAgentDir, readCommittedFile } from "harness-bridge";
 import { checked, errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
@@ -68,24 +71,18 @@ function scopeKeys(scope: Scope): string[] {
   return Object.keys(SETTINGS).filter((key) => SETTINGS[key].scopes.includes(scope));
 }
 
-/** The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file. */
+/** The settings `scope` takes, each optional, no other key: an action's param and the check of committed settings. */
 export function settingsSchema(scope: Scope): Schema<StoredSettings> {
   return obj(Object.fromEntries(scopeKeys(scope).map((key) => [key, opt(SETTINGS[key].schema)]))) as Schema<StoredSettings>;
 }
 
-const scopeValidators = new Map<Scope, Validator<StoredSettings>>();
+let repoValidator: Validator<StoredSettings> | undefined;
 
-/** The keys of `raw` that `scope` takes, checked; others dropped. Nothing is `{}`. `prefix` goes before a wrong key's name. */
-export function checkSettings(raw: unknown, scope: Scope, prefix = ""): StoredSettings {
+/** `raw` as repo settings, nothing being `{}`; an unknown key or a value outside its schema is `invalid`, named after `name`. */
+export function checkSettings(raw: unknown, name = "settings"): StoredSettings {
   if (raw === null || raw === undefined) return {};
-  const keys = scopeKeys(scope);
-  const kept = isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter(([key]) => keys.includes(key))) : raw;
-  let validator = scopeValidators.get(scope);
-  if (validator === undefined) {
-    validator = compile(settingsSchema(scope));
-    scopeValidators.set(scope, validator);
-  }
-  return checked(validator, kept, prefix === "" ? "settings" : prefix.slice(0, -1));
+  repoValidator ??= compile(settingsSchema("repo"));
+  return checked(repoValidator, raw, name);
 }
 
 export const DEFAULTS_PATH = join(import.meta.dirname, "..", "..", "defaults.yaml");
@@ -93,7 +90,8 @@ export const DEFAULTS_PATH = join(import.meta.dirname, "..", "..", "defaults.yam
 /** The factory's default tiers and roles: every tier and role named. */
 export function loadDefaults(path = DEFAULTS_PATH): ModelSettings {
   try {
-    const { models, roles } = checkSettings(Bun.YAML.parse(readFileSync(path, "utf8")), "repo");
+    const parsed: unknown = Bun.YAML.parse(readFileSync(path, "utf8"));
+    const { models, roles } = checkSettings(isRecord(parsed) ? { models: parsed.models, roles: parsed.roles } : parsed);
     const missing = [...TIERS.filter((tier) => models?.[tier] === undefined).map((tier) => `models.${tier}`), ...MODEL_ROLES.filter((role) => roles?.[role] === undefined).map((role) => `roles.${role}`)];
     if (missing.length > 0) throw new Error(`${missing.join(", ")} missing`);
     return { models, roles } as ModelSettings;
@@ -103,14 +101,6 @@ export function loadDefaults(path = DEFAULTS_PATH): ModelSettings {
 }
 
 let cachedDefaults: ModelSettings | undefined;
-
-/** Pi's agent dir: `PI_CODING_AGENT_DIR` (a leading `~` expanded), else `~/.pi/agent`. Read on every call. */
-export function agentDir(): string {
-  const dir = process.env.PI_CODING_AGENT_DIR;
-  if (dir === undefined || dir === "") return join(homedir(), ".pi", "agent");
-  if (dir === "~") return homedir();
-  return dir.startsWith("~/") ? join(homedir(), dir.slice(2)) : dir;
-}
 
 /**
  * - `extensions`: pi `-e` sources after the factory entry: "npm:<package>", "builtin:<name>" or a path
@@ -228,13 +218,13 @@ export function factoryExtensions(): string[] {
 function installedExtension(source: string): string {
   if (source.startsWith("builtin:")) return source;
   const isNpm = source.startsWith("npm:");
-  const path = isNpm ? join(agentDir(), "npm", "node_modules", source.slice("npm:".length)) : source;
+  const path = isNpm ? join(piAgentDir(), "npm", "node_modules", source.slice("npm:".length)) : source;
   if (!existsSync(path)) throw new FactoryError("failed", `the configured extension ${source} (${agentConfigPath()}) ${isNpm ? `is not installed at ${path}` : "does not exist"}`);
   return path;
 }
 
 export function factoryHome(): string {
-  return join(agentDir(), "factory");
+  return join(piAgentDir(), "factory");
 }
 
 /** The factory's releases (`src/release.ts`): its link `current` names the commit every runner and Pi's plugin run. */
@@ -252,11 +242,16 @@ function reposDir(): string {
 }
 
 /** `repo` is the primary checkout's absolute path. Encoded, so no two paths share a file. */
-export function settingsPath(repo: string): string {
+function registrationPath(repo: string): string {
   return join(reposDir(), `${encodeURIComponent(repo)}.yaml`);
 }
 
-/** The repositories that have a settings file, sorted. */
+/** Registers `repo` (a primary checkout): its registration file, empty. */
+export async function registerRepo(repo: string): Promise<void> {
+  await writeAtomic(registrationPath(repo), "");
+}
+
+/** The registered repositories, sorted. */
 export async function registeredRepos(): Promise<string[]> {
   return (await ifMissing(readdir(reposDir()), []))
     .filter((name) => name.endsWith(".yaml"))
@@ -264,30 +259,34 @@ export async function registeredRepos(): Promise<string[]> {
     .sort();
 }
 
-/** A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key. */
-export async function loadSettings(repo: string): Promise<StoredSettings> {
-  const path = settingsPath(repo);
-  const text = await ifMissing(readFile(path, "utf8"), "");
-  try {
-    return checkSettings(Bun.YAML.parse(text), "repo");
-  } catch (error) {
-    throw new Error(`${path}: ${errorText(error)}`);
-  }
-}
+const SETTINGS_FILE = "factory.yaml";
+
+/** A repo's stored settings and where they come from; `source` null: no `factory.yaml` on a default branch. */
+export type CommittedSettings = { stored: StoredSettings; source: SettingsSource | null };
 
 /**
- * Checks `settings` like `loadSettings`, drops unknown keys, writes atomically (temp file in the same dir + rename).
- * `by`: the Pi session that set them, stored for the other sessions' notifiers (`loadSettings` drops it).
+ * The `settings` section of `factory.yaml` at the tip of `repo`'s default branch; `{}` without a default branch, the
+ * file or the section. Throws `invalid` naming the key when the committed section is wrong.
  */
-export async function saveSettings(repo: string, settings: StoredSettings, by?: string): Promise<void> {
-  const path = settingsPath(repo);
-  let checked: StoredSettings;
+export async function committedSettings(repo: string): Promise<CommittedSettings> {
+  const tip = await defaultBranch(repo);
+  if (tip === null) return { stored: {}, source: null };
+  const text = await readCommittedFile(repo, tip.commit, join(repo, SETTINGS_FILE));
+  if (text === null) return { stored: {}, source: null };
+  const where = `${SETTINGS_FILE} on ${tip.branch} (${tip.commit.slice(0, 7)})`;
+  let parsed: unknown;
   try {
-    checked = checkSettings(settings, "repo");
+    parsed = Bun.YAML.parse(text);
   } catch (error) {
-    throw new Error(`${path}: ${errorText(error)}`);
+    throw new FactoryError("invalid", `${where}: ${errorText(error)}`);
   }
-  await writeAtomic(path, `${Bun.YAML.stringify(by === undefined ? checked : { ...checked, by }, null, 2).trimEnd()}\n`);
+  const stored = checkSettings(isRecord(parsed) ? parsed.settings : undefined, `${where}: settings`);
+  return { stored, source: { path: SETTINGS_FILE, ...tip } };
+}
+
+/** `committedSettings` without its source: what every reader of a repo's settings resolves over. */
+export async function loadSettings(repo: string): Promise<StoredSettings> {
+  return (await committedSettings(repo)).stored;
 }
 
 /**

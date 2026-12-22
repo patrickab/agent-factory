@@ -5,6 +5,10 @@
  * - The thread starts from `roles/coder.role.md` (`runRole`) on the tier's harness, with the task's model and thinking;
  *   its briefing is the factory's system parts the role file lacks, the repository's coder prompt and the worktree
  *   section. One thread per task session (`thread.json`), kept for every later run; a later runner attaches its hooks
+ * - Places (contract factory-place-resolution): the thread's start resolves the global place file and the workspace
+ *   repository's `.agents/place.md` committed on its default branch around the role file (`threadPlaces`); the
+ *   task's harness, model and thinking win, the `factory` grant stays the role file's. A message to an existing
+ *   thread is never resolved again. A place or role error fails the start like the engine's: the task blocks
  * - Workspace: the session's folder pointed at the leased slot, so the thread's path holds in any slot
  * - The task log (the session file: Pi's header and the factory's entries) has one writer, this process; no transcript
  *   item goes there
@@ -31,7 +35,7 @@ import { AGENT_ROLE_ENV } from "../agents/agent-roles.ts";
 import { recordSessionThread, sessionFile, sessionThread } from "../agents/agent-runs.ts";
 import { threadBriefing } from "../agents/context-launcher.ts";
 import { ROLES_DIR } from "../agents/prompts.ts";
-import { rateLimitError, rateLimitWaitMs, RATE_LIMIT_RETRIES, recordingToolServer, waitUnlessCancelled } from "../agents/role-child.ts";
+import { rateLimitError, rateLimitWaitMs, RATE_LIMIT_RETRIES, recordingToolServer, threadPlaces, waitUnlessCancelled } from "../agents/role-child.ts";
 import { agentSessionEntries, piEvents, piMessages, transcriptItems } from "../agents/thread-transcript.ts";
 import { threadRecordPath, TOOL_SERVER_NAME, type ThreadRecord } from "../agents/tool-server.ts";
 import { recordTimeoutsIn } from "../base/run.ts";
@@ -291,6 +295,7 @@ async function openThreadTask(input: ThreadTaskInput): Promise<ThreadTask> {
         title: `${input.role}:${input.taskId}`,
         toolServers: [tools.server],
         hooks,
+        places: threadPlaces(),
       });
     } catch (error) {
       await tools.revokeUnsettled();

@@ -7,7 +7,7 @@ import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldItems, type OrchestratingSituation } from "./orchestrator.ts";
-import { caseDir, caseTests, git, makeRepo, noted, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
+import { caseDir, caseTests, commitSettings, git, makeRepo, noted, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { writeTask } from "../task/tasks.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { writeStore } from "../base/store-test-kit.ts";
@@ -20,7 +20,7 @@ import { appendWaveEvent, appendWaveSync, createWave, readWave } from "./wave-st
 import { fakePiPrompt, reply, writeFakePiLauncher } from "../../node_modules/harness-bridge/test/support/fakePi.ts";
 import { startT3Server } from "../../node_modules/harness-bridge/test/support/t3Server.ts";
 import { recordOrchestration, type OrchestrationDoneParams } from "../pi/reviewer-tool.ts";
-import { agentConfigPath, resolveSettings, roleTier, saveSettings } from "../base/settings.ts";
+import { agentConfigPath, resolveSettings, roleTier } from "../base/settings.ts";
 import { stopProcesses } from "../base/spawn.ts";
 import { facts } from "../base/store.ts";
 import { toolServerPaths } from "../agents/tool-server.ts";
@@ -335,7 +335,7 @@ test("an orchestrating turn as a thread ends with its closing handoff, its decis
     const { fold } = await readWave(id);
     // A plan's store, as `plans` declares it: its contracts live under run/.
     writeStore(join(caseDir, "stores"), fold.plan as string, { memories: {}, docs: {}, dirs: ["run"] });
-    await saveSettings(repo, { models: { [roleTier(resolveSettings([]), "orchestrator")]: FAKE_PI_MODEL_ID } });
+    commitSettings(repo, { models: { [roleTier(resolveSettings([]), "orchestrator")]: FAKE_PI_MODEL_ID } });
     const run = await orchestrate(id, repo);
 
     expect(run?.closing).toEqual({ summary: "THREAD-SUMMARY", deviations: ["INTERNAL-DEVIATION"], owner_changes: [], breaking: [], follow_ups: [], limits: ["OWNER-LIMIT"], owner_notes: [{ section: "limits", text: "OWNER-LIMIT" }] });

@@ -11,7 +11,7 @@
  *   other asks the script, with the role (`reviewer` when `submit_verdict` is offered), the text of the last message and
  *   the request. A script that returns nothing ends the turn
  */
-import { saveSettings } from "../base/settings.ts";
+import { registerRepo } from "../base/settings.ts";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -40,7 +40,7 @@ export type Script = (call: ModelCall) => Reply | undefined | Promise<Reply | un
 
 export interface Case {
   dir: string;
-  /** A repo on `main` with `factory.yaml` (`gates: []` unless the scenario gives one, `render_map` per `Setup`) and `a.txt`. */
+  /** A registered repo on `main` with `factory.yaml` (`gates: []` unless the scenario gives one, `render_map` per `Setup`, every tier on the fake model) and `a.txt`. */
   repo: string;
   origin: string;
   calls: ModelCall[];
@@ -65,6 +65,8 @@ const CLEANUP_MARGIN_MS = 15_000;
 const MIN_WAIT_MS = 1000;
 
 const ROOT = join(import.meta.dirname, "..", "..");
+/** Every tier on the fake model, committed with each repo: the defaults name models Pi cannot reach offline. */
+const FAKE_MODEL_SETTINGS = "settings:\n  models: { mini: fake/m, small: fake/m, big: fake/m, huge: fake/m }\n";
 /**
  * The directory of the real `pi`, found once on the user's PATH and first on a case's PATH. Not a version manager's
  * shim (in a `shims` directory): it picks its version from HOME, which a case replaces with its own. Not this
@@ -196,11 +198,10 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
         mkdirSync(path);
         git(path, "init", "--quiet", "-b", "main");
         writeFileSync(join(path, "a.txt"), "a\n");
-        writeFileSync(join(path, "factory.yaml"), `${setup.factory ?? "gates: []\n"}render_map: ${setup.renderMap ?? false}\n`);
+        writeFileSync(join(path, "factory.yaml"), `${setup.factory ?? "gates: []\n"}render_map: ${setup.renderMap ?? false}\n${FAKE_MODEL_SETTINGS}`);
         git(path, "add", "-A");
         git(path, "commit", "--quiet", "-m", "init");
-        // Every tier on the fake model: the defaults name models Pi cannot reach offline.
-        await saveSettings(path, { models: { mini: "fake/m", small: "fake/m", big: "fake/m", huge: "fake/m" } });
+        await registerRepo(path);
         return path;
       };
       const repo = await addRepo("repo");

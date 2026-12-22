@@ -2,7 +2,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
-import { makeRepo, TASK_ENTRY, useCoreFixture } from "../task/core-test-kit.ts";
+import { commitSettings, makeRepo, TASK_ENTRY, useCoreFixture } from "../task/core-test-kit.ts";
 import { factoryToolError } from "../views/agent-view.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
 import type { TaskView } from "../task/task-views.ts";
@@ -66,7 +66,7 @@ test("an abort ends a waiting call", async () => {
 
 test("factoryCall answers an action's result, and a refused action throws a FactoryError with the core's code", async () => {
   const repo = makeRepo();
-  await callAction("settings.set", { repo, settings: { maxRounds: 3 } });
+  commitSettings(repo, { maxRounds: 3 });
   expect(await factoryCall("settings.get", { repo }, { cwd: repo })).toEqual(await callAction("settings.get", { repo }));
   const coreError = await callAction("tasks.get", { id: "no-such-task" }).catch((error: FactoryError) => error);
   const childError = await factoryCall("tasks.get", { id: "no-such-task" }, { cwd: repo }).catch((error: unknown) => error);

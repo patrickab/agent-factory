@@ -6,7 +6,7 @@
  * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no
  *   file. Looks never overlap
  * - What only this process knows goes into each call: the final records it skips, the scouts a tool call waits for
- *   (`skipScout`), the settings last answered
+ *   (`skipScout`)
  * - A final, delivered task or wave is skipped only while its file (session file, wave log) is unchanged since a stamp
  *   taken before the read that found it final: a later write (a plan's landing note) makes the next look read it again
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
@@ -78,8 +78,6 @@ export function startNotifier(options: NotifierOptions): Notifier {
   const scoutDirs = new Map<string, string>();
   /** Other sessions' tasks that were final when read: their merge is judged, never read again. */
   const settledPeers = new Set<string>();
-  /** Each repository's stored settings as the last look answered them: the next look names the keys that changed. */
-  let settingsSeen: NoticeLook["settings"] = {};
   /** Watches `dir` unless it is watched already; true when it was not. */
   const watchDir = (dir: string, filter: (name: string | Buffer | null) => boolean): boolean => {
     if (stopped || watchers.has(dir)) return false;
@@ -135,7 +133,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const before = new Map([...sessionPaths].filter(([id]) => !skippedTasks.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
     const wavesBefore = new Map([...settledWavesRead].filter((id) => !finishedWaves.has(id)).map((id) => [id, fileStamp(wavePath(id))]));
     const skip = { tasks: [...skippedTasks], waves: [...finishedWaves.keys()], peers: [...settledPeers], scouts: [...reportedScouts, ...[...scoutDirs.keys()].filter((id) => options.skipScout?.(id))] };
-    const params = { origin, repo, skip, settings: settingsSeen, ...(lastTurnAt === null ? {} : { lastTurnAt }) };
+    const params = { origin, repo, skip, ...(lastTurnAt === null ? {} : { lastTurnAt }) };
     const look = await factoryCall("notices.pending", params, { cwd: process.cwd(), origin });
     for (const dir of look.watch.dirs) watchDir(dir, relevant);
     sessionIds = new Set([...look.tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
@@ -152,7 +150,6 @@ export function startNotifier(options: NotifierOptions): Notifier {
       again = true; // the retried work is read afresh
       return;
     }
-    settingsSeen = look.settings;
     deliver(look.notices);
     for (const id of look.settled.peers) settledPeers.add(id);
     for (const scout of look.scouts.open) {

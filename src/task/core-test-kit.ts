@@ -22,7 +22,7 @@ import { callAction, FactoryError, type TaskView } from "../core.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
 import { openBrainstorm } from "../plan/brainstorm.ts";
 import { createPlanStore } from "../plan/plan-store.ts";
-import type { AgentTable, FactoryTree, PlanState, WaveView } from "../answers.ts";
+import type { AgentTable, FactoryTree, PlanState, StoredSettings, WaveView } from "../answers.ts";
 import { lastFactoryState } from "./session-inbox.ts";
 import { handLockFile, lockFile, lockRunner } from "../base/lock.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
@@ -498,6 +498,17 @@ export function makeRepo(withConfig = true, name = "repo"): string {
   git(repo, "add", "-A");
   git(repo, "commit", "--quiet", "-m", "init");
   return repo;
+}
+
+/** Commits `settings` as the whole `settings` section of `factory.yaml` on `repo`'s checked-out `main`, where the factory reads it. */
+export function commitSettings(repo: string, settings: StoredSettings): void {
+  const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+  if (branch !== "main") throw new Error(`commitSettings: ${repo} must have main checked out, not ${branch}`);
+  const path = join(repo, "factory.yaml");
+  const config: unknown = existsSync(path) ? Bun.YAML.parse(readFileSync(path, "utf8")) : null;
+  writeFileSync(path, Bun.YAML.stringify({ ...(config as object | null), settings }, null, 2));
+  git(repo, "add", "factory.yaml");
+  git(repo, "commit", "--quiet", "-m", "settings");
 }
 
 export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 30_000): Promise<void> {

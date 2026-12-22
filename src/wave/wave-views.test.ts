@@ -3,13 +3,12 @@ import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "../core.ts";
-import { caseTests, fakeRecord, makeRepo, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "../task/core-test-kit.ts";
+import { caseTests, commitSettings, fakeRecord, makeRepo, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "../task/core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { lookWave } from "./wave-views.ts";
 import { sessionAgents } from "../views/tree-input.ts";
 import { recordScoutState, scoutDir, writeScoutDeclaration } from "../agents/scouts.ts";
 import type { AgentCaller } from "../agents/agent-runs.ts";
-import { saveSettings } from "../base/settings.ts";
 import { writeTask } from "../task/tasks.ts";
 import { waveReviewsDir, appendWaveEvent, createWave } from "./wave-store.ts";
 import { seedAgentRecord, seedOrchestratorRecord, writeScoutSession } from "./wave-test-kit.ts";
@@ -92,7 +91,7 @@ describe("waves", () => {
 
   test("lookWave(id).agents and sessionAgents(origin) answer each agent's recorded launch, never the tier the current settings name", async () => {
     const repo = makeRepo();
-    await saveSettings(repo, { roles: { coder: ["small", "big"], orchestrator: "huge", reviewer: "big", scout: "small" } });
+    commitSettings(repo, { roles: { coder: ["small", "big"], orchestrator: "huge", reviewer: "big", scout: "small" } });
     const id = waveId(7, 4);
     const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`;
     const assistant = (timestamp: string) => ({ type: "message", timestamp, message: { role: "assistant", content: [{ type: "text", text: "ok" }], usage: { input: 1, output: 1, cost: { total: 0.1 } } } });

@@ -98,6 +98,8 @@ export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional. */
 export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; fixMinors?: boolean };
+/** Where a repository's stored settings come from: its `factory.yaml` as committed at the tip of its default branch. */
+export type SettingsSource = { path: "factory.yaml"; branch: string; commit: string };
 /** Tokens and cost (dollars) of model calls; `input` is uncached input tokens. */
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 /** A limit a step ran into: what timed out, after how long. */

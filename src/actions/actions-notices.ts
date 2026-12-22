@@ -8,11 +8,11 @@
  * - Neither action has a view: no role's `factory` tool offers them
  * - Built by `noticesNamespace`: the namespaces' notices come in from `namespaces.ts`, which imports this module
  */
-import { arr, map, obj, opt, str, unknown } from "@earendil-works/pi-schema";
+import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { action, namespace } from "./action.ts";
 import { claimNotices } from "../notify/notified.ts";
 import { scoutNoticeKey, type NamespaceNotices } from "../notify/notify.ts";
-import { lookNotices, type SeenSettings } from "../notify/notice-look.ts";
+import { lookNotices } from "../notify/notice-look.ts";
 
 const IDS = opt(arr(str()));
 
@@ -26,15 +26,14 @@ export function noticesNamespace(namespaceNotices: NamespaceNotices) {
         help: [
           "- `origin`: the session; `repo`: its primary checkout, whose origin-less plan waves report to it",
           "- `lastTurnAt`: informing notices of older states come folded",
-          "- `skip`: ids not read again (final tasks and waves, settled peers' tasks, reported and waited scouts); `settings`: each repository's settings as last answered",
-          "- Answers `{retries, notices, tree, tasks, settled, scouts, watch, settings}`: every notice answered is claimed, so no other call answers it again",
+          "- `skip`: ids not read again (final tasks and waves, settled peers' tasks, reported and waited scouts)",
+          "- Answers `{retries, notices, tree, tasks, settled, scouts, watch}`: every notice answered is claimed, so no other call answers it again",
         ].join("\n"),
         params: {
           origin: str({ minLength: 1 }),
           repo: opt(str()),
           lastTurnAt: opt(str()),
           skip: opt(obj({ tasks: IDS, waves: IDS, peers: IDS, scouts: IDS })),
-          settings: opt(map(unknown())),
         },
         mutates: true,
         run: async (params) =>
@@ -44,8 +43,6 @@ export function noticesNamespace(namespaceNotices: NamespaceNotices) {
               repo: params.repo ?? null,
               lastTurnAt: params.lastTurnAt ?? null,
               skip: { tasks: new Set(params.skip?.tasks), waves: new Set(params.skip?.waves), peers: new Set(params.skip?.peers), scouts: new Set(params.skip?.scouts) },
-              // The plugin hands back what the last answer held.
-              settings: (params.settings ?? {}) as SeenSettings,
             },
             namespaceNotices,
           ),

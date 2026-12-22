@@ -1,6 +1,7 @@
 /**
  * The settings namespace: what a repository is set up with: models, repositories, branches, settings, `factory.yaml`.
- * - `settings.set` refuses a model not on the factory models list, and anything while it is empty; reads never check it
+ * - A repo's settings live in the `settings` section of its `factory.yaml` on its default branch (`settings.ts`):
+ *   `settings.get` reads them there; `settings.set` stays declared for clients that read its params, and refuses
  * - `config.write` checks the text before it writes it, and never commits
  */
 import { existsSync } from "node:fs";
@@ -8,30 +9,26 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { arr, bool, opt, str } from "@earendil-works/pi-schema";
 import { action, namespace, primaryOf, REPO } from "./action.ts";
-import type { StoredSettings } from "../answers.ts";
+import type { SettingsSource, StoredSettings } from "../answers.ts";
 import { fenced } from "../views/cards.ts";
 import { card, type CardRow } from "../base/card.ts";
 import { parseFactoryYaml } from "../base/config.ts";
 import { initDraft } from "../base/draft.ts";
 import { localBranches } from "../base/git.ts";
-import { loadModels, requireModels, saveModels } from "../base/models.ts";
+import { loadModels, saveModels } from "../base/models.ts";
 import { runCommand } from "../base/run.ts";
-import { loadSettings, registeredRepos, resolveSettings, saveSettings, settingsSchema, type ResolvedSettings } from "../base/settings.ts";
+import { committedSettings, registeredRepos, registerRepo, resolveSettings, settingsSchema, type ResolvedSettings } from "../base/settings.ts";
 import { errorText, FactoryError, ifMissing, plural } from "../base/util.ts";
 
-type SettingsAnswer = { stored: StoredSettings; resolved: ResolvedSettings; defaults: ResolvedSettings };
+type SettingsAnswer = { stored: StoredSettings; resolved: ResolvedSettings; defaults: ResolvedSettings; source: SettingsSource | null };
 
-async function settingsOf(repo: string): Promise<SettingsAnswer> {
-  const stored = await loadSettings(repo);
-  return { stored, resolved: resolveSettings([stored]), defaults: resolveSettings([]) };
-}
-
-/** `key: value`, `models.big: x`; `(default)` after a value not stored. */
-function settingsRows(answer: SettingsAnswer, only?: Set<string>): CardRow[] {
-  const rows: CardRow[] = [];
+/** Where the values come from, then `key: value`, `models.big: x`; `(default)` after a value not committed. */
+function settingsRows(answer: SettingsAnswer): CardRow[] {
+  const { source } = answer;
+  const from = source === null ? "defaults: no factory.yaml on the default branch" : `${source.path} on ${source.branch} (${source.commit.slice(0, 7)})`;
+  const rows: CardRow[] = [{ label: "from", text: from }];
   const add = (label: string, value: unknown, stored: boolean) => rows.push({ label, text: `${String(value)}${stored ? "" : " (default)"}` });
   for (const [key, value] of Object.entries(answer.resolved)) {
-    if (only !== undefined && !only.has(key)) continue;
     if (value === null || typeof value !== "object") {
       add(key, value, key in answer.stored);
       continue;
@@ -69,7 +66,7 @@ export const SETTINGS = namespace({
       view: (result) => card("action", "quiet", `${plural(result.models.length, "model")} set`, { rows: modelRows(result.models) }),
     }),
     "repos.list": action({
-      summary: "The registered repositories (those with a settings file)",
+      summary: "The registered repositories",
       help: "- Answers `{repos: string[]}`: primary checkout paths",
       params: {},
       mutates: false,
@@ -80,7 +77,7 @@ export const SETTINGS = namespace({
         }),
     }),
     "repos.add": action({
-      summary: "Register a repository: give it a settings file",
+      summary: "Register a repository",
       help: [
         "- `repo`: a path inside the repository; its primary checkout is registered",
         "- Already registered: nothing changes",
@@ -91,7 +88,7 @@ export const SETTINGS = namespace({
       mutates: true,
       run: async (params, { cwd }) => {
         const repo = await primaryOf(params.repo, cwd);
-        if (!(await registeredRepos()).includes(repo)) await saveSettings(repo, {});
+        if (!(await registeredRepos()).includes(repo)) await registerRepo(repo);
         return { repo, repos: await registeredRepos() };
       },
       view: (result) => card("action", "quiet", `registered ${result.repo}`),
@@ -111,35 +108,29 @@ export const SETTINGS = namespace({
         }),
     }),
     "settings.get": action({
-      summary: "The repository's settings: stored, resolved over the defaults, and the defaults",
+      summary: "The repository's settings: committed in factory.yaml on its default branch, resolved over the defaults, and the defaults",
       help: [
-        "- Answers `{stored, resolved, defaults}`: `resolved` is the stored settings over the defaults",
-        "- Refused (not_found) when `repo` is not inside a git repository",
+        "- Answers `{stored, resolved, defaults, source}`: `stored` is the `settings` section of `factory.yaml` at the default branch's tip, `resolved` it over the defaults; `source` `{path, branch, commit}`, null without a factory.yaml there",
+        "- Refused (not_found) when `repo` is not inside a git repository; invalid when the committed `settings` section is wrong",
       ].join("\n"),
       params: { repo: REPO },
       mutates: false,
-      run: async (params, { cwd }) => settingsOf(await primaryOf(params.repo, cwd)),
+      run: async (params, { cwd }) => {
+        const { stored, source } = await committedSettings(await primaryOf(params.repo, cwd));
+        return { stored, resolved: resolveSettings([stored]), defaults: resolveSettings([]), source };
+      },
       view: (result) => card("action", "quiet", "settings", { rows: settingsRows(result) }),
     }),
+    // Kept while clients read its params; it changes nothing.
     "settings.set": action({
-      summary: "Replace the repository's stored settings",
-      help: [
-        "- `settings` replaces the stored settings whole: a key left out falls back to its default; read the current and default values with settings.get first",
-        "- Answers `{stored, resolved, defaults}` as settings.get",
-        "- Refused when a model in `settings.models` is not a factory model (see models.get) or no factory models are set; invalid when a value does not fit its setting",
-      ].join("\n"),
-      params: { repo: REPO, settings: { ...settingsSchema("repo"), description: "The new stored settings, replacing the old whole" } },
-      mutates: true,
-      run: async (params, { cwd, origin }) => {
-        const repo = await primaryOf(params.repo, cwd);
-        await requireModels(params.settings.models ?? {});
-        await saveSettings(repo, params.settings, origin);
-        return settingsOf(repo);
+      summary: "Refused: settings live in the `settings` section of the repository's factory.yaml on its default branch",
+      help: "- Always refused: change the `settings` section of `factory.yaml` by a commit on the default branch; settings.get reads it",
+      params: { repo: REPO, settings: { ...settingsSchema("repo"), description: "Not stored: settings change by a commit of factory.yaml" } },
+      mutates: false,
+      run: async (): Promise<never> => {
+        throw new FactoryError("refused", "settings live in the `settings` section of the repository's factory.yaml on its default branch; change them by a commit there");
       },
-      view: (result, params) => {
-        const rows = settingsRows(result, new Set(Object.keys(params.settings)));
-        return card("action", "quiet", rows.length === 0 ? "settings set: every value is the default" : "settings set", { rows });
-      },
+      view: () => card("action", "quiet", "settings not set"),
     }),
     "config.get": action({
       summary: "The repository's factory.yaml, or a draft when it has none",

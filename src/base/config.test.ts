@@ -49,6 +49,12 @@ describe("parseFactoryConfig", () => {
     expect(parseFactoryConfig({ preview: { processes: [] } }).gates).toEqual([]);
   });
 
+  test("the settings section parses when it fits the repo settings; an unknown key or a value outside its schema is an error naming it", () => {
+    expect(parseFactoryConfig({ settings: { maxRounds: 3, roles: { scout: "small" } } }).gates).toEqual([]);
+    expect(() => parseFactoryConfig({ settings: { colour: "red" } })).toThrow("colour");
+    expect(() => parseFactoryConfig({ settings: { maxRounds: 0 } })).toThrow("maxRounds");
+  });
+
   test("an unknown hooks key is an error naming it, the three known ones parse", () => {
     expect(() => parseFactoryConfig({ hooks: { after_lands: [["x"]] } })).toThrow("hooks.after_lands");
     const hooks = { after_create: [["a"]], after_merge: [["b"]], after_land: [["c"]] };

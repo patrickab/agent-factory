@@ -6,8 +6,8 @@ import { basename, join } from "node:path";
 import { openBrainstorm } from "../plan/brainstorm.ts";
 import { callAction } from "../core.ts";
 import type { TaskView } from "../task/task-views.ts";
-import { approvedPlanStore, startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "../task/core-test-kit.ts";
-import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "../base/settings.ts";
+import { approvedPlanStore, startPlanStore, caseDir, caseTests, commitSettings, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "../task/core-test-kit.ts";
+import { loadSettings, resolveSettings, WAVE_TIERS } from "../base/settings.ts";
 import { orchestratorHome } from "../wave/orchestrator.ts";
 import { seedOrchestratorRecord } from "../wave/wave-test-kit.ts";
 import { sessionWave } from "../pi/task-session.ts";
@@ -109,7 +109,7 @@ describe("waves", () => {
       const settings = resolveSettings([await loadSettings(repo)]);
       const newTier = WAVE_TIERS.find((tier) => tier !== settings.roles.orchestrator && settings.models[tier] !== settings.models[settings.roles.orchestrator]);
       if (!newTier) throw new Error("the default settings hold no tier with a model other than the orchestrator's");
-      await saveSettings(repo, { roles: { orchestrator: newTier } });
+      commitSettings(repo, { roles: { orchestrator: newTier } });
       process.env.FAKE_ORCHESTRATION = "orchestrated";
       await callAction("waves.retry", { id: wave.id }, { cwd: repo });
       await until(() => orchestratorSessions(wave.id).length === 2, 60_000);
@@ -133,7 +133,7 @@ describe("waves", () => {
       const settings = resolveSettings([await loadSettings(repo)]);
       const newTier = WAVE_TIERS.find((tier) => tier !== settings.roles.orchestrator && settings.models[tier] !== settings.models[settings.roles.orchestrator]);
       if (!newTier) throw new Error("the default settings hold no tier with a model other than the orchestrator's");
-      await saveSettings(repo, { roles: { orchestrator: newTier } });
+      commitSettings(repo, { roles: { orchestrator: newTier } });
       process.env.FAKE_ORCHESTRATION = "orchestrated";
       await callAction("waves.retry", { id: wave.id }, { cwd: repo });
       await until(() => orchestratorSessions(wave.id).length === 2, 60_000);

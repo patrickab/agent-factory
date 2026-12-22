@@ -6,7 +6,7 @@
       "name": "agent-factory",
       "dependencies": {
         "@earendil-works/pi-schema": "1.10.0",
-        "harness-bridge": "git+ssh://git@github.com/patrickab/harness-bridge.git#50df860128d4d3e12bd73af4a8af493f218cd16d",
+        "harness-bridge": "git+ssh://git@github.com/patrickab/harness-bridge.git#b25377301c78e86ac90f260a4c7e5565c95628e4",
         "memory-store": "github:patrickab/memory-store#fbb9210e5f1fa94f8f095c8eceb555ff279a4559",
         "repo-map": "github:patrickab/repo-map#0ac8de53159717e30792a3a4f594bb5ef7f6c203",
       },
@@ -240,7 +240,7 @@
 
     "graceful-fs": ["graceful-fs@4.2.12", "", {}, "sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw=="],
 
-    "harness-bridge": ["harness-bridge@git+ssh://git@github.com/patrickab/harness-bridge.git#50df860128d4d3e12bd73af4a8af493f218cd16d", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.3" } }, "50df860128d4d3e12bd73af4a8af493f218cd16d"],
+    "harness-bridge": ["harness-bridge@git+ssh://git@github.com/patrickab/harness-bridge.git#b25377301c78e86ac90f260a4c7e5565c95628e4", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.3" } }, "b25377301c78e86ac90f260a4c7e5565c95628e4"],
 
     "has-symbols": ["has-symbols@1.1.0", "", {}, "sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ=="],
 

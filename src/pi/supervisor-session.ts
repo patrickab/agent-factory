@@ -75,7 +75,7 @@ export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker):
   // Inside a factory pi this module is the coder kinds' variant: factory-agent.ts records their failures.
   if (!isFactoryPi()) recordToolFailures(pi, async () => ({ role: "supervisor", plan: null }));
   pi.registerCommand("factory-defaults", {
-    description: "The repository's model tiers and the tier of each role: show, pick a model or a tier",
+    description: "The repository's model tiers and the tier of each role, and where each comes from",
     handler: (_args, ctx) => defaultsCommand(ctx),
   });
 

@@ -3,8 +3,6 @@
  * The areas' tests: `actions-tasks.test.ts`, `actions-waves.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { openBrainstorm } from "./plan/brainstorm.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, failure, fakeRecord, ID_1, ID_2, makeRepo, useCoreFixture } from "./task/core-test-kit.ts";
@@ -41,13 +39,6 @@ describe("callAction", () => {
   test("not_found: an unknown id, a path outside git", async () => {
     await expectError(callAction("tasks.get", { id: "zz" }), "not_found");
     await expectError(callAction("branches.list", {}, { cwd: caseDir }), "not_found");
-  });
-
-  test("failed: a stored settings file that does not parse", async () => {
-    const repo = makeRepo();
-    await callAction("repos.add", { repo });
-    writeFileSync(join(caseDir, "agent", "factory", "repos", `${encodeURIComponent(repo)}.yaml`), "merge: [\n");
-    await expectError(callAction("settings.get", { repo }), "failed");
   });
 
   test("a Log's MemoryStoreError becomes a FactoryError with its code and message", async () => {

@@ -1,39 +1,29 @@
 /** The settings namespace's actions (`actions-settings.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect, test } from "bun:test";
 import { callAction } from "../core.ts";
-import { expectError, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
-import { MAX_ROUNDS_LIMIT } from "../base/settings.ts";
+import { commitSettings, expectError, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import { listTasks } from "../task/tasks.ts";
 
 useCoreFixture();
 
 describe("models", () => {
-  test("a model not on the list: settings.set and tasks.start (stored or override) are refused", async () => {
+  test("a model not on the list: tasks.start (committed or override) is refused", async () => {
     const repo = makeRepo();
-    await expectError(callAction("settings.set", { repo, settings: { models: { big: "a/b", huge: "z/z" } } }), "refused");
-    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { models: { big: "q/q" } } }, { cwd: repo }), "refused");
-    await callAction("settings.set", { repo, settings: { models: { big: "c/d" } } });
+    commitSettings(repo, { models: { big: "c/d" } });
     await callAction("models.set", { models: ["a/b"] });
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { models: { big: "q/q" } } }, { cwd: repo }), "refused");
     await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: repo }), "refused");
     expect(await listTasks()).toEqual([]);
   });
 });
 
 describe("settings", () => {
-  test("settings.set stores over the defaults, settings.get reads it back; an invalid value changes nothing", async () => {
+  test("settings.get answers the settings committed on the default branch and where they come from; settings.set is refused", async () => {
     const repo = makeRepo();
-    const set = (await callAction("settings.set", { repo, settings: { fixMinors: false, preview: true } })) as { resolved: object };
-    expect(set.resolved).toMatchObject({ fixMinors: false, preview: true });
-    await expectError(callAction("settings.set", { repo, settings: { preview: "yes" } }), "invalid");
-    expect(await callAction("settings.get", { repo })).toMatchObject({ stored: { fixMinors: false, preview: true }, resolved: set.resolved });
-  });
-
-  test("settings.set refuses an unknown settings key and a maxRounds out of bounds, storing nothing", async () => {
-    const repo = makeRepo();
-    await callAction("repos.add", { repo });
-    for (const settings of [{ maxRounds: 3, colour: "red" }, { maxRounds: 0 }, { maxRounds: MAX_ROUNDS_LIMIT + 1 }]) {
-      await expectError(callAction("settings.set", { repo, settings }), "invalid");
-    }
-    expect((await callAction("settings.get", { repo })).stored).toEqual({});
+    commitSettings(repo, { maxRounds: 3 });
+    const answer = await callAction("settings.get", { repo });
+    expect(answer).toMatchObject({ stored: { maxRounds: 3 }, resolved: { maxRounds: 3, models: expect.any(Object), roles: expect.any(Object) }, defaults: { maxRounds: expect.any(Number) } });
+    expect(answer.source).toEqual({ path: "factory.yaml", branch: "main", commit: git(repo, "rev-parse", "main") });
+    await expectError(callAction("settings.set", { repo, settings: { maxRounds: 4 } }), "refused");
   });
 });

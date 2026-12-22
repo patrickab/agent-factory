@@ -51,15 +51,17 @@ describe("the wave runner", () => {
 describe("landFinishedPlan and the plan's minor findings", () => {
   const minor = (waveId: string, text: string): Point => ({ id: text, kind: "minor", state: "open", text, file: "a.ts", line: 1, waveId, wave: "p/specification-1", task: "a", why: null });
 
-  /** An approved plan `p` whose only wave merged and left two open minor points. */
-  async function endedPlan(name: string): Promise<{ repo: string; store: string; waveId: string }> {
+  const FIX_MINORS_OFF = "gates: []\nsettings:\n  fixMinors: false\n";
+
+  /** An approved plan `p` whose only wave merged and left two open minor points; `config` is its repo's first `factory.yaml`. */
+  async function endedPlan(name: string, config = "gates: []\n"): Promise<{ repo: string; store: string; waveId: string }> {
     process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
     const repo = join(caseDir, name);
     mkdirSync(repo);
     git(repo, "init", "--quiet", "-b", "main");
     mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
     writeFileSync(join(caseDir, "agent", "factory", "models.yaml"), Bun.YAML.stringify(Object.values(loadDefaults().models)));
-    commit(repo, "factory.yaml", "gates: []\n", "init");
+    commit(repo, "factory.yaml", config, "init");
     await callAction("repos.add", {}, { cwd: repo });
     const brainstorm = await openBrainstorm(repo);
     await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: a", today: [], requirements: ["REQ a"], constraints: [] }, "user");
@@ -96,8 +98,7 @@ describe("landFinishedPlan and the plan's minor findings", () => {
   });
 
   test("with fixMinors off an ended plan lands without a minors wave", async () => {
-    const { repo, store, waveId } = await endedPlan("no-minors");
-    await callAction("settings.set", { repo, settings: { fixMinors: false } });
+    const { repo, store, waveId } = await endedPlan("no-minors", FIX_MINORS_OFF);
     await land(waveId);
     expect(await isPlanLanded(store)).toBe(true);
     expect(await minorsWaves(repo)).toEqual([]);
@@ -105,9 +106,7 @@ describe("landFinishedPlan and the plan's minor findings", () => {
 
   /** The plan `p` ended without open minor points. */
   async function endedPlanWithoutMinors(name: string): Promise<{ repo: string; store: string; waveId: string }> {
-    const ended = await endedPlan(name);
-    await callAction("settings.set", { repo: ended.repo, settings: { fixMinors: false } });
-    return ended;
+    return endedPlan(name, FIX_MINORS_OFF);
   }
 
   test("a finished plan lands once and records it", async () => {

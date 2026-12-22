@@ -18,7 +18,6 @@ import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { writeTask, type TaskRecord } from "../task/tasks.ts";
 import { lockFile } from "../base/lock.ts";
 import { recordScoutState, scoutDir, scoutLockPath, writeScoutDeclaration } from "../agents/scouts.ts";
-import { saveSettings } from "../base/settings.ts";
 import { appendArchitectEvent } from "../plan/architect.ts";
 import type { NewWaveEvent } from "../wave/wave-record.ts";
 import { appendWaveEvent, createWave, noteToSupervisor, waveLockPath } from "../wave/wave-store.ts";
@@ -343,7 +342,6 @@ describe("peer notes: what other sessions' work did on the repository", () => {
         appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "factory-merge", data: { ok: true, commit: "c".repeat(40), error: null, depsSynced: false, files: 1, config: false } })}\n`);
       },
     ],
-    ["the repository's settings changed", () => saveSettings(join(scratch, "repo"), { maxRounds: 3 }, "sess-A")],
     [
       "a contract the waves list changed",
       async () => {

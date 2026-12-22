@@ -11,10 +11,10 @@ import { startT3Server } from "../../node_modules/harness-bridge/test/support/t3
 import { toolServerPaths } from "../agents/tool-server.ts";
 import { TIERS, type StoredSettings } from "../answers.ts";
 import { lockHeld } from "../base/lock.ts";
-import { agentConfigPath, saveSettings } from "../base/settings.ts";
+import { agentConfigPath } from "../base/settings.ts";
 import { stopProcesses } from "../base/spawn.ts";
 import { callAction, type TaskView } from "../core.ts";
-import { caseDir, git, makeRepo, recordOf, runnerEnded, until, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, commitSettings, git, makeRepo, recordOf, runnerEnded, until, useCoreFixture } from "./core-test-kit.ts";
 import { OUTPUT_LIMIT_REASON } from "./output-limits.ts";
 import { lastFactoryState } from "./session-inbox.ts";
 import { isResting } from "./state.ts";
@@ -42,7 +42,7 @@ async function restedThreadTask(request: string, settings: StoredSettings): Prom
     const modelsPath = join(caseDir, "agent", "factory", "models.yaml");
     writeFileSync(modelsPath, Bun.YAML.stringify([...(Bun.YAML.parse(readFileSync(modelsPath, "utf8")) as string[]), FAKE_PI_MODEL_ID]));
     const repo = makeRepo();
-    await saveSettings(repo, { models: Object.fromEntries(TIERS.map((tier) => [tier, FAKE_PI_MODEL_ID])), ...settings });
+    commitSettings(repo, { models: Object.fromEntries(TIERS.map((tier) => [tier, FAKE_PI_MODEL_ID])), ...settings });
     const record: TaskRecord = await recordOf((await callAction("tasks.start", { title: "feat: add b", request }, { cwd: repo })) as TaskView);
     const restingState = async () => {
       const last = await lastFactoryState(record.sessionDir, record.sessionId);

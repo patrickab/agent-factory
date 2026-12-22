@@ -1,19 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ModelRole, StoredSettings, TaskRole, Tier } from "../answers.ts";
-import { agentConfig, checkSettings, factoryExtensions, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, taskCoderTier } from "./settings.ts";
+import { agentConfig, checkSettings, committedSettings, factoryExtensions, loadDefaults, registeredRepos, registerRepo, resolveSettings, roleModel, taskCoderTier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
-import { restoreEnv } from "../task/core-test-kit.ts";
+import { commitSettings, git, GIT_ENV, restoreEnv } from "../task/core-test-kit.ts";
 
-const REPO = "/home/someone/git/project";
 let agentDir: string;
 const savedEnv = { ...process.env };
 
 beforeEach(async () => {
   agentDir = await mkdtemp(join(tmpdir(), "factory-settings-"));
-  process.env.PI_CODING_AGENT_DIR = agentDir;
+  Object.assign(process.env, GIT_ENV, { PI_CODING_AGENT_DIR: agentDir });
 });
 
 afterEach(async () => {
@@ -21,24 +20,69 @@ afterEach(async () => {
   await rm(agentDir, { recursive: true, force: true });
 });
 
-const settingsPath = () => join(agentDir, "factory", "repos", `${encodeURIComponent(REPO)}.yaml`);
+/** A repo in the test's dir with one commit on `branch`, checked out. */
+async function makeRepo(branch = "main"): Promise<string> {
+  const repo = join(agentDir, "repo");
+  await mkdir(repo);
+  git(repo, "init", "--quiet", "-b", branch);
+  await writeFile(join(repo, "factory.yaml"), "gates: []\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "init");
+  return repo;
+}
 
-test("an invalid settings file throws naming the file and the key", async () => {
+test("a settings change on another branch or in the working tree does not count; merged into the default branch it does", async () => {
+  const repo = await makeRepo();
+  commitSettings(repo, { maxRounds: 3 });
+  git(repo, "checkout", "--quiet", "-b", "feature");
+  await writeFile(join(repo, "factory.yaml"), "settings:\n  maxRounds: 5\n");
+  git(repo, "commit", "--quiet", "-am", "feature settings");
+  git(repo, "checkout", "--quiet", "main");
+  await writeFile(join(repo, "factory.yaml"), "settings:\n  maxRounds: 7\n");
+
+  expect(await committedSettings(repo)).toEqual({ stored: { maxRounds: 3 }, source: { path: "factory.yaml", branch: "main", commit: git(repo, "rev-parse", "main") } });
+  git(repo, "checkout", "--quiet", "factory.yaml");
+  git(repo, "merge", "--quiet", "feature");
+  expect((await committedSettings(repo)).stored).toEqual({ maxRounds: 5 });
+});
+
+test("the default branch is the one origin/HEAD names, else main, else master; none or no factory.yaml: every value its default", async () => {
+  const repo = await makeRepo("dev");
+  await writeFile(join(repo, "factory.yaml"), "settings:\n  maxRounds: 4\n");
+  git(repo, "commit", "--quiet", "-am", "settings");
+  expect(await committedSettings(repo)).toEqual({ stored: {}, source: null });
+
+  git(repo, "update-ref", "refs/remotes/origin/dev", "HEAD");
+  git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev");
+  git(repo, "branch", "--quiet", "-m", "dev", "work");
+  expect(await committedSettings(repo)).toMatchObject({ stored: { maxRounds: 4 }, source: { branch: "dev" } });
+
+  git(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+  git(repo, "checkout", "--quiet", "-b", "master");
+  expect(await committedSettings(repo)).toMatchObject({ stored: { maxRounds: 4 }, source: { branch: "master" } });
+
+  git(repo, "rm", "--quiet", "factory.yaml");
+  git(repo, "commit", "--quiet", "-m", "no config");
+  expect(await committedSettings(repo)).toEqual({ stored: {}, source: null });
+});
+
+test("a committed settings section with an unknown key or a value outside its schema is invalid, naming the key", async () => {
+  const repo = await makeRepo();
   const invalid: [string, string][] = [
-    ["merge: [\n", ""],
-    ["- 1\n", ""],
-    ["maxRounds: 21\n", "maxRounds"],
-    ["maxRounds: 1.5\n", "maxRounds"],
-    ["models:\n  big: sonnet\n", "models.big"],
-    ["preview: 1\n", "preview"],
-    ["fixMinors: yes\n", "fixMinors"],
+    ["colour: red", "colour"],
+    ["maxRounds: 21", "maxRounds"],
+    ["maxRounds: 1.5", "maxRounds"],
+    ["models:\n    big: sonnet", "models.big"],
+    ["preview: 1", "preview"],
+    ["fixMinors: yes", "fixMinors"],
   ];
-  await mkdir(dirname(settingsPath()), { recursive: true });
-  for (const [text, key] of invalid) {
-    await writeFile(settingsPath(), text);
-    const error = (await loadSettings(REPO).then(() => undefined, (caught: unknown) => caught)) as Error;
-    expect(error.message).toContain(settingsPath());
-    expect(error.message).toContain(key);
+  for (const [section, key] of invalid) {
+    await writeFile(join(repo, "factory.yaml"), `settings:\n  ${section}\n`);
+    git(repo, "commit", "--quiet", "-am", key);
+    const error = await committedSettings(repo).then(() => undefined, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(FactoryError);
+    expect((error as FactoryError).code).toBe("invalid");
+    expect((error as FactoryError).message).toContain(key);
   }
 });
 
@@ -74,25 +118,13 @@ test("taskCoderTier: a tasks.start tier is one of its role's tiers, roles.coder 
     else expect(resolved.models[taskCoderTier(resolved, role, tier)]).toBe(model);
   }
   expect(resolved.models[taskCoderTier(resolved, "documenter")]).toBe("s/big");
-  expect(() => checkSettings({ roles: { coder: ["mini"] } }, "repo")).toThrow(FactoryError);
-  expect(() => checkSettings({ roles: { scout: "mini" } }, "repo")).toThrow(FactoryError);
+  expect(() => checkSettings({ roles: { coder: ["mini"] } })).toThrow(FactoryError);
+  expect(() => checkSettings({ roles: { scout: "mini" } })).toThrow(FactoryError);
 });
 
-test("two concurrent saves leave one valid file; repos differing only in / and - have their own", async () => {
-  const first: StoredSettings = { fixMinors: false, maxRounds: 3 };
-  const second: StoredSettings = { maxRounds: 7 };
-  await Promise.all([saveSettings(REPO, first), saveSettings(REPO, second)]);
-  expect([first, second]).toContainEqual(await loadSettings(REPO));
-  expect(await readdir(dirname(settingsPath()))).toEqual([`${encodeURIComponent(REPO)}.yaml`]);
-  await saveSettings("/a/b-c", { fixMinors: false });
-  expect(await loadSettings("/a-b/c")).toEqual({});
-  expect(await loadSettings("/a/b-c")).toEqual({ fixMinors: false });
-});
-
-test("a stored file with the removed keys merge, review and squash loads, those keys dropped, the others kept", async () => {
-  await mkdir(dirname(settingsPath()), { recursive: true });
-  await writeFile(settingsPath(), "merge: review\nreview: true\nmaxRounds: 4\nsquash: true\n");
-  expect(await loadSettings(REPO)).toEqual({ maxRounds: 4 });
+test("repositories differing only in / and - are registered apart", async () => {
+  await Promise.all([registerRepo("/a/b-c"), registerRepo("/a-b/c"), registerRepo("/a/b-c")]);
+  expect(await registeredRepos()).toEqual(["/a-b/c", "/a/b-c"]);
 });
 
 const agentsPath = () => join(agentDir, "factory", "agents.yaml");

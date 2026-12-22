@@ -352,7 +352,7 @@ export function pendingNotices(
 }
 
 /** One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session. */
-export function peerNote(origin: string, event: string, line: string): Notice {
+function peerNote(origin: string, event: string, line: string): Notice {
   return notice(`peer:${origin}:${event}`, origin, line, () => card("action", "quiet", line));
 }
 
