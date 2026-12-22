@@ -74,6 +74,7 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict; a JSON object
  *   there is orchestration_done's params (`{summary, deviations, owner_changes, breaking, follow_ups, limits}`, entries
  *   `{text, audience}` or a plain string as internal), emitted as the closing the real tool gives for them
+ * - committer: answers `$FAKE_COMMIT_ANSWER` as its one message (default a valid commit message), costing 0.05
  * - architect: notes `architecting` with its prompt; with `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done: {decisions, specifications}}`) it runs
  *   the real `contract_write` per item and the real `architect_done` with `done`, emitting that call's
  *   `tool_execution_end`
@@ -248,6 +249,7 @@ const playRole = async (role, prompt, values, session) => {
   if (playRateLimit(role, values, session)) return;
   if (role === "scout") return playScout(prompt, values, session);
   if (role === "architect") return playArchitect(prompt, values, session);
+  if (role === "committer") return message(values.FAKE_COMMIT_ANSWER ?? "feat: fake change\\n\\n- one fake line", 0.05);
   return playReviewer(prompt, values, role, session);
 };
 

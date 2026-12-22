@@ -19,6 +19,7 @@ import {
   MAP_READ_LINE,
   PROMPT_ARCHITECT,
   PROMPT_CODER,
+  PROMPT_COMMITTER,
   PROMPT_DOCUMENTER,
   PROMPT_FAST_LANE,
   PROMPT_ORCHESTRATOR,
@@ -44,7 +45,7 @@ export interface RoleTools {
 /**
  * - `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as
  * - `firstMessages`: the first message per context role: the role's own, plus a message kind where it differs
- * - `extension`: the factory extension module `pi/factory-agent.ts` runs for the role
+ * - `extension`: the factory extension module `pi/factory-agent.ts` runs for the role; absent: the role has no factory tool
  * - `planValue`: the agent value naming the role's plan store; without one, a coder kind's plan is its task's
  */
 export interface RoleRow {
@@ -52,7 +53,7 @@ export interface RoleRow {
   fastSystem?: readonly ContextPart[];
   firstMessages: Readonly<Record<string, readonly ContextPart[]>>;
   tools: RoleTools;
-  extension: string;
+  extension?: string;
   planValue?: string;
 }
 
@@ -83,6 +84,8 @@ const ORCHESTRATOR_TOOLS = {
   factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
   otherTools: [...READING_AND_BASH_TOOLS, ...PRUNING_TOOLS],
 } satisfies RoleTools;
+// The diff is in its prompt: it only reads, and has no shell
+const COMMITTER_TOOLS = { actions: [], factoryTools: [], otherTools: ["read", "grep", "find", "ls"] } satisfies RoleTools;
 const ARCHITECT_TOOLS = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 const REVIEWER_TOOLS = {
   actions: ["waves.table", "insights"] as const,
@@ -202,6 +205,11 @@ export const ROLES = {
     extension: REVIEWER_EXTENSION,
     planValue: "FACTORY_ARCHITECT_PLAN",
   },
+  committer: {
+    system: [PROMPT_COMMITTER],
+    firstMessages: { committer: [{ input: "diff", heading: "## The change" }, { input: "instruction" }] },
+    tools: COMMITTER_TOOLS,
+  },
 } satisfies Record<string, RoleRow>;
 
 export type AgentRole = keyof typeof ROLES;
@@ -253,6 +261,13 @@ export const SUPERVISOR_TOOLS = {
     "scouts.get",
     "release.status",
     "release.promote",
+    "workspaces.open",
+    "workspaces.get",
+    "workspaces.list",
+    "workspaces.sync",
+    "workspaces.land",
+    "workspaces.review",
+    "workspaces.release",
   ] as const,
   factoryTools: ["factory", "scout", "brainstorm"],
   otherTools: "every-loaded",

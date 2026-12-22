@@ -5,7 +5,8 @@
  * or a hand-over, and each pokes the wave when it ends.
  * - The turn picked: a coder's open question, a ruling on a blocked task, the orchestrating turn (stage
  *   `orchestrating`, not while it awaits the supervisor's answer), a relay turn for anything untold (messages, contract
- *   changes, coders' handoffs: contract coder-handoffs, branch syncs with a message: contract target-sync)
+ *   changes, coders' handoffs: contract coder-handoffs, branch syncs with a message: contract target-sync); none when
+ *   the recorded stage left the look's (a turn that ended during the look blocked the wave)
  * - The wave reviews only once no background job runs and nothing is untold: its orchestrator may still add tasks
  * - An answer that reaches a coder records the coder's `answer_wait` span (contract run-facts) from its `waiting_answer` state on
  * The runner entry hands down the `factory` tool, the plan's document and `orchestration_done`'s effect on a thread's
@@ -132,7 +133,9 @@ const turnDeps = (id: string, recordClosing: RecordClosing): TurnDeps => ({ canc
 /** The orchestrator turn due on an orchestrated wave, null when none is. */
 async function dueOrchestratorTurn(fold: WaveFold, states: TaskStates, views: ReadonlyMap<string, TaskView>, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf, recordClosing: RecordClosing): Promise<TurnJob | null> {
   if (fold.goal === undefined) return null;
-  const { events } = await readWave(fold.id);
+  const { fold: now, events } = await readWave(fold.id);
+  // A turn that ended during this look may have moved the stage (blocked the wave): no turn on the look's stale stage.
+  if (now.stage !== fold.stage) return null;
   const deps = turnDeps(fold.id, recordClosing);
   return questionTurn(fold, views, events, callTool, deps) ?? rulingTurn(fold, views, events, recordClosing) ?? orchestratingTurn(fold, events, planDocumentOf, deps) ?? (await relayTurn(fold, states, events, deps));
 }

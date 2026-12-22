@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import { procStart } from "../base/lock.ts";
-import { acquireSlot, lookPiSlots, type SlotLease, type SlotOwner } from "./pi-slots.ts";
+import { acquireSlot, lookPiSlots, pinnedSlot, pinSlot, unpinSlot, type PiSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { detachOrphanedBranch } from "../wave/wave-cancel.ts";
 import { writeTask } from "../task/tasks.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
@@ -22,6 +22,17 @@ function commit(repo: string, file: string): string {
 async function acquire(repo: string, owner: SlotOwner): Promise<SlotLease | null> {
   return await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: never, saveDeadHolderWork: saveDeadTaskWork });
 }
+
+/** One look at the pool: null when the acquire would have to queue. */
+async function acquireAtOnce(repo: string, owner: SlotOwner, child = false): Promise<SlotLease | null> {
+  return await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, child, stop: () => true, saveDeadHolderWork: saveDeadTaskWork });
+}
+
+async function pin(repo: string, owner: SlotOwner): Promise<PiSlot | null> {
+  return await pinSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, saveDeadHolderWork: saveDeadTaskWork });
+}
+
+const workspace: SlotOwner = { kind: "workspace", id: "ws1" };
 
 describe("acquireSlot on temp git repositories", () => {
   test("a released slot of the repository is reused at the new commit", async () => {
@@ -95,6 +106,51 @@ describe("acquireSlot on temp git repositories", () => {
     rmSync(lease.slot.dir, { recursive: true, force: true });
 
     await detachOrphanedBranch(repo, git(repo, "rev-parse", "--abbrev-ref", "HEAD"));
+  });
+
+  test("a pinned slot is neither leased, evicted nor removed by later acquires at the cap", async () => {
+    process.env.FACTORY_PI_SLOTS = "1";
+    const repoA = makeRepo(true, "a");
+    const repoB = makeRepo(true, "b");
+    const pinned = (await pin(repoA, workspace))!;
+    writeFileSync(join(pinned.dir, "open-work.txt"), "work");
+
+    expect(await acquireAtOnce(repoA, { kind: "task", id: "t1" })).toBeNull();
+    expect(await acquireAtOnce(repoB, { kind: "task", id: "t2" })).toBeNull();
+    const child = (await acquireAtOnce(repoA, { kind: "scout", id: "s1" }, true))!;
+    await child.release();
+
+    expect(child.slot.id).not.toBe(pinned.id);
+    expect(await pinnedSlot(workspace)).toEqual(pinned);
+    expect(existsSync(join(pinned.dir, "open-work.txt"))).toBe(true);
+    expect((await lookPiSlots()).slots.map(({ slot, owner }) => ({ id: slot.id, owner }))).toEqual([{ id: pinned.id, owner: workspace }]);
+  });
+
+  test("pinSlot answers null when every slot within the cap is held or pinned", async () => {
+    process.env.FACTORY_PI_SLOTS = "2";
+    const repo = makeRepo(true, "a");
+    await pin(repo, workspace);
+    const holder = (await acquire(repo, { kind: "task", id: "t1" }))!;
+
+    expect(await pin(repo, { kind: "workspace", id: "ws2" })).toBeNull();
+    expect(await pinnedSlot({ kind: "workspace", id: "ws2" })).toBeNull();
+    expect((await lookPiSlots()).slots).toHaveLength(2);
+    await holder.release();
+  });
+
+  test("unpinSlot frees the slot for the next acquire and is a no-op without a pin", async () => {
+    process.env.FACTORY_PI_SLOTS = "1";
+    const repo = makeRepo(true, "a");
+    await unpinSlot(workspace);
+    const pinned = (await pin(repo, workspace))!;
+
+    await unpinSlot(workspace);
+    await unpinSlot(workspace);
+
+    expect(await pinnedSlot(workspace)).toBeNull();
+    const lease = (await acquireAtOnce(repo, { kind: "task", id: "t1" }))!;
+    expect(lease.slot).toEqual(pinned);
+    await lease.release();
   });
 
   test("a dead task holder's work is committed on its branch before another owner gets the slot", async () => {

@@ -2,7 +2,7 @@
  * The factory's own prompt fragments, one constant each: its rules and fixed texts per role. Which role gets which,
  * in which order, is declared in the role table (`agent-roles.ts`); the owner's fragments are configured files
  * (`agentConfig().prompts`) that `compose` puts first.
- * - The read-only roles' fixed prompts (scout, reviewer, orchestrator, architect) and their shell rules live in their
+ * - The read-only roles' fixed prompts (scout, reviewer, orchestrator, architect, committer) and their shell rules live in their
  *   role files (`roles/`): a t3 thread gets them from there (`role-child.ts`), the Pi path reads the same text here
  * - A child starts with `--no-context-files`: Pi's own discovery gives every role the whole global prompt, the part
  *   written for a user too. So a role reads exactly its declared fragments, and the repository's `AGENTS.md` reaches it
@@ -98,6 +98,9 @@ export const PROMPT_ORCHESTRATOR = roleFileBody("orchestrator");
 
 // The architect (src/plan/architect.ts; owner decision 2026-12-01: tier big, thinking medium, its inputs injected into its brief).
 export const PROMPT_ARCHITECT = roleFileBody("architect");
+
+/** The commit-message writer's role (`task/commit-writer.ts`). */
+export const PROMPT_COMMITTER = roleFileBody("committer");
 
 /** The scout's role, how it works and its report's shape. */
 export const PROMPT_SCOUT = roleFileBody("scout");

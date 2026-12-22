@@ -47,7 +47,8 @@ export type ContextInput =
   | "paths"
   | "concern"
   | "questions"
-  | "budget";
+  | "budget"
+  | "diff";
 
 export type ContextPart =
   | string
@@ -127,7 +128,7 @@ export function factParts(parts: readonly ContextPartRecord[]): PromptPartInput[
 }
 
 /** The texts of the read-only role files (`roles/`), which a thread gets as its system prompt. */
-const ROLE_FILE_TEXTS: ReadonlySet<string> = new Set([prompts.PROMPT_SCOUT, prompts.PROMPT_REVIEWER, prompts.PROMPT_ORCHESTRATOR, prompts.PROMPT_ARCHITECT, prompts.PROMPT_READ_ONLY_SHELL]);
+const ROLE_FILE_TEXTS: ReadonlySet<string> = new Set([prompts.PROMPT_SCOUT, prompts.PROMPT_REVIEWER, prompts.PROMPT_ORCHESTRATOR, prompts.PROMPT_ARCHITECT, prompts.PROMPT_COMMITTER, prompts.PROMPT_READ_ONLY_SHELL]);
 
 /** The system parts of `parts` that are not role file text, joined: a thread's first-turn briefing; empty when none. */
 export function threadBriefing(parts: readonly ContextPartRecord[]): string {

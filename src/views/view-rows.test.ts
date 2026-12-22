@@ -1,8 +1,8 @@
 /** The factory tree and the agents table (`view-rows.ts`) over the view fixtures. */
 import { describe, expect, test } from "bun:test";
-import type { AgentRow, BrainstormLook, FactoryTree, TreeRow, WaveView } from "../answers.ts";
+import type { AgentRow, BrainstormLook, FactoryTree, TreeRow, WaveView, WorkspaceView } from "../answers.ts";
 import type { MapReport } from "../agents/map-use.ts";
-import { agent, EMPTY_TABLE, NOW, PLAN, planView, wave, waveFold, waveLook, waveTask } from "./view-fixtures.ts";
+import { agent, EMPTY_TABLE, NOW, PLAN, planView, wave, waveFold, waveLook, waveTask, workspace } from "./view-fixtures.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type PlanIdentity, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 const MINUTE = 60_000;
@@ -24,7 +24,7 @@ function allRows(rows: readonly TreeRow[]): TreeRow[] {
 const ownPlan = (store: string): PlanIdentity => ({ key: store, name: store.slice(store.indexOf("/") + 1) });
 const PLAN_STORES = [PLAN, "app/p", "bot/p", ...Array.from({ length: 12 }, (_, index) => `app/p${index + 1}`)];
 const OWN_PLANS = Object.fromEntries(PLAN_STORES.map((store) => [store, ownPlan(store)]));
-const empty: TreeInput = { waves: [], ended: [], unknown: [], plans: [], maps: {}, planIdentities: OWN_PLANS, others: [], brainstorm: null, window: LISTED_WINDOW, at: NOW };
+const empty: TreeInput = { waves: [], ended: [], unknown: [], plans: [], maps: {}, planIdentities: OWN_PLANS, others: [], brainstorm: null, workspaces: [], window: LISTED_WINDOW, at: NOW };
 const GROUPS = ["now", "plans", "history"] as const;
 
 /** Every row of every group. */
@@ -205,6 +205,29 @@ describe("factoryTree rows", () => {
     expect(tree.now.map((row) => row.id)).toEqual([`now/wave:${waveId(4)}`, `now/wave:${waveId(1)}`]);
     expect(tree.plans.map((row) => row.id)).toEqual([`plans/wave:${waveId(4)}`, `plans/wave:${waveId(1)}`, `plans/wave:${waveId(2)}`]);
     expect(treeRows(tree).filter((row) => row.kind !== "why" && row.type === null)).toEqual([]);
+  });
+
+  test("an open workspace is a row of now with its title, state, cost and branch; a conflict or refused landing needs attention", () => {
+    const open = workspace({ id: "w-open", lastLand: null, title: "fix(login): the form" });
+    const cases: [string, WorkspaceView, string][] = [
+      ["open", open, "waiting"],
+      ["landing", { ...open, state: "landing" }, "working"],
+      ["reviewing", { ...open, state: "reviewing" }, "working"],
+      ["in conflict", { ...open, state: "conflict", conflict: { files: ["src/login.ts"], target: "master" } }, "attention"],
+      ["refused at its landing", { ...open, lastLand: { ok: false, reason: "gates", detail: "bun run types failed" } }, "attention"],
+    ];
+    for (const [name, each, mark] of cases) {
+      const tree = factoryTree({ ...empty, workspaces: [each] }, NOW);
+      expect(placesOf(tree, "workspace:w-open"), name).toEqual(["now/workspace:w-open"]);
+      expect(tree.now[0], name).toMatchObject({ kind: "workspace", prefix: "fix(login)", description: "the form", status: each.state, mark, cost: each.cost, facts: [each.branch] });
+    }
+  });
+
+  test("workspaces add their rows to now and leave the rest of the tree as it is", () => {
+    const input: TreeInput = { ...empty, waves: [look(1, "m/b")], others: [outsideTask("t", "running")] };
+    const withWorkspace = factoryTree({ ...input, workspaces: [workspace()] }, NOW);
+    const withoutWorkspaceRows = { ...withWorkspace, now: withWorkspace.now.filter((row) => row.kind !== "workspace") };
+    expect(withoutWorkspaceRows).toEqual(factoryTree(input, NOW));
   });
 
 });

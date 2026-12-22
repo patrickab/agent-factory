@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, expectError, git, makeRepo, testPath, useCoreFixture } from "../task/core-test-kit.ts";
-import { prepareSlotFolder, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
+import { prepareSlotFolder, refreshSlotPackages, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
 
 useCoreFixture();
 
@@ -87,6 +87,61 @@ function withFakeAgentSubvol(): void {
   chmodSync(join(bin, "agent-subvol"), 0o755);
   process.env.PATH = `${bin}:${testPath}`;
 }
+
+/** A repository whose after_create hook touches `HOOK_MARKER` and whose root lockfile and primary node_modules are at v1. */
+function packagesRepo(): { repo: string; commit: string } {
+  const repo = makeRepo(false);
+  writeFileSync(join(repo, "factory.yaml"), `gates: []\nhooks:\n  after_create:\n    - [sh, -c, "touch ${HOOK_MARKER}"]\n`);
+  writeFileSync(join(repo, ".gitignore"), `node_modules\n${HOOK_MARKER}\n`);
+  writeFileSync(join(repo, "bun.lock"), "v1\n");
+  const commit = commitAll(repo, "lock v1");
+  mkdirSync(join(repo, "node_modules"));
+  writeFileSync(join(repo, "node_modules", "version"), "v1\n");
+  return { repo, commit };
+}
+
+describe("refreshSlotPackages with stand-ins of the agent-subvol CLI", () => {
+  test("a prepared folder whose lockfile changed gets that package directory reinstalled, an unchanged one nothing", async () => {
+    withFakeAgentSubvol();
+    const { repo, commit } = packagesRepo();
+    const dir = slotDir();
+    await prepareSlotFolder(repo, dir, { commit });
+    rmSync(join(dir, HOOK_MARKER));
+    const hookRan = (): boolean => existsSync(join(dir, HOOK_MARKER));
+
+    expect(await refreshSlotPackages(dir)).toEqual([]);
+    expect(hookRan()).toBe(false);
+
+    writeFileSync(join(dir, "bun.lock"), "v2\n");
+    writeFileSync(join(repo, "node_modules", "version"), "v2\n");
+    expect(await refreshSlotPackages(dir)).toEqual(["."]);
+    expect(readFileSync(join(dir, "node_modules", "version"), "utf8")).toBe("v2\n");
+    expect(hookRan()).toBe(true);
+
+    rmSync(join(dir, HOOK_MARKER));
+    expect(await refreshSlotPackages(dir)).toEqual([]);
+    expect(hookRan()).toBe(false);
+  });
+
+  test("a directory that is no slot folder answers [] and runs no hook", async () => {
+    withFakeAgentSubvol();
+    const { repo, commit } = packagesRepo();
+    const slot = slotDir();
+    await prepareSlotFolder(repo, slot, { commit });
+    rmSync(join(slot, HOOK_MARKER));
+    // A refresh that reached the enclosing slot folder would reinstall it
+    writeFileSync(join(slot, "bun.lock"), "v2\n");
+    const inside = join(slot, "sub");
+    const plain = join(caseDir, "plain");
+    mkdirSync(inside);
+    mkdirSync(plain);
+    for (const dir of [repo, inside, plain, join(caseDir, "missing")]) {
+      expect(await refreshSlotPackages(dir)).toEqual([]);
+      expect(existsSync(join(dir, HOOK_MARKER))).toBe(false);
+    }
+    expect(existsSync(join(slot, HOOK_MARKER))).toBe(false);
+  });
+});
 
 describe("prepareSlotFolder with stand-ins of the agent-subvol CLI", () => {
   test("node_modules follow the lockfile, after_create runs after each clone and not on a reused folder", async () => {

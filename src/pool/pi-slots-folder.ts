@@ -6,6 +6,8 @@
  * - `<git dir>/pi-slot.packages.json` records per package directory the lockfile hash its `node_modules` matches:
  *   a snapshot is cloned again once it differs from the checkout's lockfile; `hooks.after_create` runs after any clone,
  *   and in a new folder that cloned nothing
+ * - The record marks a slot folder: `refreshSlotPackages` (a gate run, a preview start) refreshes only a folder that
+ *   holds it, over the package directories it names, and with matching lockfiles installs nothing and runs no hook
  * - After every prepare, new or reused, `.deps/` holds exactly the links of the lease's dependencies (none without);
  *   the reset's `git clean` keeps `/.deps`, the links are replaced afterwards
  */
@@ -30,6 +32,8 @@ const PACKAGE_LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "pnpm-l
 const PACKAGES_RECORD = "pi-slot.packages.json";
 /** How deep agent-worktree looks for a `node_modules` below the primary checkout. */
 const PACKAGE_SEARCH_DEPTH = "4";
+/** Room for the three paths `git rev-parse` answers about a folder. */
+const REV_PARSE_STDOUT_CHARS = 16_000;
 
 /** Package directory (relative, "." for the root) to the sha1 of the lockfile its `node_modules` matches. */
 type PackagesRecord = Record<string, string>;
@@ -47,8 +51,17 @@ export async function prepareSlotFolder(repo: string, dir: string, checkout: Slo
   }
   await step("remove .venv", () => rm(join(dir, ".venv"), { recursive: true, force: true }));
   await step("agent-venv", () => createOverlayVenv(repo, dir));
-  await step("packages", () => refreshPackages(repo, dir, isNewFolder));
+  await step("packages", () => preparePackages(repo, dir, isNewFolder));
   await step("link dependencies", () => linkDependencies(dir, dependencies?.plan ?? "", dependencies?.dependencies ?? []));
+}
+
+/** Reinstalls the packages of the pi-slot folder `dir` whose lockfile differs from what its node_modules match; the package directories reinstalled (relative, "." the root). */
+export async function refreshSlotPackages(dir: string): Promise<string[]> {
+  const folder = await slotPackagesFolder(dir);
+  if (folder === null) return [];
+  const record = await readPackagesRecord(folder.recordPath);
+  const packageDirs = onPath("agent-subvol") === null ? [] : Object.keys(record);
+  return step("packages", () => refreshPackages(folder, record, packageDirs, false));
 }
 
 export async function removeSlotFolder(repo: string, dir: string): Promise<void> {
@@ -144,18 +157,48 @@ async function lockfileHash(packageDir: string): Promise<string> {
   return createHash("sha1").update(await readFile(lockfile)).digest("hex");
 }
 
-async function refreshPackages(repo: string, dir: string, isNewFolder: boolean): Promise<void> {
+/** A slot folder's primary checkout `repo`, the folder `dir` and where its packages record lives. */
+interface PackagesFolder {
+  repo: string;
+  dir: string;
+  recordPath: string;
+}
+
+/** `dir` as a slot folder: the top of a linked worktree whose git dir holds the packages record; null else. */
+async function slotPackagesFolder(dir: string): Promise<PackagesFolder | null> {
+  if (!existsSync(dir)) return null;
+  const argv = ["git", "rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir"];
+  const result = await runCommand(argv, { cwd: dir, maxStdoutChars: REV_PARSE_STDOUT_CHARS });
+  if (result.exitCode !== 0) return null;
+  const [topLevel, gitDir, commonDir] = result.stdout.trim().split("\n");
+  const recordPath = join(gitDir, PACKAGES_RECORD);
+  // A directory inside a slot folder shares its git dir: only the folder itself is refreshed
+  const isSlotFolder = resolve(topLevel) === realpathSync(dir) && existsSync(recordPath);
+  return isSlotFolder ? { repo: dirname(commonDir), dir, recordPath } : null;
+}
+
+async function readPackagesRecord(recordPath: string): Promise<PackagesRecord> {
+  return existsSync(recordPath) ? JSON.parse(await readFile(recordPath, "utf8")) : {};
+}
+
+async function preparePackages(repo: string, dir: string, isNewFolder: boolean): Promise<void> {
   const recordPath = join(await git(runCommand, dir, ["rev-parse", "--absolute-git-dir"]), PACKAGES_RECORD);
-  const record: PackagesRecord = existsSync(recordPath) ? JSON.parse(await readFile(recordPath, "utf8")) : {};
+  const record = await readPackagesRecord(recordPath);
   const packageDirs = onPath("agent-subvol") === null ? [] : await primaryPackageDirs(repo);
+  await refreshPackages({ repo, dir, recordPath }, record, packageDirs, isNewFolder);
+}
+
+/** Clones anew each package directory's `node_modules` that `record` says no longer matches its lockfile; the directories cloned. */
+async function refreshPackages(folder: PackagesFolder, record: PackagesRecord, packageDirs: readonly string[], isNewFolder: boolean): Promise<string[]> {
+  const { repo, dir, recordPath } = folder;
   const mismatched: string[] = [];
-  let isCloned = false;
+  const cloned: string[] = [];
   for (const packageDir of packageDirs) {
     if (!existsSync(join(dir, packageDir))) continue;
     const checkoutHash = await lockfileHash(join(dir, packageDir));
     const modules = join(dir, packageDir, "node_modules");
     if (!existsSync(modules) || record[packageDir] !== checkoutHash) {
-      isCloned = true;
+      cloned.push(packageDir);
       await cloneModules(join(repo, packageDir, "node_modules"), modules);
       record[packageDir] = await lockfileHash(join(repo, packageDir));
     }
@@ -163,11 +206,13 @@ async function refreshPackages(repo: string, dir: string, isNewFolder: boolean):
   }
   const isNothingCloned = Object.keys(record).length === 0;
   // A snapshot cloned from another directory depth keeps its relative `link:` symlinks broken: the hook must repair them
-  if (isCloned || mismatched.length > 0 || (isNewFolder && isNothingCloned)) {
+  const isHookDue = cloned.length > 0 || mismatched.length > 0 || (isNewFolder && isNothingCloned);
+  if (isHookDue) {
     await runAfterCreate(runCommand, dir);
     for (const packageDir of mismatched) record[packageDir] = await lockfileHash(join(dir, packageDir));
   }
-  await writeFile(recordPath, JSON.stringify(record));
+  if (isHookDue || !existsSync(recordPath)) await writeFile(recordPath, JSON.stringify(record));
+  return cloned;
 }
 
 /** Drops `modules` (a snapshot, or the plain directory `agent-subvol drop` leaves) and clones the primary's anew. */

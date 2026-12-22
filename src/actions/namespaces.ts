@@ -28,6 +28,7 @@ import { SCOUTS } from "./actions-scouts.ts";
 import { SETTINGS } from "./actions-settings.ts";
 import { TASKS } from "./actions-tasks.ts";
 import { WAVES } from "./actions-waves.ts";
+import { WORKSPACES } from "./actions-workspaces.ts";
 import { checked, errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "../base/util.ts";
 import type { LookedItems, Notice } from "../notify/notify.ts";
 import type { MessageSender } from "../wave/wave-task-steps.ts";
@@ -49,6 +50,7 @@ export const NAMESPACES = [
   PLANS,
   RELEASE,
   SCOUTS,
+  WORKSPACES,
 ] as const;
 
 /** The notices of each namespace's items in `looked` (by namespace name), in the namespaces' order. */

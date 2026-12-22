@@ -10,6 +10,9 @@
  *   `saveDeadHolderWork` (a task's: `saveDeadTaskWork` of `task/merge.ts`), so every acquirer passes it
  * - A new slot's state is written before its folder, so the folders never pass the cap; folders are prepared and removed
  *   only by `pi-slots-folder.ts`, preparation runs outside `pool.lock` while the lease is held
+ * - A pin (`pinSlot`) holds a slot for its owner without a living process: `pinned` in `slot.json`, its lease lock
+ *   freed. A pinned slot counts in the cap but is never chosen, evicted, reset, removed or saved as a dead holder's;
+ *   it is written and its lease unlocked under `pool.lock`, since a chooser reads the states before it takes a lease
  */
 import { createHash } from "node:crypto";
 import { totalmem } from "node:os";
@@ -32,7 +35,7 @@ export interface PiSlot {
 }
 
 export interface SlotOwner {
-  kind: "task" | "wave" | "plan" | "scout";
+  kind: "task" | "wave" | "plan" | "scout" | "workspace";
   id: string;
 }
 
@@ -51,13 +54,14 @@ export interface PiSlotsLook {
   waiting: SlotOwner[];
 }
 
-/** `slot.json`: the slot and its last owner; the owner holds it only while its lease is held. */
+/** `slot.json`: the slot and its last owner; the owner holds it while its lease is held or while it is `pinned`. */
 interface SlotState {
   id: string;
   repo: string;
   dir: string;
   owner: SlotOwner | null;
   lastUsedAt: string;
+  pinned?: boolean;
 }
 
 const GIB = 2 ** 30;
@@ -84,6 +88,10 @@ const leaseLock = (id: string): string => join(stateDir(id), "lease");
 function piSlot(state: SlotState): PiSlot {
   return { id: state.id, repo: state.repo, dir: state.dir, hostLock: join(stateDir(state.id), "host", "lock") };
 }
+
+const isPinned = (state: SlotState): boolean => state.pinned === true;
+const isPinnedTo = (state: SlotState, owner: SlotOwner): boolean =>
+  isPinned(state) && state.owner?.kind === owner.kind && state.owner.id === owner.id;
 
 async function readStates(): Promise<SlotState[]> {
   const keys = await readdir(poolDir()).catch(() => [] as string[]);
@@ -127,6 +135,37 @@ export async function acquireSlot(input: {
   return leased === null ? null : await prepareLeased(leased, input);
 }
 
+/** Leases a slot of `repo` at `checkout` at once and pins it to `owner`; null when no slot is free or evictable within the cap (never queues, never above the cap). */
+export async function pinSlot(input: {
+  repo: string;
+  checkout: SlotCheckout;
+  dependencies?: SlotDependencies;
+  owner: SlotOwner;
+  saveDeadHolderWork: SaveDeadHolderWork;
+}): Promise<PiSlot | null> {
+  const slots = slotPool();
+  const leased = await slots.withLock(() => chooseSlot(slots.size, resolve(input.repo), input, false));
+  if (leased === null) return null;
+  const { slot } = await prepareLeased(leased, input);
+  await slots.withLock(async () => {
+    await writeAtomic(stateFile(slot.id), JSON.stringify({ ...leased.state, pinned: true }));
+    await unlockFile(leaseLock(slot.id));
+  });
+  return slot;
+}
+
+/** The slot pinned to `owner`; null when none. */
+export async function pinnedSlot(owner: SlotOwner): Promise<PiSlot | null> {
+  const state = (await readStates()).find((candidate) => isPinnedTo(candidate, owner));
+  return state === undefined ? null : piSlot(state);
+}
+
+/** Frees the slot pinned to `owner` as a lease's release does (checkout detached, owner cleared, shrink to the cap); nothing when none is pinned. */
+export async function unpinSlot(owner: SlotOwner): Promise<void> {
+  const state = (await readStates()).find((candidate) => isPinnedTo(candidate, owner));
+  if (state !== undefined) await freeSlot(state);
+}
+
 /**
  * Under `pool.lock`: the slot this owner leases now (its lease taken, `slot.json` written), or null when it must queue.
  * A child gets a new slot above the cap instead of null.
@@ -139,8 +178,9 @@ async function chooseSlot(
 ): Promise<Leased | null> {
   const states = await readStates();
   const ofRepo = states.filter((state) => state.repo === repo);
-  const preferred = ofRepo.filter((state) => state.dir === prefer);
-  for (const state of [...preferred, ...ofRepo]) {
+  const unpinnedOfRepo = ofRepo.filter((state) => !isPinned(state));
+  const preferred = unpinnedOfRepo.filter((state) => state.dir === prefer);
+  for (const state of [...preferred, ...unpinnedOfRepo]) {
     if (await takeLease(state.id)) return { state: await writeLeased(state, owner), deadHolder: state.owner };
   }
   if (states.length >= cap) {
@@ -168,7 +208,7 @@ async function writeLeased(state: SlotState, owner: SlotOwner): Promise<SlotStat
 
 /** Evicts the least recently used free slot of any repository: whether one was free. */
 async function evictLeastRecentlyUsed(states: SlotState[], save: SaveDeadHolderWork): Promise<boolean> {
-  const oldestFirst = [...states].sort((a, b) => a.lastUsedAt.localeCompare(b.lastUsedAt));
+  const oldestFirst = states.filter((state) => !isPinned(state)).sort((a, b) => a.lastUsedAt.localeCompare(b.lastUsedAt));
   for (const state of oldestFirst) {
     if (!(await takeLease(state.id))) continue;
     try {
@@ -211,28 +251,36 @@ async function prepareLeased(
   const release = async (): Promise<void> => {
     if (isReleased) return;
     isReleased = true;
-    try {
-      try {
-        await git(runCommand, state.dir, ["checkout", "--quiet", "--detach"]);
-      } finally {
-        try {
-          await writeAtomic(stateFile(state.id), JSON.stringify({ ...state, owner: null, lastUsedAt: new Date().toISOString() }));
-        } finally {
-          await unlockFile(leaseLock(state.id));
-        }
-      }
-    } finally {
-      const slots = slotPool();
-      await slots.withLock(() => shrinkToCap(slots, state));
-    }
+    await freeSlot(state);
   };
   return { slot: piSlot(state), owner, release };
 }
 
+/** Detaches the slot's checkout, clears its owner and pin, unlocks its lease, then shrinks the pool to the cap. */
+async function freeSlot(state: SlotState): Promise<void> {
+  try {
+    try {
+      await git(runCommand, state.dir, ["checkout", "--quiet", "--detach"]);
+    } finally {
+      try {
+        const free: SlotState = { id: state.id, repo: state.repo, dir: state.dir, owner: null, lastUsedAt: new Date().toISOString() };
+        await writeAtomic(stateFile(state.id), JSON.stringify(free));
+      } finally {
+        await unlockFile(leaseLock(state.id));
+      }
+    }
+  } finally {
+    const slots = slotPool();
+    await slots.withLock(() => shrinkToCap(slots, state));
+  }
+}
+
 /** Under `pool.lock`: removes the freed slot while the pool holds more slots than the cap and nobody is queued. */
 async function shrinkToCap(slots: Pool<SlotOwner>, state: SlotState): Promise<void> {
-  const isAboveCap = (await readStates()).length > slots.size;
-  if (!isAboveCap || (await slots.look()).length > 0) return;
+  const states = await readStates();
+  const isAboveCap = states.length > slots.size;
+  const isPinnedSince = states.some((current) => current.id === state.id && isPinned(current));
+  if (!isAboveCap || isPinnedSince || (await slots.look()).length > 0) return;
   if (await takeLease(state.id)) await removeSlot(state);
 }
 
@@ -240,7 +288,10 @@ async function shrinkToCap(slots: Pool<SlotOwner>, state: SlotState): Promise<vo
 export async function lookPiSlots(): Promise<PiSlotsLook> {
   const states = await readStates();
   const slots = await Promise.all(
-    states.map(async (state) => ({ slot: piSlot(state), owner: (await lockHeld(leaseLock(state.id))) ? state.owner : null, lastUsedAt: state.lastUsedAt })),
+    states.map(async (state) => {
+      const isHeld = isPinned(state) || (await lockHeld(leaseLock(state.id)));
+      return { slot: piSlot(state), owner: isHeld ? state.owner : null, lastUsedAt: state.lastUsedAt };
+    }),
   );
   const slotsPool = slotPool();
   const waiting = (await slotsPool.look()).map((waiter) => waiter.owner);

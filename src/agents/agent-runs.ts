@@ -18,8 +18,8 @@ import type { AgentSession } from "./agent-contexts.ts";
 import { factoryHome } from "../base/settings.ts";
 import { FactoryError, ifMissing, readJsonl, writeAtomic } from "../base/util.ts";
 
-/** `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). */
-export type AgentCaller = { kind: "task" | "wave" | "plan" | "session"; id: string | null };
+/** `id`: the task's, the wave's, the session's, the plan's store or the workspace's (null for a caller without one: the CLI). */
+export type AgentCaller = { kind: "task" | "wave" | "plan" | "session" | "workspace"; id: string | null };
 /** `handle`: `<type>:<id>` (`contexts.get`'s handle); `at`: the launch, ISO. */
 export type AgentRecord = { handle: string; role: AgentRole; caller: AgentCaller; session: AgentSession; at: string };
 

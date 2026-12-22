@@ -4,6 +4,8 @@
  * - A task title that is a conventional commit title is the message as it is. Else the coder is asked once the last
  *   round passed (`COMMIT_MESSAGE_PROMPT`); its answer is checked by `parseCommitMessage`, an invalid one falls back to
  *   the task title (`commitMessageFallback`)
+ * - The committer role (`commit-writer.ts`) is asked for the same format (`COMMIT_MESSAGE_FORMAT`) for a change no
+ *   coder made
  */
 
 import { FactoryError } from "../base/util.ts";
@@ -38,12 +40,14 @@ export function commitMessageFallback(taskTitle: string): CommitMessage {
   return { title: taskTitle, body: "" };
 }
 
-/** What the coder is asked for once the last round passed, when the task title is not a conventional commit title. */
-export const COMMIT_MESSAGE_PROMPT =
-  "The change passed every check. Write its commit message as your whole answer, nothing else, and change no file:\n" +
+/** The message format `parseCommitMessage` reads, as a model is asked for it: the coder and the committer role. */
+export const COMMIT_MESSAGE_FORMAT =
   `- first line: a conventional commit title (\`type(scope): summary\`, type one of feat, fix, refactor, perf, docs, test, chore, build, ci, style, revert), at most ${COMMIT_TITLE_MAX_CHARS} characters\n` +
   "- then one blank line\n" +
   "- then the body: one `- ` bullet per notable change";
+
+/** What the coder is asked for once the last round passed, when the task title is not a conventional commit title. */
+export const COMMIT_MESSAGE_PROMPT = `The change passed every check. Write its commit message as your whole answer, nothing else, and change no file:\n${COMMIT_MESSAGE_FORMAT}`;
 
 /**
  * The coder's answer as a commit message, or null when it is not one: a title matching `COMMIT_TITLE_RE` of at most

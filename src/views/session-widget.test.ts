@@ -11,7 +11,7 @@ const NO_AGENTS = { rows: [], window: LISTED_WINDOW, foot: [], totals: [] };
 const ALL: WidgetState = { ...initialWidgetState(), depth: "all" };
 /** The fixture's plan store, claimed by the brainstorm plan `metrics`. */
 const PLAN_IDENTITIES = { [PLAN]: { key: "agent-factory/metrics", name: "metrics" } };
-const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, planIdentities: PLAN_IDENTITIES, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW, at: NOW };
+const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, planIdentities: PLAN_IDENTITIES, others: [], ended: [], unknown: [], brainstorm: null, workspaces: [], window: LISTED_WINDOW, at: NOW };
 /** The groups in the order drawn, with their section ids and default open state. */
 const GROUPS = [
   { group: "now", title: "Now", id: "#now", open: true },

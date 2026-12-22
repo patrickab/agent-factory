@@ -3,6 +3,7 @@
  * touches a `review_preview.user_visible` path, `start` runs in the reviewer's slot folder before the review and
  * `stop` after it; the reviewer gets the browser values only while the preview is ready.
  * - `stop` runs after every `start`, also a failed or timed-out one; the review's browser is closed before it
+ * - `start` runs on the folder's packages refreshed first (`refreshSlotPackages`); a failed refresh fails the review
  * - Ready = `start` exited 0, its last non-empty stdout line is an http(s) URL, and one request to it answers < 500
  * - A UI review is never silently skipped: a preview that did not come up, or a verdict without a UI check, is
  *   recorded as `not_checked` checks (`recordedUiChecks`)
@@ -13,6 +14,7 @@ import type { UiCheck } from "../answers.ts";
 import type { ReviewPreview } from "../base/config.ts";
 import type { Exec } from "../base/run.ts";
 import { errorText, oneLine } from "../base/util.ts";
+import { refreshSlotPackages } from "../pool/pi-slots-folder.ts";
 import { closeReviewBrowser, REVIEW_BROWSER_SESSION_VALUE, REVIEW_PREVIEW_URL_VALUE, REVIEW_SCREENSHOTS_VALUE } from "../task/review-browser.ts";
 
 const READY_REQUEST_TIMEOUT_MS = 30_000;
@@ -65,6 +67,7 @@ async function unservedReason(url: URL): Promise<string | null> {
 }
 
 async function startPreview(exec: Exec, request: TaskPreviewRequest, declaration: ReviewPreview, env: Record<string, string>): Promise<PreviewState> {
+  await refreshSlotPackages(request.folder);
   const timeoutMs = declaration.ready_timeout_s * 1000;
   const result = await exec(declaration.start, { cwd: request.folder, env, timeoutMs, maxStdoutChars: START_STDOUT_KEEP_CHARS });
   const tail = tailOf(result.output);

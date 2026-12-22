@@ -112,7 +112,7 @@ describe("waves", () => {
       commitSettings(repo, { roles: { orchestrator: newTier } });
       process.env.FAKE_ORCHESTRATION = "orchestrated";
       await callAction("waves.retry", { id: wave.id }, { cwd: repo });
-      await until(() => orchestratorSessions(wave.id).length === 2, 60_000);
+      await until(() => orchestratorSessions(wave.id).length === 2 && isLatestOrchestratorModelSet(wave.id), 60_000);
       const model = noted<{ type: string; provider: string; modelId: string }>("rpc").findLast((command) => command.type === "set_model")!;
       expect(`${model.provider}/${model.modelId}`).toBe(settings.models[newTier]);
       expect(new Set(orchestratorSessions(wave.id)).size).toBe(1);
@@ -819,4 +819,11 @@ describe("waiting on waves and the wave actions", () => {
 function orchestratorSessions(id: string): string[] {
   const switches = noted<{ type: string; sessionPath: string }>("rpc").filter((command) => command.type === "switch_session");
   return switches.map((command) => command.sessionPath).filter((path) => path.startsWith(orchestratorHome(id).dir));
+}
+
+/** Whether wave `id`'s latest orchestrator run got its model: its host sends `set_model` a round-trip after the session switch. */
+function isLatestOrchestratorModelSet(id: string): boolean {
+  const commands = noted<{ type: string; sessionPath?: string }>("rpc");
+  const latestSwitch = commands.findLastIndex((command) => command.type === "switch_session" && command.sessionPath!.startsWith(orchestratorHome(id).dir));
+  return latestSwitch !== -1 && commands.slice(latestSwitch).some((command) => command.type === "set_model");
 }

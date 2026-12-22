@@ -1,5 +1,5 @@
 /**
- * The run of every read-only role child (reviewer, orchestrator, architect, scout): an agent that reads its folder,
+ * The run of every read-only role child (reviewer, orchestrator, architect, scout, committer): an agent that reads its folder,
  * never changes it. A run is its events, how it ended and, on a t3 thread, its typed handoff.
  * - With agents on the t3 engine (`agentEngine`) a run is a thread of the role's file (`roles/<role>.role.md`, `runRole`), else
  *   an assignment of the slot's warm pi (`pi-slot-host.ts`); both run in a pi-slot (`withRoleSlot`) at a detached
@@ -28,7 +28,7 @@
  * - Events reach `onEvent` when the turn ended, mapped from the transcript to Pi's shapes (`thread-transcript.ts`);
  *   nothing is written to a session file: views and cost readers read the thread (`agentSessionEntries`); a cancel
  *   interrupts the turn at once
- * - Scout, reviewer and architect calls (`ONE_RUN_ROLES`) each start a new thread, resumed only by their own rate-limit
+ * - Scout, reviewer, architect and committer calls (`ONE_RUN_ROLES`) each start a new thread, resumed only by their own rate-limit
  *   reruns, and revoke it after: a reviewer's context never holds an earlier review's diff. The session keeps every
  *   thread listed, so each run stays readable
  */
@@ -67,10 +67,10 @@ const slotWaits = new WeakMap<PiSlot, SlotWait>();
 /** The role child's system prompt in its session dir: written when its session starts, the assignment's `systemPrompt`. */
 const SYSTEM_PROMPT_FILE = "system-prompt.md";
 
-type ReadOnlyRole = "reviewer" | "orchestrator" | "architect" | "scout";
+type ReadOnlyRole = "reviewer" | "orchestrator" | "architect" | "scout" | "committer";
 
 /** Roles whose thread serves one run: revoked when it ends. The others keep theirs for their wave. */
-const ONE_RUN_ROLES: ReadonlySet<ReadOnlyRole> = new Set(["scout", "reviewer", "architect"]);
+const ONE_RUN_ROLES: ReadonlySet<ReadOnlyRole> = new Set(["scout", "reviewer", "architect", "committer"]);
 
 /**
  * The places a new factory thread resolves in: the global place file and the workspace's project place file. The

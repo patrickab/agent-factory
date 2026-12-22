@@ -1,7 +1,7 @@
 /**
  * The answers of `waves.get` (`waveDetail`) and `waves.list` (`listWaveAnswer`): wave looks (`wave-views.ts`) joined
  * with their plans' feedback, the orchestrators' views, the tree and agents table (`treeInput`, `view-rows.ts`) and
- * the session's brainstorm (`brainstormAnswer`).
+ * the session's brainstorm (`brainstormAnswer`); its workspaces are the tree input's, so answer and tree agree.
  * - A listing reads the task records once for all its waves (`ListingReads`); a wave removed meanwhile is left out
  */
 import { ANSWER_VERSIONS, type OrchestratorView, type WavesListAnswer, type WaveView } from "../answers.ts";
@@ -59,9 +59,9 @@ export async function listWaveAnswer(listing: WaveListing): Promise<WavesListAns
   // A session's tree holds every wave it ever declared: those outside the listing from their folds.
   const isSessionTotal = origin !== undefined && listing.id === undefined && plan === undefined;
   const ended = isSessionTotal ? { shownIds: new Set(files.map((file) => file.declaration.id)), filter: { repo, tag } } : undefined;
-  const input = await treeInput(found, { origin, ended, window: listing.all === true ? { kind: "all" } : LISTED_WINDOW });
+  const input = await treeInput(found, { origin, repo, ended, window: listing.all === true ? { kind: "all" } : LISTED_WINDOW });
   const now = new Date().toISOString();
-  return { version: ANSWER_VERSIONS["waves.list"], waves: found.map((look) => look.view), orchestrators: orchestratorViews(found), plans: [...input.plans], tree: factoryTree(input, now), agents: agentTable(input, now), brainstorm: input.brainstorm === null ? null : await brainstormAnswer(input.brainstorm) };
+  return { version: ANSWER_VERSIONS["waves.list"], waves: found.map((look) => look.view), orchestrators: orchestratorViews(found), plans: [...input.plans], tree: factoryTree(input, now), agents: agentTable(input, now), brainstorm: input.brainstorm === null ? null : await brainstormAnswer(input.brainstorm), workspaces: [...input.workspaces] };
 }
 
 /** The orchestrators of the waves `looks`, those before their first turn or without a plan left out. */

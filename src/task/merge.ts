@@ -10,8 +10,10 @@
  *   its gates and moves the target; its directory is named apart from older releases' so they never misread it
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict, a failing gate or a stale note is a result of its own
  * - A move refused by the target checkout's colliding uncommitted changes (`CHECKOUT_RESET_EXIT`) is a `failed` result
- *   naming them (`checkoutCollides`): a plan's landing waits on it, other callers fail as on any refused move
- * - Stale notes are checked after each rebase, before the merge gates (contract map-notes); a throw of that check fails the merge
+ *   naming them (`checkoutCollides`): a plan's landing waits on it, other callers fail as on any refused move; a target
+ *   that moved on each of the `MERGE_ATTEMPTS` is a `failed` result marked `movedEveryAttempt`
+ * - Stale notes are checked after each rebase, before the merge gates (contract map-notes), unless `ignoreStaleNotes`
+ *   (a workspace's landing); a throw of that check fails the merge
  * - No change whose added lines hold a merge's conflict markers lands (`conflict_markers`), whoever made the merge
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
  *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
@@ -95,8 +97,10 @@ export interface MergeInput {
   /** What a merge reads of a task: its agents play no part. */
   task: MergedTask;
   config: FactoryConfig;
-  /** Called with the intent right before the merge's irreversible step. */
-  intent: (data: MergeIntentData) => void;
+  /** Called with the intent right before the merge's irreversible step, which waits for it. */
+  intent: (data: MergeIntentData) => void | Promise<void>;
+  /** Land whatever the map's notes say: a workspace's outside agent has no map tools to refresh them. */
+  ignoreStaleNotes?: boolean;
   /** Called with what the merge does next. */
   status?: (text: string) => void;
   /** The merge commit's message. Default: the task title. */
@@ -146,12 +150,13 @@ export type FailedGateRun = GateRun & { failing: NonNullable<GateRun["failing"]>
  * stale (`staleNotes`), never for an `asIs` branch. `dirty`: an `asIs` worktree held more than HEAD's
  * tree before its merge, or its tracked files differ from HEAD after its merge gates, which then passed on a tree the
  * target would not get. Nothing was merged after any of these. A `failed` move that collided with the target checkout's
- * uncommitted changes names their files (`checkoutCollides`); that checkout is as it was. `conflict_markers`: the
+ * uncommitted changes names their files (`checkoutCollides`); that checkout is as it was. One whose target moved on each
+ * attempt is marked `movedEveryAttempt`. `conflict_markers`: the
  * change's added lines hold a merge's conflict markers in `files`.
  */
 export type MergeResult =
   | { kind: "merged"; merge: MergeData }
-  | { kind: "failed"; merge: MergeData; checkoutCollides?: string[] }
+  | { kind: "failed"; merge: MergeData; checkoutCollides?: string[]; movedEveryAttempt?: true }
   | { kind: "conflict"; files: string[]; stack: string | null }
   | { kind: "gate_failed"; run: FailedGateRun }
   | { kind: "dirty" }
@@ -417,7 +422,8 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   const status = input.status ?? (() => undefined);
   const message = input.message ?? commitMessageFallback(task.title);
   const text = commitText(message);
-  const fail = (error: string, checkoutCollides?: string[]): MergeResult => ({ kind: "failed", merge: { ok: false, commit: null, error, depsSynced: false }, ...(checkoutCollides && { checkoutCollides }) });
+  type Failed = Extract<MergeResult, { kind: "failed" }>;
+  const fail = (error: string, checkoutCollides?: string[]): Failed => ({ kind: "failed", merge: { ok: false, commit: null, error, depsSynced: false }, ...(checkoutCollides && { checkoutCollides }) });
   // Unlike `outputTail`, no "killed" for an empty output: these commands ran to their exit code.
   const tail = (output: string) => output.trim().slice(-ERROR_TAIL_CHARS);
 
@@ -483,7 +489,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       if (asIs && (await worktreeChanges(exec, root, true))) return { kind: "dirty" };
       const onto = await taskBase(exec, root, task);
       const unpruned = await git(exec, root, ["rev-parse", "HEAD"]);
-      if (!asIs) {
+      if (!asIs && !input.ignoreStaleNotes) {
         const stale = await staleNotesOfChange(exec, root, onto, unpruned);
         if (stale.length > 0) return { kind: "stale_notes", files: stale };
       }
@@ -525,11 +531,12 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       const target = await git(exec, primary, ["rev-parse", `refs/heads/${task.mainBranch}`]);
       landing = input.squash === undefined ? head : await squashCommit(exec, root, head, onto, input.squash);
       // A squash commit is no branch tip: the move fast-forwards to the commit itself.
-      intent({ commit: landing, before: target });
+      await intent({ commit: landing, before: target });
       moveResult = await moveBranch({ exec, cleanup, cwd: root, branch: task.mainBranch, commit: landing, before: target, name: landing === head ? task.branch : landing, status });
       if (moveResult.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
       const refused = `update of ${task.mainBranch} refused: ${tail(moveResult.output)}`;
       if (moveResult.exitCode === CHECKOUT_RESET_EXIT) return fail(refused, nulList(moveResult.stdout));
+      if (moveResult.exitCode === TARGET_MOVED_EXIT) return { ...fail(refused), movedEveryAttempt: true };
       if (!passed(moveResult)) return fail(refused);
       break;
     }

@@ -12,6 +12,7 @@ import { action, ID, namespace, primaryOf, REPO, TAG, TAG_FILTER, tagParam, WAIT
 import { TASK_ROLES, THINKING_LEVELS, TIERS } from "../answers.ts";
 import { decision, proofCard, taskCard, taskState, waveCard, waveState } from "../views/cards.ts";
 import { card } from "../base/card.ts";
+import type { RunnerEnv } from "../base/spawn.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
 import { taskCause, waveCause } from "../notify/decisions.ts";
 import { settingsSchema, TASK_TIERS, WAVE_TIERS } from "../base/settings.ts";
@@ -37,13 +38,28 @@ import { FactoryError, nonEmpty, plural, short } from "../base/util.ts";
 import { findWave } from "../wave/wave-store.ts";
 import { updateTask } from "../wave/wave-update.ts";
 import { taskView } from "../wave/wave-views.ts";
-import { waitForTasks, watchedIds, watchedTag, watchedWave } from "../wave/wave-wait.ts";
+import { waitForTasks, watchedIds, watchedNothing, watchedTag, watchedWave, type WatchedWorkspaces } from "../wave/wave-wait.ts";
+import { findWorkspace, workspaceView } from "../workspace/workspaces.ts";
+import { resumeLand } from "../workspace/workspace-land.ts";
+import { resumeReview } from "../workspace/workspace-review.ts";
 
 /** A text param that must not be empty. */
 function requiredText(action: string, key: string, value: string): string {
   const text = nonEmpty(value);
   if (text === undefined) throw new FactoryError("invalid", `${action} needs a ${key} that is not empty`);
   return text;
+}
+
+/** The workspaces `ids` name (exact ids resolved once); reading one resumes its interrupted land or review first. */
+async function watchedWorkspaces(ids: string[], env: RunnerEnv): Promise<WatchedWorkspaces> {
+  const exactIds = await Promise.all(ids.map(async (id) => (await findWorkspace(id)).id));
+  const read = async (id: string) => {
+    const record = await findWorkspace(id);
+    if (record.state === "landing") await resumeLand(record, env);
+    if (record.state === "reviewing") await resumeReview(record, env);
+    return workspaceView(await findWorkspace(id));
+  };
+  return { ids: exactIds, read };
 }
 
 const TASK_BY_KEY = {
@@ -225,28 +241,31 @@ export const TASKS = namespace({
       summary: "Wait until the watched tasks and waves rest or one needs attention, or the timeout passes",
       help: [
         "- A task or wave started from a Pi session reports back on its own; elsewhere block on tasks.wait instead of polling",
-        "- Give exactly one of ids, tag and wave; ids may also name gate proofs",
+        "- Give at most one of ids, tag and wave, and `workspaces` alone or beside it; ids may also name gate proofs",
+        "- A workspace rests when it is neither landing nor reviewing; its view (`lastLand`, `review`) is in `workspaces`. A land or review interrupted by a restart starts again first",
         "- A task rests with no runner in waiting_answer, blocked, done or cancelled, or interrupted; it needs attention resting and not done (a cancelled task of a watched wave left the wave and needs none)",
         "- A wave rests merged or cancelled; it needs attention blocked, interrupted, building with tasks that can never start while none of its tasks runs, or queued after a cancelled wave",
         "  - A queued wave that can still start keeps the wait going; its tasks resting while it builds, reviews or merges is not the end",
-        "- Answers {tasks, waves, proofs, attention: ids needing attention, timedOut}",
-        "- Refused (invalid) without exactly one of ids, tag and wave; not_found for an unknown id or wave",
+        "- Answers {tasks, waves, proofs, workspaces, attention: ids needing attention, timedOut}; proofs and workspaces only when watched",
+        "- Refused (invalid) without one of ids, tag, wave and workspaces, or with more than one of ids, tag and wave; not_found for an unknown id, wave or workspace",
       ].join("\n"),
       params: {
         ids: opt(arr(str({ minLength: 1 }), { description: "Watch these tasks (ids or unique prefixes)" })),
         tag: opt({ ...TAG_FILTER, description: "Watch the tasks and waves under this tag, those started during the wait too" }),
         wave: opt(str({ description: "Watch this wave and its tasks" })),
+        workspaces: opt(arr(str({ minLength: 1 }), { description: "Watch these workspaces (ids or unique prefixes) until none lands or reviews" })),
         timeoutMs: opt(int({ minimum: WAIT_TIMEOUT_MS.minimum, maximum: WAIT_TIMEOUT_MS.maximum, description: `How long to wait in ms. Default: ${WAIT_TIMEOUT_MS.default}` })),
       },
       mutates: false,
-      run: async (params, { signal }) => {
+      run: async (params, { signal, env }) => {
         const tag = tagParam("tasks.wait", params.tag);
         const { ids, wave } = params;
-        if ([ids, tag, wave].filter((given) => given !== undefined).length !== 1) throw new FactoryError("invalid", "tasks.wait needs exactly one of ids, tag and wave");
+        const taskWatches = [ids, tag, wave].filter((given) => given !== undefined).length;
+        if (taskWatches > 1 || (taskWatches === 0 && params.workspaces === undefined)) throw new FactoryError("invalid", "tasks.wait needs one of ids, tag and wave, or workspaces, and at most one of ids, tag and wave");
         const timeoutMs = params.timeoutMs ?? WAIT_TIMEOUT_MS.default;
-        if (ids !== undefined) return waitForTasks(await watchedIds(ids), timeoutMs, signal);
-        if (wave !== undefined) return waitForTasks(watchedWave((await findWave(wave)).declaration.id), timeoutMs, signal);
-        return waitForTasks(watchedTag(tag as string), timeoutMs, signal);
+        const workspaces = params.workspaces === undefined ? undefined : await watchedWorkspaces(params.workspaces, env ?? process.env);
+        const watched = ids !== undefined ? await watchedIds(ids) : wave !== undefined ? watchedWave((await findWave(wave)).declaration.id) : tag !== undefined ? watchedTag(tag) : watchedNothing;
+        return waitForTasks(watched, timeoutMs, signal, workspaces);
       },
       // One row per watched subject, then the cards of those that need attention: the agent reads them in full.
       view: (result, params) => {
@@ -254,6 +273,7 @@ export const TASKS = namespace({
         const proofs = result.proofs ?? [];
         const shownWaves = new Set(result.waves.map((wave) => wave.id));
         const rows = [
+          ...(result.workspaces ?? []).map((workspace) => ({ label: `workspace ${short(workspace.id)}`, text: `${workspace.state}  ${workspace.title}` })),
           ...result.waves.map((wave) => ({ label: `wave ${short(wave.id)}`, text: `${waveState(wave)}  ${wave.counts.done}/${wave.counts.total}  ${wave.tag}` })),
           ...result.tasks.filter((task) => task.wave === null || !shownWaves.has(task.wave)).map((task) => ({ label: `task ${short(task.id)}`, text: `${taskState(task)}  ${task.title}` })),
           ...proofs.map((proof) => ({ label: `proof ${short(proof.id)}`, text: `${proof.interrupted ? "interrupted" : proof.state}  ${proof.branch}` })),

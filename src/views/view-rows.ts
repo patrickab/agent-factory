@@ -12,11 +12,12 @@
  * - Agents: the table's rows are one window (`TreeInput.window`) and its foot sums them; its totals and the header's
  *   cost are the session's runs (`sessionRuns`), so they agree by construction
  * - A running coder's, documenter's, scout's or architect's time is read up to `TreeInput.at`; both builders run it on to `now`
+ * - An open workspace (contract `workspaces`) stands in `now` only; its cost is its own, not in the session's runs
  */
 import { basename } from "node:path";
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import { type AgentRow, type AgentRun, type AgentTable, type AgentType, type BrainstormLook, type FactoryTree, type GraphNode, PLAN_MAP_KEYS, type PerTask, type PlanMap, type PlanView, TASK_ROLES, type TaskRole, type TreeHeader, type TreeMark, type TreeRow, type TypeTotal, type Unknown, type WaveStage, type WaveView, type Window } from "../answers.ts";
+import { type AgentRow, type AgentRun, type AgentTable, type AgentType, type BrainstormLook, type FactoryTree, type GraphNode, PLAN_MAP_KEYS, type PerTask, type PlanMap, type PlanView, TASK_ROLES, type TaskRole, type TreeHeader, type TreeMark, type TreeRow, type TypeTotal, type Unknown, type WaveStage, type WaveView, type Window, type WorkspaceView } from "../answers.ts";
 import { recordGraph } from "../plan/brainstorm-graph.ts";
 import type { MapReport } from "../agents/map-use.ts";
 import type { WaveLook } from "../wave/wave-views.ts";
@@ -269,6 +270,26 @@ function outsideTaskRow(agent: AgentRow): TreeRow {
   return { ...EMPTY_ROW, ...agentNumbers(agent), ...titleFields(agent.description), id: agent.id, kind: "task", mark, name: "task", detail: { kind: "task", id: agent.id.slice(agent.id.indexOf(":") + 1) } };
 }
 
+function workspaceMark(workspace: WorkspaceView): TreeMark {
+  const isLandRefused = workspace.lastLand !== null && !workspace.lastLand.ok;
+  if (workspace.state === "conflict" || isLandRefused) return "attention";
+  return workspace.state === "landing" || workspace.state === "reviewing" ? "working" : "waiting";
+}
+
+function workspaceRow(workspace: WorkspaceView): TreeRow {
+  return {
+    ...EMPTY_ROW,
+    ...titleFields(workspace.title),
+    id: `workspace:${workspace.id}`,
+    kind: "workspace",
+    mark: workspaceMark(workspace),
+    name: "workspace",
+    facts: [rowText(workspace.branch)],
+    cost: workspace.cost,
+    status: workspace.state,
+  };
+}
+
 /**
  * The repository's brainstorm: one closed row of its record graph (`recordGraph`), a node under each node it comes from.
  * The statuses are the brainstorm's alone: the work a record reached shows in the `graph` of `waves.list`'s brainstorm.
@@ -405,8 +426,8 @@ function inGroup(group: string, row: TreeRow): TreeRow {
   return { ...row, id: `${group}/${row.id}`, rows: row.rows.map((child) => inGroup(group, child)) };
 }
 
-/** The work at it now: open waves with what moves them, unfinished tasks outside a wave, a plan agent at work or failed. */
-function nowRows(waves: readonly WaveEntry[], plans: readonly PlanView[], identities: TreeInput["planIdentities"], tasks: readonly AgentRow[]): TreeRow[] {
+/** The work at it now: open waves with what moves them, unfinished tasks outside a wave, a plan agent at work or failed, open workspaces. */
+function nowRows(waves: readonly WaveEntry[], plans: readonly PlanView[], identities: TreeInput["planIdentities"], tasks: readonly AgentRow[], workspaces: readonly WorkspaceView[]): TreeRow[] {
   const rows: OpenRow[] = [];
   for (const wave of waves) {
     if (wave.look === null || waveFinal(wave.stage) || wave.stage === "queued") continue;
@@ -424,6 +445,10 @@ function nowRows(waves: readonly WaveEntry[], plans: readonly PlanView[], identi
     if (architect !== null && architect.mark !== "done") rows.push({ row: architect, needsRuling: architect.mark === "attention", since: plan.architect!.turns.at(-1)!.at });
     for (const scout of liveScouts(plan)) rows.push({ row: scoutRow(scout), needsRuling: scout.status === "interrupted", since: scout.started });
   }
+  for (const workspace of workspaces) {
+    const row = workspaceRow(workspace);
+    rows.push({ row, needsRuling: row.mark === "attention", since: workspace.createdAt });
+  }
   return openOrder(rows);
 }
 
@@ -433,8 +458,8 @@ export type PlanIdentity = { key: string; name: string };
 /**
  * What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves
  * left out of `waves`; `unknown`: those of them whose record could not be read or computed; `maps`, `planIdentities`:
- * by plan store, every store of `waves`, `ended` and `plans` has its identity; `others`: the agents outside the waves and plans (`sessionAgents`); `window`: which agents the table's rows are;
- * `at`: ISO, when it was read.
+ * by plan store, every store of `waves`, `ended` and `plans` has its identity; `others`: the agents outside the waves and plans (`sessionAgents`);
+ * `workspaces`: the open workspaces of the listing; `window`: which agents the table's rows are; `at`: ISO, when it was read.
  */
 export type TreeInput = {
   waves: readonly TreeWave[];
@@ -445,6 +470,7 @@ export type TreeInput = {
   planIdentities: Readonly<Record<string, PlanIdentity>>;
   others: readonly AgentRow[];
   brainstorm: BrainstormLook | null;
+  workspaces: readonly WorkspaceView[];
   window: Window;
   at: string;
 };
@@ -510,7 +536,7 @@ export function factoryTree(read: TreeInput, now: string): FactoryTree {
   };
   return {
     header,
-    now: nowRows(waves, input.plans, input.planIdentities, tasks).map((row) => inGroup("now", row)),
+    now: nowRows(waves, input.plans, input.planIdentities, tasks, input.workspaces).map((row) => inGroup("now", row)),
     plans: [...brainstormRows, ...openOrder(openRows)].map((row) => inGroup("plans", row)),
     history: history.map((row) => inGroup("history", row)),
     unknown: [...input.waves.flatMap((wave) => wave.unknown), ...unknownRuns(outsideRuns), ...input.unknown],

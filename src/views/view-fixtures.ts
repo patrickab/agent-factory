@@ -7,7 +7,7 @@
  */
 import type { Item } from "memory-store";
 import type { TaskView } from "../task/task-views.ts";
-import { ANSWER_VERSIONS, type WaveTable, type WaveTableRow, type AgentType, type Insights, type SessionFigures, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
+import { ANSWER_VERSIONS, type WaveTable, type WaveTableRow, type AgentType, type Insights, type SessionFigures, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView, type WorkspacesListAnswer, type WorkspaceView } from "../answers.ts";
 import type { EndedFold } from "../wave/wave-record.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput, type GraphTaskInput } from "../plan/brainstorm-graph.ts";
@@ -276,7 +276,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
 const LISTED = [waveLook({ view: wave({ plan: PLAN }) }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
 
 const PLAN_NAME = planNameOf(PLAN);
-const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: PLAN_NAME } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW, at: NOW };
+const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: PLAN_NAME } }, others: [], ended: [], unknown: [], brainstorm: null, workspaces: [], window: LISTED_WINDOW, at: NOW };
 const SPECIFICATION: PlanSpecification = {
   id: "specification-1",
   title: "feat(waves): declare a wave",
@@ -327,8 +327,9 @@ function brainstormSample(look: BrainstormLook): BrainstormAnswer {
 }
 
 function wavesListSample(look: BrainstormLook): WavesListAnswer {
+  // The tree holds no workspace row: the committed shapes of `tree.now[]` come from wave rows.
   const input: TreeInput = { ...LISTED_INPUT, brainstorm: look };
-  return { version: ANSWER_VERSIONS["waves.list"], waves: LISTED.map((listed) => listed.view), orchestrators: [], plans: [...input.plans], tree: factoryTree(input, NOW), agents: agentTable(input, NOW), brainstorm: brainstormSample(look) };
+  return { version: ANSWER_VERSIONS["waves.list"], waves: LISTED.map((listed) => listed.view), orchestrators: [], plans: [...input.plans], tree: factoryTree(input, NOW), agents: agentTable(input, NOW), brainstorm: brainstormSample(look), workspaces: workspacesListSample().workspaces };
 }
 
 function planSample(): PlanAnswer {
@@ -435,12 +436,82 @@ function insightsSample(): Insights {
   return insightsOf({ scope: "all", waves, landings: [{ plan: PLAN, landedAt: "2025-01-02T10:45:00.000Z" }], at: NOW, facts: insightRunFacts(), failures });
 }
 
-type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer; insights: Insights };
+const WORKSPACE: WorkspaceView = {
+  id: "5b1e0c7a-2222-4333-8444-955556666777",
+  repo: "app",
+  title: "Fix the login form",
+  owner: "thread-42",
+  branch: "workspace-5b1e0c7a",
+  target: "master",
+  path: "/home/me/.pi/agent/factory/pi-slots/app/2",
+  state: "open",
+  base: "9c4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b",
+  behind: 2,
+  conflict: null,
+  lastLand: { ok: false, reason: "gates", detail: "bun run types: src/login.ts(12,3): error TS2322" },
+  review: { state: "done", verdict: "changes", findings: ["src/login.ts:12 major: the password is logged"] },
+  createdAt: "2025-01-02T09:00:00.000Z",
+  lastActiveAt: "2025-01-02T10:20:00.000Z",
+  releasesAt: "2025-01-09T10:20:00.000Z",
+  cost: 0.42,
+};
 
-/** One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan and waves. */
+/** An open workspace refused at its gates, its fields apart from `over`. */
+export function workspace(over: Partial<WorkspaceView> = {}): WorkspaceView {
+  return { ...WORKSPACE, ...over };
+}
+
+/** `workspaces.get` of a workspace that landed and was released. */
+const workspaceSample = (): WorkspaceView => ({
+  ...WORKSPACE,
+  path: null,
+  state: "landed",
+  behind: 0,
+  lastLand: { ok: true, commit: "1d2e3f4a5b6c7d8e9f00112233445566778899aa" },
+  review: null,
+  releasesAt: null,
+});
+
+/** `workspaces.list`: one open workspace refused at its gates, one in conflict whose review runs. */
+const workspacesListSample = (): WorkspacesListAnswer => ({
+  version: ANSWER_VERSIONS["workspaces.get"],
+  workspaces: [
+    WORKSPACE,
+    {
+      ...WORKSPACE,
+      id: "6c2f1d8b-3333-4444-8555-a66667777888",
+      title: "Add the export button",
+      owner: null,
+      branch: "workspace-6c2f1d8b",
+      path: "/home/me/.pi/agent/factory/pi-slots/app/3",
+      state: "conflict",
+      conflict: { files: ["src/export.ts"], target: "master" },
+      lastLand: null,
+      review: { state: "running" },
+    },
+  ],
+});
+
+type AnswerSamples = {
+  "waves.list": WavesListAnswer;
+  "brainstorm.get": BrainstormAnswer;
+  "plans.get": PlanAnswer;
+  insights: Insights;
+  "workspaces.get": WorkspaceView;
+  "workspaces.list": WorkspacesListAnswer;
+};
+
+/** One full answer of each published action, over one fixture brainstorm, plan, waves and workspaces. */
 export function answerSamples(): AnswerSamples {
   const look = brainstormLook();
-  return { "waves.list": wavesListSample(look), "brainstorm.get": brainstormSample(look), "plans.get": planSample(), insights: insightsSample() };
+  return {
+    "waves.list": wavesListSample(look),
+    "brainstorm.get": brainstormSample(look),
+    "plans.get": planSample(),
+    insights: insightsSample(),
+    "workspaces.get": workspaceSample(),
+    "workspaces.list": workspacesListSample(),
+  };
 }
 
 /** An answer's shape: its version and each key path (`waves[].tasks[].key`) to the JSON types seen there, sorted and joined by `|`. */
@@ -464,10 +535,11 @@ export function answerPaths(answer: unknown): Record<string, string> {
   return sortedByKey(Object.fromEntries([...typesByPath].map(([path, types]) => [path, [...types].sort().join("|")])));
 }
 
-/** The shape of each published sample, as JSON carries it. */
+/** The shape of each published sample, as JSON carries it; a `workspaces.get` view carries no version of its own. */
 export function sampleShapes(samples: AnswerSamples): AnswerShapes {
   const published = JSON.parse(JSON.stringify(samples)) as AnswerSamples;
-  return sortedByKey(Object.fromEntries(Object.entries(published).map(([action, answer]) => [action, { version: answer.version, paths: answerPaths(answer) }])));
+  const versionOf = (answer: AnswerSamples[keyof AnswerSamples]): number => ("version" in answer ? answer.version : ANSWER_VERSIONS["workspaces.get"]);
+  return sortedByKey(Object.fromEntries(Object.entries(published).map(([action, answer]) => [action, { version: versionOf(answer), paths: answerPaths(answer) }])));
 }
 
 /**

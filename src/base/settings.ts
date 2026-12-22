@@ -63,6 +63,11 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     default: true,
     scopes: ["repo"],
   },
+  workspaceIdleDays: {
+    schema: int({ minimum: 1, description: "Days without a workspaces.* call naming a workspace before the factory releases it" }),
+    default: 7,
+    scopes: ["repo"],
+  },
 };
 
 export type ModelSettings = { models: TierModels; roles: Roles };

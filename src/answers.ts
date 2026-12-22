@@ -1,6 +1,6 @@
 /**
- * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get`, `plans.get`, `insights` and
- * `map.agentView` and every type and enumeration they reach, for clients such as gigachad-bot (contract `factory-answer-types`). Their one home: the
+ * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get`, `plans.get`, `insights`, `workspaces.get`,
+ * `workspaces.list` and `map.agentView` and every type and enumeration they reach, for clients such as gigachad-bot (contract `factory-answer-types`). Their one home: the
  * factory's modules import them from here.
  * - A closed set: it imports nothing, so a client type-checks it without Bun, node or Pi types (`answers.test.ts`)
  * - Sample answers: `agent-factory/answer-samples`
@@ -8,7 +8,7 @@
  *   and a removed or retyped key path raises it (`answer-shapes.json` holds the committed shapes)
  */
 /** The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. */
-export const ANSWER_VERSIONS = { "waves.list": 1, "brainstorm.get": 1, "plans.get": 1, insights: 1 } as const;
+export const ANSWER_VERSIONS = { "waves.list": 1, "brainstorm.get": 1, "plans.get": 1, insights: 1, "workspaces.get": 1 } as const;
 /** A brainstorm record's item as memory-store stores it: its record's fields beside these. */
 export type BrainstormItem = { id: string; seq: number; at: string; by: string } & Record<string, unknown>;
 
@@ -97,7 +97,7 @@ export type ModelRole = (typeof MODEL_ROLES)[number];
 export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional. */
-export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; fixMinors?: boolean };
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; fixMinors?: boolean; workspaceIdleDays?: number };
 /** Where a repository's stored settings come from: its `factory.yaml` as committed at the tip of its default branch. */
 export type SettingsSource = { path: "factory.yaml"; branch: string; commit: string };
 /** Tokens and cost (dollars) of model calls; `input` is uncached input tokens. */
@@ -373,7 +373,7 @@ export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 
 // Views
 
-export type AgentType = ModelRole | TaskRole;
+export type AgentType = ModelRole | TaskRole | "committer";
 
 /** What opened a task's round. */
 export const ROUND_TRIGGERS = ["start", "gates", "review", "protected", "message", "retry", "conflict", "tests", "map"] as const;
@@ -703,10 +703,11 @@ export interface OrchestratorView {
 /** The answer of `brainstorm.get` and the `brainstorm` of `waves.list`: the brainstorm's logs and its relation graph. */
 export type BrainstormAnswer = BrainstormLook & { version: number; graph: BrainstormGraph };
 /** The answer of `waves.list`; `brainstorm` is null without a brainstorm session's `origin`. */
-export type WavesListAnswer = { version: number; waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null };
-export type TreeRowKind = "architect" | "plan" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
+/** `workspaces`: the open workspaces of the listing's repository, every open one without a repository. */
+export type WavesListAnswer = { version: number; waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null; workspaces: WorkspaceView[] };
+export type TreeRowKind = "architect" | "plan" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item" | "workspace";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
-export type TreeRowType = ModelRole | TaskRole | "plan" | "wave";
+export type TreeRowType = AgentType | "plan" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
 /** `<done>/<total> tasks` or `<done>/<total> specifications`. */
 export type TreeCount = { done: number; total: number; of: "tasks" | "specifications" };
@@ -788,6 +789,46 @@ export interface PerTask {
   time: number | null;
   throughput: number | null;
 }
+
+// Workspaces (contract `workspaces`): a long-lived worktree an outside agent works in, landed through the factory.
+
+export type WorkspaceState = "open" | "conflict" | "landing" | "reviewing" | "landed" | "released";
+/** The answer of `workspaces.get`, versioned as `workspaces.get` in `ANSWER_VERSIONS` though it carries no `version`. */
+export type WorkspaceView = {
+  /** Opaque, stable, unique per machine. */
+  id: string;
+  /** The repository's name as `repos.list` knows it. */
+  repo: string;
+  title: string;
+  /** The opaque caller handle given at open (e.g. a thread id); the factory never interprets it. */
+  owner: string | null;
+  branch: string;
+  /** The branch it forked from and lands on: the repository's default branch. */
+  target: string;
+  /** The absolute worktree path the outside agent works in; null once released. */
+  path: string | null;
+  state: WorkspaceState;
+  /** The commit of `target` last merged in. */
+  base: string;
+  /** Commits on `target` not yet merged in. */
+  behind: number;
+  /** Set while the worktree holds conflict markers from a sync, or the branch's commits conflict with `target`. */
+  conflict: { files: string[]; target: string } | null;
+  /** `failed`: any other refusal (a git operation in progress, the primary checkout's files collide); `detail` says what and the way out. */
+  lastLand: { ok: true; commit: string } | { ok: false; reason: "conflict" | "gates" | "empty" | "moved" | "failed"; detail: string } | null;
+  review: { state: "running" } | { state: "done"; verdict: "approve" | "changes"; findings: string[] } | null;
+  createdAt: string;
+  /** Moves on every `workspaces.*` call naming the workspace. */
+  lastActiveAt: string;
+  /** The idle expiry. */
+  releasesAt: string | null;
+  /** Dollars of the agents the workspace caused (commit-message writer, reviewer). */
+  cost: number;
+};
+/** The answer of `workspaces.list`: released workspaces excluded; `version` is `workspaces.get`'s. */
+export type WorkspacesListAnswer = { version: number; workspaces: WorkspaceView[] };
+/** The answer of `workspaces.sync`; `reinstalled`: the package directories reinstalled. */
+export type WorkspaceSync = { merged: number; base: string; conflict: WorkspaceView["conflict"]; reinstalled: string[] };
 
 // Map views (`map.agentView`): what an agent sees of a repository's map; tokens are characters / 4, rounded up.
 

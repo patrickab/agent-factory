@@ -51,6 +51,7 @@ const OFFERED_BY_ROLE: Record<string, ActionName[]> = {
   scout: [],
   orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message", "waves.table", "insights"],
   architect: [],
+  committer: [],
 };
 
 test("insights is offered to exactly the roles offered waves.table: orchestrator, reviewer and supervisor", () => {

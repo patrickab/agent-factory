@@ -2,13 +2,13 @@
 // - Reads sources as text, so type-only imports count too (Bun's transpiler drops them)
 // - Counted: static `import … from`, side-effect `import "…"`, `export … from`, dynamic `import("…")` of a relative path
 // - Not checked: tests, test kits, test-preload, scenarios; scripts/ lies outside src/
-// - Entry points (tier 8): every `src/*.ts` but `answers.ts`, and the runner entries, which no module may import
+// - Entry points (tier 9): every `src/*.ts` but `answers.ts`, and the runner entries, which no module may import
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 
 const SRC = import.meta.dirname;
-const ENTRY_TIER = 8;
+const ENTRY_TIER = 9;
 /** `answers.ts` imports nothing, so it sits below every tier and every tier may import it. */
 const ANSWERS_TIER = -1;
 const AREA_TIERS: Record<string, number> = {
@@ -18,11 +18,12 @@ const AREA_TIERS: Record<string, number> = {
   task: 3,
   wave: 4,
   plan: 5,
-  stats: 6,
-  views: 6,
-  notify: 6,
-  actions: 7,
-  pi: 8,
+  workspace: 6,
+  stats: 7,
+  views: 7,
+  notify: 7,
+  actions: 8,
+  pi: 9,
 };
 /** Loads Pi extensions by computed path: the one dynamic import outside tests. */
 const EXTENSION_LOADER = "pi/factory-agent.ts";

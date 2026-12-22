@@ -79,6 +79,7 @@ Where a model, tier or thinking level is chosen or whether a stage runs is decid
 - Orchestrator thinking and model: `src/wave/orchestrator.ts` `TURN_THINKING`, turn launch
 - Architect model and thinking: `src/plan/architect.ts` `architectTurnResult`
 - Reviewer and scout models: `src/wave/review-each.ts`, `src/agents/scouts.ts` `scoutAgent`
+- Committer (commit-message writer of a workspace's land): the `scout` role's tier, no setting of its own: `src/task/commit-writer.ts`; a workspace's reviewer runs on the `reviewer` tier: `src/workspace/workspace-review-runner.ts`
 - Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/agents/scouts.ts` `scoutTier`
 - Whether the architect runs: `src/plan/architect.ts` `architectPending`, `startArchitect`; `src/plan/architect-runner.ts` its one turn
 - Thinking level of an approved specification's wave: `src/plan/plan-approval.ts` `startApprovedPlan`
@@ -128,6 +129,7 @@ a model or the network.
   | `src/task/` | One task: its state, record, round pipeline, gates, merge, merge queue, steps that need no wave, runner |
   | `src/wave/` | One wave: its record, store and fold, declaration, queue, task start rules and task steps, gate proofs, the runner and its build and review stages, orchestrator, contracts, the wave's own fix tasks, the wave's look |
   | `src/plan/` | One plan: its store and state, approval, landing and its fix waves, the wave runner's plan stage, architect, brainstorm, points, feedback |
+  | `src/workspace/` | The workspaces of outside agents: their records, sync, land and review steps, and the runners of the land and review jobs |
   | `src/stats/` | What a run records for the retro: the plan report, cold resumes, tool failures |
   | `src/views/` | The view models every surface renders: cards, tree rows, widget, details, the agent's text, the answers built from waves and plans, the plan card |
   | `src/notify/` | Notices, their exactly-once delivery record, decisions |
@@ -138,11 +140,11 @@ a model or the network.
 
   A test file and a test kit live next to the module they test. A runner entry (`src/task/runner.ts`,
   `src/wave/wave-runner.ts`, `src/agents/scout-runner.ts`, `src/plan/architect-runner.ts`,
-  `src/pool/pi-slot-host-runner.ts`) lives beside the module that spawns it: that module finds it through its own directory
+  `src/workspace/workspace-land-runner.ts`, `workspace-review-runner.ts`, `src/pool/pi-slot-host-runner.ts`) lives beside the module that spawns it: that module finds it through its own directory
 - Areas import in one direction (the table's order). A module imports only its own tier or a lower one; type-only and
   dynamic relative imports count. `src/area-order.test.ts` holds the tier table and enforces it:
 
-  `base` < `pool` < `agents` < `task` < `wave` < `plan` < `stats`, `views`, `notify` (one tier) < `actions` < `pi` and the entry points
+  `base` < `pool` < `agents` < `task` < `wave` < `plan` < `workspace` < `stats`, `views`, `notify` (one tier) < `actions` < `pi` and the entry points
 
   - `src/answers.ts` imports nothing, so every tier may import it
   - Entry points are every `src/*.ts` but `answers.ts`, and the runner entries. A runner entry is its process's

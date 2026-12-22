@@ -12,6 +12,7 @@ const TODAYS_TOOLS: Record<string, string[]> = {
   scout: ["read", "grep", "find", "ls", "bash", "git", "map_read", "map_write"],
   orchestrator: ["read", "grep", "find", "ls", "bash", "factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
   architect: ["read", "grep", "find", "ls", "bash", "map_read", "contract_write", "architect_done"],
+  committer: ["read", "grep", "find", "ls"],
 };
 const EDITING_ROLES = ["coder", "documenter"];
 const EDITING_FACTORY_TOOLS = ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note", "scout"];

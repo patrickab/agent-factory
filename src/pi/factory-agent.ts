@@ -6,7 +6,7 @@
  *   re-run on every change of the active set, so a later extension's additions stay hidden) and refuses their calls
  * - Puts a host assignment's system prompt where `--append-system-prompt` puts it (pi's `addendum` section)
  * - Loads the factory extension of every role with the same `pi` (`registerVariants`): each tool name once, each
- *   module's handlers only for its roles
+ *   module's handlers only for its roles; a role without an extension runs none, its factory tool calls are refused
  * - Records every failed tool call of any role in the plan's failure log (`tool-failures.ts`)
  * - Records the run facts only the agent's Pi knows, keyed by its session (`run-facts.ts`): its model's prices once per
  *   session and model, and each prune, fold and compaction of its context. A change's size after is the context of the
@@ -21,7 +21,7 @@ import { recordRunFact } from "../base/run-facts.ts";
 import { agentValue, assignmentSystemPrompt } from "./agent-values.ts";
 import { toolError } from "./tool.ts";
 
-const EXTENSIONS = [...new Set(AGENT_ROLES.map((role) => ROLES[role].extension))];
+const EXTENSIONS = [...new Set(AGENT_ROLES.flatMap((role) => (ROLES[role] as RoleRow).extension ?? []))];
 
 /** The current agent's role; undefined while a host's pi has no assignment. */
 function assignedRole(): AgentRole | undefined {
@@ -194,7 +194,7 @@ export default async function (pi: ExtensionAPI) {
     EXTENSIONS,
     () => {
       const role = assignedRole();
-      return role === undefined ? undefined : ROLES[role].extension;
+      return role === undefined ? undefined : (ROLES[role] as RoleRow).extension;
     },
     (path, extensionPi) => extensions.get(path)!(extensionPi),
   );

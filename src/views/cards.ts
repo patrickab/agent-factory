@@ -42,6 +42,10 @@ import {
   type WaveTableRow,
   type WaveUpdate,
   type WaveView,
+  type WorkspacesListAnswer,
+  type WorkspaceState,
+  type WorkspaceSync,
+  type WorkspaceView,
 } from "../answers.ts";
 import { CHARS_PER_TOKEN } from "../agents/agent-contexts.ts";
 import { timeoutText } from "../base/run.ts";
@@ -330,6 +334,67 @@ export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "qui
       ...row("written", scout.report === null && (scout.written.join(", ") || "nothing yet")),
     ],
     text: scout.report?.trimEnd(),
+  });
+}
+
+/** The actions valid on a workspace in `state`. */
+function workspaceNext(state: WorkspaceState): string[] {
+  if (state === "open") return ["workspaces.sync", "workspaces.land", "workspaces.review", "workspaces.release"];
+  if (state === "conflict") return ["resolve the markers, then workspaces.sync or workspaces.land", "workspaces.release"];
+  if (state === "landing" || state === "reviewing") return ["tasks.wait {workspaces}", "workspaces.get"];
+  return ["workspaces.open for new work"];
+}
+
+function lastLandText(lastLand: WorkspaceView["lastLand"]): string | null {
+  if (lastLand === null) return null;
+  return lastLand.ok ? `landed ${short(lastLand.commit)}` : `refused (${lastLand.reason}): ${lastLand.detail}`;
+}
+
+function workspaceReviewText(review: WorkspaceView["review"]): string | null {
+  if (review === null) return null;
+  return review.state === "running" ? "running" : `${review.verdict}, ${plural(review.findings.length, "finding")}`;
+}
+
+/** A workspace: its branch and worktree, conflict, last land, review and idle expiry. */
+export function workspaceCard(workspace: WorkspaceView, title: string): FactoryCard {
+  const behind = workspace.behind > 0 ? `, ${plural(workspace.behind, "commit")} behind` : "";
+  const findings = workspace.review?.state === "done" ? workspace.review.findings : [];
+  return card("action", "quiet", title, {
+    id: short(workspace.id),
+    state: workspace.state,
+    cost: toCents(workspace.cost),
+    rows: [
+      ...row("workspace", workspace.title),
+      ...row("owner", workspace.owner),
+      ...row("branch", `${workspace.branch} on ${workspace.target}${behind}`),
+      ...row("path", workspace.path),
+      ...row("conflict", workspace.conflict?.files.join(", ")),
+      ...row("last land", lastLandText(workspace.lastLand)),
+      ...row("review", workspaceReviewText(workspace.review)),
+      ...findings.flatMap((finding) => row("finding", finding)),
+      ...row("releases at", workspace.releasesAt),
+      next(workspaceNext(workspace.state)),
+    ],
+  });
+}
+
+/** The workspaces that hold a worktree, one row each. */
+export function workspacesCard({ workspaces }: WorkspacesListAnswer): FactoryCard {
+  return card("action", "quiet", workspaces.length === 0 ? "no workspaces" : plural(workspaces.length, "workspace"), {
+    rows: workspaces.map((workspace) => ({ label: "workspace", text: `${short(workspace.id)} ${workspace.state}: ${workspace.title}` })),
+  });
+}
+
+/** A workspace's sync: what merged, the conflict it left, the packages reinstalled. */
+export function workspaceSyncCard(sync: WorkspaceSync, id: string): FactoryCard {
+  const title = sync.merged === 0 ? `workspace ${short(id)}: nothing merged` : `workspace ${short(id)}: merged ${plural(sync.merged, "commit")} of its target`;
+  return card("action", "quiet", title, {
+    rows: [
+      ...row("base", short(sync.base)),
+      ...row("conflict", sync.conflict?.files.join(", ")),
+      ...row("reinstalled", sync.reinstalled.join(", ")),
+      next(sync.conflict === null ? ["workspaces.land", "workspaces.review"] : ["resolve the markers, then workspaces.sync or workspaces.land"]),
+    ],
   });
 }
 

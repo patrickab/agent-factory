@@ -4,7 +4,9 @@
  * - A failed step runs once more; failing, then passing, it counts as passed and `flaky`. No rerun after exit
  *   `INFRA_EXIT`, a kill or a timeout, nor for a step whose trailer (`rerunsTrailer`, last output line) says it reran itself
  * - Each run holds a slot: the gates queue for a step of `gatesQueue`, else the test queue (`test-slots.ts`)
- * - Throws only for an empty root or its own git failure; a failing command is a verdict
+ * - Before its first step a run refreshes the packages of its root when that is a pi-slot folder (`refreshSlotPackages`),
+ *   so a lockfile changed since the folder was prepared never runs the gates on old `node_modules`
+ * - Throws only for an empty root, its own git failure or a failed package refresh; a failing command is a verdict
  * - A task gate run (`base` set) gives each step `FACTORY_BASE` and `FACTORY_CHANGED` (contract task-gate-env), computed
  *   before the step from the worktree as it is then; a git failure computing them leaves both unset and the step runs
  * - A task gate step's whole output may hold the selection line (`factory-tests: …`, contract task-gate-env): its step
@@ -19,6 +21,7 @@ import { git, removeUntracked, worktreeChangedPaths } from "../base/git.ts";
 import { recordRunFact, type GateFact } from "../base/run-facts.ts";
 import type { CommandResult, Exec } from "../base/run.ts";
 import { INFRA_EXIT, OUTPUT_TAIL_CHARS, passed } from "./state.ts";
+import { refreshSlotPackages } from "../pool/pi-slots-folder.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";
 
 export type GateVerdict = "passed" | "flaky" | "failed" | "infra";
@@ -197,6 +200,7 @@ function rerunnable(result: CommandResult): boolean {
 /** Runs the gates of `list` on `tree` up to the first failing one; a run with a step leaves its gate fact. */
 export async function runGates(list: readonly string[][], tree: GateTree): Promise<GateRun> {
   if (tree.root === "") throw new Error("runGates: the tree's root is empty");
+  if (list.length > 0) await refreshSlotPackages(tree.root);
   const queuedAt = new Date().toISOString();
   let startedAt: string | null = null;
   const run = await runSteps(list, tree, () => {
