@@ -49,28 +49,30 @@ Invariants:
 - [`src/pi/agent-tools.ts`](../pi/agent-tools.ts.md)
 - [`src/pi/agent-values.ts`](../pi/agent-values.ts.md)
 - [`src/pi/reviewer-tool.ts`](../pi/reviewer-tool.ts.md)
+- [`src/task/commit-writer.ts`](commit-writer.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
 - [`src/wave/wave-views.ts`](../wave/wave-views.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`REVIEW_DIFF_ENV`](#interface-REVIEW_DIFF_ENV) | constant | ×2 | ×2 |  | `src/task/reviewer.ts:25` |
+| [`ReviewerRun`](#interface-ReviewerRun) | interface | ×2 | ×3 |  | `src/task/reviewer.ts:203-217` |
 | [`STUB_PREFIX`](#interface-STUB_PREFIX) | constant | ×2 | ×3 | How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`). | `src/task/reviewer.ts:27` |
-| [`ReviewerRun`](#interface-ReviewerRun) | interface | ×1 | ×1 |  | `src/task/reviewer.ts:203-217` |
+| [`runReviewer`](#interface-runReviewer) | function | ×2 | ×2 | One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events. | `src/task/reviewer.ts:230-260` |
+| [`verdictEnding`](#interface-verdictEnding) | function | ×2 | ×3 | How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool. | `src/task/reviewer.ts:192-194` |
 | [`gatesSection`](#interface-gatesSection) | function | ×1 | ×2 | The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a test… | `src/task/reviewer.ts:287-292` |
 | [`lastReviewerWrite`](#interface-lastReviewerWrite) | function | ×1 | ×1 | When a reviewer last wrote a session file in `dir` (epoch ms), null before any. | `src/task/reviewer.ts:197-201` |
 | [`parseVerdict`](#interface-parseVerdict) | function | ×1 | ×1 | A verdict in `submit_verdict`'s parameters (a thread's handoff has the same), or a string that says what is wrong with… | `src/task/reviewer.ts:152-159` |
 | [`readDiffText`](#interface-readDiffText) | function | ×1 | ×1 | `read_diff`'s text of the diff file `json` (`{paths, patch}`): all of it, or only `paths` when given. | `src/task/reviewer.ts:90-101` |
-| [`runReviewer`](#interface-runReviewer) | function | ×1 | ×1 | One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events. | `src/task/reviewer.ts:230-260` |
-| [`verdictEnding`](#interface-verdictEnding) | function | ×1 | ×2 | How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool. | `src/task/reviewer.ts:192-194` |
+| [`reviewPatch`](#interface-reviewPatch) | function | ×1 | ×1 | The patch as the reviewer gets it: every changed path first, then the patch cut at `maxChars`. | `src/task/reviewer.ts:38-44` |
 | [`ReviewerLaunch`](#interface-ReviewerLaunch) | interface | ×0 | ×0 |  | `src/task/reviewer.ts:219-227` |
 | [`ReviewerOutput`](#interface-ReviewerOutput) | interface | ×0 | ×0 |  | `src/task/reviewer.ts:161-167` |
 | [`VERDICT_TOOL`](#interface-VERDICT_TOOL) | constant | ×0 | ×0 |  | `src/task/reviewer.ts:24` |
 | [`parseFindings`](#interface-parseFindings) | function | ×0 | ×0 | The findings of a `submit_verdict` call, or a string that says what is wrong with `value`. | `src/task/reviewer.ts:104-121` |
 | [`readReviewerOutput`](#interface-readReviewerOutput) | function | ×0 | ×0 | Reads the reviewer's run: its last valid verdict call and the usage of every message. | `src/task/reviewer.ts:170-180` |
-| [`reviewPatch`](#interface-reviewPatch) | function | ×0 | ×0 | The patch as the reviewer gets it: every changed path first, then the patch cut at `maxChars`. | `src/task/reviewer.ts:38-44` |
 
 <a id="interface-REVIEW_DIFF_ENV"></a>
 
@@ -78,6 +80,14 @@ Invariants:
 
 ```ts
 export const REVIEW_DIFF_ENV
+```
+
+<a id="interface-ReviewerRun"></a>
+
+**`ReviewerRun`** · `src/task/reviewer.ts:203-217` · interface · ×2 files · ×3 uses
+
+```ts
+export interface ReviewerRun
 ```
 
 <a id="interface-STUB_PREFIX"></a>
@@ -90,13 +100,25 @@ export const STUB_PREFIX
 
 How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`).
 
-<a id="interface-ReviewerRun"></a>
+<a id="interface-runReviewer"></a>
 
-**`ReviewerRun`** · `src/task/reviewer.ts:203-217` · interface · ×1 files · ×1 uses
+**`runReviewer`** · `src/task/reviewer.ts:230-260` · function · ×2 files · ×2 uses
 
 ```ts
-export interface ReviewerRun
+export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun>
 ```
+
+One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events.
+
+<a id="interface-verdictEnding"></a>
+
+**`verdictEnding`** · `src/task/reviewer.ts:192-194` · function · ×2 files · ×3 uses
+
+```ts
+export function verdictEnding(isThread: boolean): string
+```
+
+How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool.
 
 <a id="interface-gatesSection"></a>
 
@@ -139,25 +161,18 @@ export function readDiffText(json: string, paths?: readonly string[]): string
 
 `read_diff`'s text of the diff file `json` (`{paths, patch}`): all of it, or only `paths` when given.
 
-<a id="interface-runReviewer"></a>
+<a id="interface-reviewPatch"></a>
 
-**`runReviewer`** · `src/task/reviewer.ts:230-260` · function · ×1 files · ×1 uses
-
-```ts
-export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun>
-```
-
-One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events.
-
-<a id="interface-verdictEnding"></a>
-
-**`verdictEnding`** · `src/task/reviewer.ts:192-194` · function · ×1 files · ×2 uses
+**`reviewPatch`** · `src/task/reviewer.ts:38-44` · function · ×1 files · ×1 uses
 
 ```ts
-export function verdictEnding(isThread: boolean): string
+export function reviewPatch(diff: Pick<TaskDiff, "paths" | "patch">, maxChars: number): string
 ```
 
-How the reviewer finishes: on a t3 thread with its handoff, on Pi with the verdict tool.
+The patch as the reviewer gets it: every changed path first, then the patch cut at `maxChars`.
+- The header list survives any cut, capped at `PATHS_MAX`
+- A cut adds a marker naming, uncapped, the file the cut falls in (its left-out and total lines) and every later
+  file with its section's line count, so the reviewer knows exactly what it has not seen
 
 <a id="interface-ReviewerLaunch"></a>
 
@@ -202,16 +217,3 @@ export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput
 ```
 
 Reads the reviewer's run: its last valid verdict call and the usage of every message.
-
-<a id="interface-reviewPatch"></a>
-
-**`reviewPatch`** · `src/task/reviewer.ts:38-44` · function · ×0 files · ×0 uses
-
-```ts
-export function reviewPatch(diff: Pick<TaskDiff, "paths" | "patch">, maxChars: number): string
-```
-
-The patch as the reviewer gets it: every changed path first, then the patch cut at `maxChars`.
-- The header list survives any cut, capped at `PATHS_MAX`
-- A cut adds a marker naming, uncapped, the file the cut falls in (its left-out and total lines) and every later
-  file with its section's line count, so the reviewer knows exactly what it has not seen

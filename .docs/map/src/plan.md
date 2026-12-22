@@ -47,6 +47,7 @@
 - [`src/task/`](task.md)
 - [`src/views/`](views.md)
 - [`src/wave/`](wave.md)
+- [`src/workspace/`](workspace.md)
 
 ## Interfaces
 
@@ -103,6 +104,7 @@
 | [`startApprovedPlan`](plan/plan-approval.ts.md#interface-startApprovedPlan) | function | ×1 | ×1 | Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores, the waves its specifications may… | `src/plan/plan-approval.ts:410-434` |
 | [`storeFeedback`](plan/feedback.ts.md#interface-storeFeedback) | function | ×1 | ×1 | Adds the entry to the brainstorm of `plan`'s plan record: true when it landed, false when there is no plan to keep it. | `src/plan/feedback.ts:29-36` |
 | [`syncTarget`](plan/target-sync.ts.md#interface-syncTarget) | function | ×1 | ×1 | Brings every branch of `repo` forked from `target` up to date, recursively: the green target tip into open plan… | `src/plan/target-sync.ts:39-55` |
+| [`targetGate`](plan/sync-facts.ts.md#interface-targetGate) | function | ×1 | ×1 | Whether `commit` of `target` may be synced. A commit no plan landed is proven (`baseProof`, which skips a wave's merge… | `src/plan/sync-facts.ts:33-44` |
 | [`wavePlanDocument`](plan/plan-stage.ts.md#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s full card text); null for a store without a plan record. | `src/plan/plan-stage.ts:126-134` |
 | [`wavesOfPlan`](plan/plan-store.ts.md#interface-wavesOfPlan) | function | ×1 | ×1 | The waves of the plan, oldest first. | `src/plan/plan-store.ts:227-229` |
 
@@ -522,6 +524,16 @@ export async function syncTarget(repo: string, target: string, fallbackOrigin: s
 Brings every branch of `repo` forked from `target` up to date, recursively: the green target tip into open plan
 centrals on it; each central's (or the target's) tip into its orchestrating/building waves (review not begun);
 records a WaveSync for each new wave branch tip. Non-blocking per (repo, target): a held lock skips.
+
+**`targetGate`** · `src/plan/sync-facts.ts:33-44` · function · ×1 files · ×1 uses
+
+```ts
+export async function targetGate(repo: string, target: string, commit: string, fallbackOrigin: string | null, env: RunnerEnv): Promise<TargetGate>
+```
+
+Whether `commit` of `target` may be synced. A commit no plan landed is proven (`baseProof`, which skips a wave's merge commit; a
+passed, flaky or running proof reused) with `fallbackOrigin` told of its end: every commit the factory authored is
+green already, so the author of an unproven commit is outside it.
 
 **`wavePlanDocument`** · `src/plan/plan-stage.ts:126-134` · function · ×1 files · ×1 uses
 

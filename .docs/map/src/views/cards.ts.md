@@ -1,6 +1,6 @@
 # `src/views/cards.ts`
 
-The card of each factory event (task, wave, insights, scout, proof, release, contract, decision) and its agent text
+The card of each factory event (task, wave, insights, scout, proof, release, workspace, decision) and its agent text
 
 Builds `FactoryCard`s on `base/card.ts` from views; surfaces render a card as is and never compute one. `cardText` is the agent's text (head line, `label: text` rows, findings, text, `next:`), `cardLine` the one-line form, `present` builds a card plus scrubbed text (a throwing build becomes a quiet fallback card), `notice`/`lineNotice` make Notices with the model's brief beside the full text. Pure, no I/O, no Pi import.
 
@@ -10,7 +10,7 @@ Consumes:
 - selectionText and failingTests (task/gates.ts)
 - CHARS_PER_TOKEN (agents/agent-contexts.ts) for the tool input estimate note
 - RUNTIME_PARTS, CONTEXT_PART_KINDS and the insights section types of answers.ts
-- TaskView, WaveView, ScoutView, ProofView, ReleaseStatus, Promotion, ContractChange, Notice, WaveTable, Insights types
+- TaskView, WaveView, ScoutView, ProofView, ReleaseStatus, Promotion, ContractChange, Notice, WaveTable, Insights, WorkspaceView, WorkspacesListAnswer, WorkspaceSync types
 
 Provides:
 - taskCard, waveCard, waveTableCard, insightsCard, scoutCard, proofCard, releaseCard, promotionCard, contractCard, decision, cardTask, changeRow
@@ -21,6 +21,7 @@ Provides:
 - insightsCard: an `action` card; text is a totals line, one line per role (failed calls and probes), per role and metric the outlier count with threshold and median then the 3 largest, over all waves one line per landed plan, then the sections context, runtime, tool input, overhead, parallelism, failed calls, probes, waiting, provider errors and specifications; no lanes or boxes
 - One line builder per insights section (contextLines, runtimeLines, toolInputLines, overheadLines, parallelismLines, failureLines, waitingLines, errorLines, specificationOutcomeLines): each takes its answer type and returns its heading plus lines; probes have a private builder
 - releaseCard: an `action` card, attention when the last promotion failed; rows current, master, one `waiting` per commit subject, running, the last promotion, next
+- workspaceCard, workspacesCard, workspaceSyncCard: quiet `action` cards of a workspace (branch, path, conflict, last land, review and its findings as rows, releases at, next by state), the list (one row per workspace) and a sync
 - A notice's brief: the card head; one line of landing, why, interrupted tasks, gates failed/failing, error and the first failing test or error line of its output (each clipped to 160 chars); `next:` and `details:` (log/report path, or waves.get/tasks.get/scouts.get id, or the caller's pointer)
 
 Invariants:
@@ -72,6 +73,7 @@ Invariants:
 - [`src/actions/actions-settings.ts`](../actions/actions-settings.ts.md)
 - [`src/actions/actions-tasks.ts`](../actions/actions-tasks.ts.md)
 - [`src/actions/actions-waves.ts`](../actions/actions-waves.ts.md)
+- [`src/actions/actions-workspaces.ts`](../actions/actions-workspaces.ts.md)
 - [`src/actions/factory-tool.ts`](../actions/factory-tool.ts.md)
 - [`src/notify/notice-look.ts`](../notify/notice-look.ts.md)
 - [`src/notify/notify.ts`](../notify/notify.ts.md)
@@ -83,47 +85,50 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`notice`](#interface-notice) | function | ×6 | ×17 | The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. | `src/views/cards.ts:893-896` |
-| [`lineNotice`](#interface-lineNotice) | function | ×4 | ×9 | `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. | `src/views/cards.ts:899-903` |
-| [`decision`](#interface-decision) | function | ×3 | ×13 | A supervisor's action on a card's subject as a decision: no findings, `text` what was sent or changed, `rows` (given)… | `src/views/cards.ts:746-749` |
-| [`fenced`](#interface-fenced) | function | ×2 | ×3 | `text` as a fenced block (output, logs): code, never markdown. | `src/views/cards.ts:55-58` |
-| [`present`](#interface-present) | function | ×2 | ×2 | The card `build` makes (the first of several: the others are its subjects, `tasks.wait`'s) and the agent's text of… | `src/views/cards.ts:823-832` |
-| [`proofCard`](#interface-proofCard) | function | ×2 | ×3 | A gate proof: id, state, branch and commit, each step; the failing step's tail as text. | `src/views/cards.ts:337-352` |
-| [`scoutCard`](#interface-scoutCard) | function | ×2 | ×4 |  | `src/views/cards.ts:320-334` |
-| [`scoutEndTitle`](#interface-scoutEndTitle) | function | ×2 | ×2 | `scout &lt;id> reported`, or how it ended. | `src/views/cards.ts:316-318` |
-| [`taskCard`](#interface-taskCard) | function | ×2 | ×7 |  | `src/views/cards.ts:95-121` |
-| [`unreachableTasks`](#interface-unreachableTasks) | function | ×2 | ×2 | The pending tasks that never can start: a task they wait for, directly or through others, is cancelled. | `src/views/cards.ts:124-137` |
-| [`waveCard`](#interface-waveCard) | function | ×2 | ×12 | A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings. | `src/views/cards.ts:270-312` |
-| [`waveState`](#interface-waveState) | function | ×2 | ×2 |  | `src/views/cards.ts:139-143` |
-| [`blockedTasksCard`](#interface-blockedTasksCard) | function | ×1 | ×1 | Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each): one card naming each and its log. | `src/views/cards.ts:194-206` |
-| [`changeRow`](#interface-changeRow) | function | ×1 | ×1 | The row naming a changed part: added, removed or changed, by path and section. | `src/views/cards.ts:728-731` |
-| [`contractCard`](#interface-contractCard) | function | ×1 | ×2 | `contracts.apply` changed a contract the wave's done tasks worked by. | `src/views/cards.ts:736-743` |
-| [`failureExcerpt`](#interface-failureExcerpt) | function | ×1 | ×1 | The first lines of a task's failure (`&lt;argv> (exit N)` and its output), at most `FAILURE_EXCERPT_LINES`: the failed… | `src/views/cards.ts:174-178` |
-| [`insightsCard`](#interface-insightsCard) | function | ×1 | ×1 | The `insights` answer for an agent: totals, a line per role, the outliers by role and metric and, over all waves, a… | `src/views/cards.ts:552-587` |
-| [`promotionCard`](#interface-promotionCard) | function | ×1 | ×1 | A promotion just started. | `src/views/cards.ts:388-392` |
-| [`releaseCard`](#interface-releaseCard) | function | ×1 | ×1 | The release the factory runs against master: what waits, what runs, the last promotion. | `src/views/cards.ts:365-378` |
-| [`slotWait`](#interface-slotWait) | constant | ×1 | ×1 | What a runner waits for (`waitingForSlot`), empty when nothing. | `src/views/cards.ts:62` |
-| [`taskNoticeCard`](#interface-taskNoticeCard) | function | ×1 | ×1 | A task's notice: its card, a blocked one's failure cut to its first error lines and the file that holds it whole. | `src/views/cards.ts:186-191` |
-| [`taskState`](#interface-taskState) | function | ×1 | ×2 |  | `src/views/cards.ts:85-87` |
-| [`waveNoticeCard`](#interface-waveNoticeCard) | function | ×1 | ×3 | A wave as a notice shows it: one status row (its tasks by state), only the tasks named by `changed` (their keys;… | `src/views/cards.ts:241-267` |
-| [`waveTableCard`](#interface-waveTableCard) | function | ×1 | ×1 | A wave's table: one CSV line per agent, then the sums by role; the flow and the estimate note as rows. | `src/views/cards.ts:501-526` |
-| [`BriefOptions`](#interface-BriefOptions) | type | ×0 | ×0 | How a notice's brief departs from its card: `withText` keeps the card's text verbatim (a question or message the… | `src/views/cards.ts:868` |
-| [`cardLine`](#interface-cardLine) | function | ×0 | ×0 | A card as one line: its head, the rows labelled `LINE_ROW_LABELS`, then `next:`. | `src/views/cards.ts:810-815` |
-| [`cardTask`](#interface-cardTask) | function | ×0 | ×0 | A task: its title, state (`interrupted` over its own) and, once merged, its commit (a wave task's title is its commit's… | `src/views/cards.ts:159-162` |
-| [`cardText`](#interface-cardText) | function | ×0 | ×0 |  | `src/views/cards.ts:789-804` |
-| [`contextLines`](#interface-contextLines) | function | ×0 | ×0 | Context cost per role: tokens summed and median per agent, cache share, and the launch context by part. | `src/views/cards.ts:605-614` |
-| [`errorLines`](#interface-errorLines) | function | ×0 | ×0 | Provider events: counts by kind, incidents by provider, then the latest events. | `src/views/cards.ts:696-711` |
-| [`failureLines`](#interface-failureLines) | function | ×0 | ×0 | The tools with most failed calls, by role. | `src/views/cards.ts:666-671` |
-| [`overheadLines`](#interface-overheadLines) | function | ×0 | ×0 | Orchestration overhead: cost and output of orchestrators, architects and scouts, and each wave's time to its first task. | `src/views/cards.ts:647-653` |
-| [`parallelismLines`](#interface-parallelismLines) | function | ×0 | ×0 | Effective parallelism per wave (agent time over wall time) and its five numbers. | `src/views/cards.ts:656-663` |
-| [`runtimeLines`](#interface-runtimeLines) | function | ×0 | ×0 | Runtime: the parts of the summed wall time with its gates and slowest gate steps, then each wave's parts. | `src/views/cards.ts:622-635` |
-| [`specificationOutcomeLines`](#interface-specificationOutcomeLines) | function | ×0 | ×0 | Each specification's inputs against its outcome; nothing in a wave scope. | `src/views/cards.ts:714-725` |
-| [`toolInputLines`](#interface-toolInputLines) | function | ×0 | ×0 | Per role: the tools with the largest share of its tool input, an estimate from characters. | `src/views/cards.ts:638-644` |
-| [`waitingLines`](#interface-waitingLines) | function | ×0 | ×0 | Per role: the share of its wall time spent waiting, and its rows that waited the largest share. | `src/views/cards.ts:686-693` |
+| [`notice`](#interface-notice) | function | ×6 | ×17 | The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. | `src/views/cards.ts:958-961` |
+| [`lineNotice`](#interface-lineNotice) | function | ×4 | ×9 | `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. | `src/views/cards.ts:964-968` |
+| [`decision`](#interface-decision) | function | ×3 | ×13 | A supervisor's action on a card's subject as a decision: no findings, `text` what was sent or changed, `rows` (given)… | `src/views/cards.ts:811-814` |
+| [`fenced`](#interface-fenced) | function | ×2 | ×3 | `text` as a fenced block (output, logs): code, never markdown. | `src/views/cards.ts:59-62` |
+| [`present`](#interface-present) | function | ×2 | ×2 | The card `build` makes (the first of several: the others are its subjects, `tasks.wait`'s) and the agent's text of… | `src/views/cards.ts:888-897` |
+| [`proofCard`](#interface-proofCard) | function | ×2 | ×3 | A gate proof: id, state, branch and commit, each step; the failing step's tail as text. | `src/views/cards.ts:402-417` |
+| [`scoutCard`](#interface-scoutCard) | function | ×2 | ×4 |  | `src/views/cards.ts:324-338` |
+| [`scoutEndTitle`](#interface-scoutEndTitle) | function | ×2 | ×2 | `scout &lt;id> reported`, or how it ended. | `src/views/cards.ts:320-322` |
+| [`taskCard`](#interface-taskCard) | function | ×2 | ×7 |  | `src/views/cards.ts:99-125` |
+| [`unreachableTasks`](#interface-unreachableTasks) | function | ×2 | ×2 | The pending tasks that never can start: a task they wait for, directly or through others, is cancelled. | `src/views/cards.ts:128-141` |
+| [`waveCard`](#interface-waveCard) | function | ×2 | ×12 | A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings. | `src/views/cards.ts:274-316` |
+| [`waveState`](#interface-waveState) | function | ×2 | ×2 |  | `src/views/cards.ts:143-147` |
+| [`blockedTasksCard`](#interface-blockedTasksCard) | function | ×1 | ×1 | Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each): one card naming each and its log. | `src/views/cards.ts:198-210` |
+| [`changeRow`](#interface-changeRow) | function | ×1 | ×1 | The row naming a changed part: added, removed or changed, by path and section. | `src/views/cards.ts:793-796` |
+| [`contractCard`](#interface-contractCard) | function | ×1 | ×2 | `contracts.apply` changed a contract the wave's done tasks worked by. | `src/views/cards.ts:801-808` |
+| [`failureExcerpt`](#interface-failureExcerpt) | function | ×1 | ×1 | The first lines of a task's failure (`&lt;argv> (exit N)` and its output), at most `FAILURE_EXCERPT_LINES`: the failed… | `src/views/cards.ts:178-182` |
+| [`insightsCard`](#interface-insightsCard) | function | ×1 | ×1 | The `insights` answer for an agent: totals, a line per role, the outliers by role and metric and, over all waves, a… | `src/views/cards.ts:617-652` |
+| [`promotionCard`](#interface-promotionCard) | function | ×1 | ×1 | A promotion just started. | `src/views/cards.ts:453-457` |
+| [`releaseCard`](#interface-releaseCard) | function | ×1 | ×1 | The release the factory runs against master: what waits, what runs, the last promotion. | `src/views/cards.ts:430-443` |
+| [`slotWait`](#interface-slotWait) | constant | ×1 | ×1 | What a runner waits for (`waitingForSlot`), empty when nothing. | `src/views/cards.ts:66` |
+| [`taskNoticeCard`](#interface-taskNoticeCard) | function | ×1 | ×1 | A task's notice: its card, a blocked one's failure cut to its first error lines and the file that holds it whole. | `src/views/cards.ts:190-195` |
+| [`taskState`](#interface-taskState) | function | ×1 | ×2 |  | `src/views/cards.ts:89-91` |
+| [`waveNoticeCard`](#interface-waveNoticeCard) | function | ×1 | ×3 | A wave as a notice shows it: one status row (its tasks by state), only the tasks named by `changed` (their keys;… | `src/views/cards.ts:245-271` |
+| [`waveTableCard`](#interface-waveTableCard) | function | ×1 | ×1 | A wave's table: one CSV line per agent, then the sums by role; the flow and the estimate note as rows. | `src/views/cards.ts:566-591` |
+| [`workspaceCard`](#interface-workspaceCard) | function | ×1 | ×5 | A workspace: its branch and worktree, conflict, last land, review and idle expiry. | `src/views/cards.ts:359-379` |
+| [`workspaceSyncCard`](#interface-workspaceSyncCard) | function | ×1 | ×1 | A workspace's sync: what merged, the conflict it left, the packages reinstalled. | `src/views/cards.ts:389-399` |
+| [`workspacesCard`](#interface-workspacesCard) | function | ×1 | ×1 | The workspaces that hold a worktree, one row each. | `src/views/cards.ts:382-386` |
+| [`BriefOptions`](#interface-BriefOptions) | type | ×0 | ×0 | How a notice's brief departs from its card: `withText` keeps the card's text verbatim (a question or message the… | `src/views/cards.ts:933` |
+| [`cardLine`](#interface-cardLine) | function | ×0 | ×0 | A card as one line: its head, the rows labelled `LINE_ROW_LABELS`, then `next:`. | `src/views/cards.ts:875-880` |
+| [`cardTask`](#interface-cardTask) | function | ×0 | ×0 | A task: its title, state (`interrupted` over its own) and, once merged, its commit (a wave task's title is its commit's… | `src/views/cards.ts:163-166` |
+| [`cardText`](#interface-cardText) | function | ×0 | ×0 |  | `src/views/cards.ts:854-869` |
+| [`contextLines`](#interface-contextLines) | function | ×0 | ×0 | Context cost per role: tokens summed and median per agent, cache share, and the launch context by part. | `src/views/cards.ts:670-679` |
+| [`errorLines`](#interface-errorLines) | function | ×0 | ×0 | Provider events: counts by kind, incidents by provider, then the latest events. | `src/views/cards.ts:761-776` |
+| [`failureLines`](#interface-failureLines) | function | ×0 | ×0 | The tools with most failed calls, by role. | `src/views/cards.ts:731-736` |
+| [`overheadLines`](#interface-overheadLines) | function | ×0 | ×0 | Orchestration overhead: cost and output of orchestrators, architects and scouts, and each wave's time to its first task. | `src/views/cards.ts:712-718` |
+| [`parallelismLines`](#interface-parallelismLines) | function | ×0 | ×0 | Effective parallelism per wave (agent time over wall time) and its five numbers. | `src/views/cards.ts:721-728` |
+| [`runtimeLines`](#interface-runtimeLines) | function | ×0 | ×0 | Runtime: the parts of the summed wall time with its gates and slowest gate steps, then each wave's parts. | `src/views/cards.ts:687-700` |
+| [`specificationOutcomeLines`](#interface-specificationOutcomeLines) | function | ×0 | ×0 | Each specification's inputs against its outcome; nothing in a wave scope. | `src/views/cards.ts:779-790` |
+| [`toolInputLines`](#interface-toolInputLines) | function | ×0 | ×0 | Per role: the tools with the largest share of its tool input, an estimate from characters. | `src/views/cards.ts:703-709` |
+| [`waitingLines`](#interface-waitingLines) | function | ×0 | ×0 | Per role: the share of its wall time spent waiting, and its rows that waited the largest share. | `src/views/cards.ts:751-758` |
 
 <a id="interface-notice"></a>
 
-**`notice`** · `src/views/cards.ts:893-896` · function · ×6 files · ×17 uses
+**`notice`** · `src/views/cards.ts:958-961` · function · ×6 files · ×17 uses
 
 ```ts
 export function notice(key: string, origin: string, title: string, build: () => FactoryCard, options: BriefOptions = {}): Notice
@@ -133,7 +138,7 @@ The notice `key` to `origin` of the card `build` makes; a card that cannot be bu
 
 <a id="interface-lineNotice"></a>
 
-**`lineNotice`** · `src/views/cards.ts:899-903` · function · ×4 files · ×9 uses
+**`lineNotice`** · `src/views/cards.ts:964-968` · function · ×4 files · ×9 uses
 
 ```ts
 export function lineNotice(key: string, origin: string, title: string, build: () => FactoryCard): Notice
@@ -143,7 +148,7 @@ export function lineNotice(key: string, origin: string, title: string, build: ()
 
 <a id="interface-decision"></a>
 
-**`decision`** · `src/views/cards.ts:746-749` · function · ×3 files · ×13 uses
+**`decision`** · `src/views/cards.ts:811-814` · function · ×3 files · ×13 uses
 
 ```ts
 export function decision(subject: FactoryCard, title: string, text?: string, rows?: CardRow[]): FactoryCard
@@ -153,7 +158,7 @@ A supervisor's action on a card's subject as a decision: no findings, `text` wha
 
 <a id="interface-fenced"></a>
 
-**`fenced`** · `src/views/cards.ts:55-58` · function · ×2 files · ×3 uses
+**`fenced`** · `src/views/cards.ts:59-62` · function · ×2 files · ×3 uses
 
 ```ts
 export function fenced(text: string | null | undefined, lang = ""): string | undefined
@@ -163,7 +168,7 @@ export function fenced(text: string | null | undefined, lang = ""): string | und
 
 <a id="interface-present"></a>
 
-**`present`** · `src/views/cards.ts:823-832` · function · ×2 files · ×2 uses
+**`present`** · `src/views/cards.ts:888-897` · function · ×2 files · ×2 uses
 
 ```ts
 export function present(build: () => FactoryCard | FactoryCard[], fallback: string, keepPaths = false, sent: unknown[] = []): { card: FactoryCard; text: string }
@@ -176,7 +181,7 @@ shows it to people, the agent holds it already.
 
 <a id="interface-proofCard"></a>
 
-**`proofCard`** · `src/views/cards.ts:337-352` · function · ×2 files · ×3 uses
+**`proofCard`** · `src/views/cards.ts:402-417` · function · ×2 files · ×3 uses
 
 ```ts
 export function proofCard(proof: ProofView, title: string, tone: CardTone = "quiet"): FactoryCard
@@ -186,7 +191,7 @@ A gate proof: id, state, branch and commit, each step; the failing step's tail a
 
 <a id="interface-scoutCard"></a>
 
-**`scoutCard`** · `src/views/cards.ts:320-334` · function · ×2 files · ×4 uses
+**`scoutCard`** · `src/views/cards.ts:324-338` · function · ×2 files · ×4 uses
 
 ```ts
 export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "quiet"): FactoryCard
@@ -194,7 +199,7 @@ export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "qui
 
 <a id="interface-scoutEndTitle"></a>
 
-**`scoutEndTitle`** · `src/views/cards.ts:316-318` · function · ×2 files · ×2 uses
+**`scoutEndTitle`** · `src/views/cards.ts:320-322` · function · ×2 files · ×2 uses
 
 ```ts
 export function scoutEndTitle(scout: ScoutView): string
@@ -204,7 +209,7 @@ export function scoutEndTitle(scout: ScoutView): string
 
 <a id="interface-taskCard"></a>
 
-**`taskCard`** · `src/views/cards.ts:95-121` · function · ×2 files · ×7 uses
+**`taskCard`** · `src/views/cards.ts:99-125` · function · ×2 files · ×7 uses
 
 ```ts
 export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet", kind: CardKind = "task"): FactoryCard
@@ -212,7 +217,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
 
 <a id="interface-unreachableTasks"></a>
 
-**`unreachableTasks`** · `src/views/cards.ts:124-137` · function · ×2 files · ×2 uses
+**`unreachableTasks`** · `src/views/cards.ts:128-141` · function · ×2 files · ×2 uses
 
 ```ts
 export function unreachableTasks(tasks: WaveView["tasks"]): string[]
@@ -222,7 +227,7 @@ The pending tasks that never can start: a task they wait for, directly or throug
 
 <a id="interface-waveCard"></a>
 
-**`waveCard`** · `src/views/cards.ts:270-312` · function · ×2 files · ×12 uses
+**`waveCard`** · `src/views/cards.ts:274-316` · function · ×2 files · ×12 uses
 
 ```ts
 export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet", kind: CardKind = "wave"): FactoryCard
@@ -232,7 +237,7 @@ A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the 
 
 <a id="interface-waveState"></a>
 
-**`waveState`** · `src/views/cards.ts:139-143` · function · ×2 files · ×2 uses
+**`waveState`** · `src/views/cards.ts:143-147` · function · ×2 files · ×2 uses
 
 ```ts
 export function waveState(view: WaveView): string
@@ -240,7 +245,7 @@ export function waveState(view: WaveView): string
 
 <a id="interface-blockedTasksCard"></a>
 
-**`blockedTasksCard`** · `src/views/cards.ts:194-206` · function · ×1 files · ×1 uses
+**`blockedTasksCard`** · `src/views/cards.ts:198-210` · function · ×1 files · ×1 uses
 
 ```ts
 export function blockedTasksCard(tasks: readonly TaskView[], title: string): FactoryCard
@@ -250,7 +255,7 @@ Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each):
 
 <a id="interface-changeRow"></a>
 
-**`changeRow`** · `src/views/cards.ts:728-731` · function · ×1 files · ×1 uses
+**`changeRow`** · `src/views/cards.ts:793-796` · function · ×1 files · ×1 uses
 
 ```ts
 export function changeRow(change: ContractChange): CardRow
@@ -260,7 +265,7 @@ The row naming a changed part: added, removed or changed, by path and section.
 
 <a id="interface-contractCard"></a>
 
-**`contractCard`** · `src/views/cards.ts:736-743` · function · ×1 files · ×2 uses
+**`contractCard`** · `src/views/cards.ts:801-808` · function · ×1 files · ×2 uses
 
 ```ts
 export function contractCard(view: WaveView, name: string, changes: readonly ContractChange[], done: readonly string[]): FactoryCard
@@ -270,7 +275,7 @@ export function contractCard(view: WaveView, name: string, changes: readonly Con
 
 <a id="interface-failureExcerpt"></a>
 
-**`failureExcerpt`** · `src/views/cards.ts:174-178` · function · ×1 files · ×1 uses
+**`failureExcerpt`** · `src/views/cards.ts:178-182` · function · ×1 files · ×1 uses
 
 ```ts
 export function failureExcerpt(failure: string): string[]
@@ -282,7 +287,7 @@ the failure's cause (`notify.ts` groups blocks by them).
 
 <a id="interface-insightsCard"></a>
 
-**`insightsCard`** · `src/views/cards.ts:552-587` · function · ×1 files · ×1 uses
+**`insightsCard`** · `src/views/cards.ts:617-652` · function · ×1 files · ×1 uses
 
 ```ts
 export function insightsCard(answer: Insights): FactoryCard
@@ -292,7 +297,7 @@ The `insights` answer for an agent: totals, a line per role, the outliers by rol
 
 <a id="interface-promotionCard"></a>
 
-**`promotionCard`** · `src/views/cards.ts:388-392` · function · ×1 files · ×1 uses
+**`promotionCard`** · `src/views/cards.ts:453-457` · function · ×1 files · ×1 uses
 
 ```ts
 export function promotionCard(promotion: Promotion): FactoryCard
@@ -302,7 +307,7 @@ A promotion just started.
 
 <a id="interface-releaseCard"></a>
 
-**`releaseCard`** · `src/views/cards.ts:365-378` · function · ×1 files · ×1 uses
+**`releaseCard`** · `src/views/cards.ts:430-443` · function · ×1 files · ×1 uses
 
 ```ts
 export function releaseCard(status: ReleaseStatus): FactoryCard
@@ -312,7 +317,7 @@ The release the factory runs against master: what waits, what runs, the last pro
 
 <a id="interface-slotWait"></a>
 
-**`slotWait`** · `src/views/cards.ts:62` · constant · ×1 files · ×1 uses
+**`slotWait`** · `src/views/cards.ts:66` · constant · ×1 files · ×1 uses
 
 ```ts
 export const slotWait
@@ -322,7 +327,7 @@ What a runner waits for (`waitingForSlot`), empty when nothing.
 
 <a id="interface-taskNoticeCard"></a>
 
-**`taskNoticeCard`** · `src/views/cards.ts:186-191` · function · ×1 files · ×1 uses
+**`taskNoticeCard`** · `src/views/cards.ts:190-195` · function · ×1 files · ×1 uses
 
 ```ts
 export function taskNoticeCard(task: TaskView, title: string): FactoryCard
@@ -332,7 +337,7 @@ A task's notice: its card, a blocked one's failure cut to its first error lines 
 
 <a id="interface-taskState"></a>
 
-**`taskState`** · `src/views/cards.ts:85-87` · function · ×1 files · ×2 uses
+**`taskState`** · `src/views/cards.ts:89-91` · function · ×1 files · ×2 uses
 
 ```ts
 export function taskState(task: TaskView): string
@@ -340,7 +345,7 @@ export function taskState(task: TaskView): string
 
 <a id="interface-waveNoticeCard"></a>
 
-**`waveNoticeCard`** · `src/views/cards.ts:241-267` · function · ×1 files · ×3 uses
+**`waveNoticeCard`** · `src/views/cards.ts:245-271` · function · ×1 files · ×3 uses
 
 ```ts
 export function waveNoticeCard(view: WaveView, title: string, tone: CardTone, changed?: ReadonlySet<string>): FactoryCard
@@ -352,7 +357,7 @@ undefined: every started task), its scouts by id and state, and the facts of its
 
 <a id="interface-waveTableCard"></a>
 
-**`waveTableCard`** · `src/views/cards.ts:501-526` · function · ×1 files · ×1 uses
+**`waveTableCard`** · `src/views/cards.ts:566-591` · function · ×1 files · ×1 uses
 
 ```ts
 export function waveTableCard(table: WaveTable): FactoryCard
@@ -360,9 +365,39 @@ export function waveTableCard(table: WaveTable): FactoryCard
 
 A wave's table: one CSV line per agent, then the sums by role; the flow and the estimate note as rows.
 
+<a id="interface-workspaceCard"></a>
+
+**`workspaceCard`** · `src/views/cards.ts:359-379` · function · ×1 files · ×5 uses
+
+```ts
+export function workspaceCard(workspace: WorkspaceView, title: string): FactoryCard
+```
+
+A workspace: its branch and worktree, conflict, last land, review and idle expiry.
+
+<a id="interface-workspaceSyncCard"></a>
+
+**`workspaceSyncCard`** · `src/views/cards.ts:389-399` · function · ×1 files · ×1 uses
+
+```ts
+export function workspaceSyncCard(sync: WorkspaceSync, id: string): FactoryCard
+```
+
+A workspace's sync: what merged, the conflict it left, the packages reinstalled.
+
+<a id="interface-workspacesCard"></a>
+
+**`workspacesCard`** · `src/views/cards.ts:382-386` · function · ×1 files · ×1 uses
+
+```ts
+export function workspacesCard({ workspaces }: WorkspacesListAnswer): FactoryCard
+```
+
+The workspaces that hold a worktree, one row each.
+
 <a id="interface-BriefOptions"></a>
 
-**`BriefOptions`** · `src/views/cards.ts:868` · type · ×0 files · ×0 uses
+**`BriefOptions`** · `src/views/cards.ts:933` · type · ×0 files · ×0 uses
 
 ```ts
 export type BriefOptions
@@ -373,7 +408,7 @@ supervisor acts on exactly); `details` names where the rest is read when the car
 
 <a id="interface-cardLine"></a>
 
-**`cardLine`** · `src/views/cards.ts:810-815` · function · ×0 files · ×0 uses
+**`cardLine`** · `src/views/cards.ts:875-880` · function · ×0 files · ×0 uses
 
 ```ts
 export function cardLine(built: FactoryCard): string
@@ -383,7 +418,7 @@ A card as one line: its head, the rows labelled `LINE_ROW_LABELS`, then `next:`.
 
 <a id="interface-cardTask"></a>
 
-**`cardTask`** · `src/views/cards.ts:159-162` · function · ×0 files · ×0 uses
+**`cardTask`** · `src/views/cards.ts:163-166` · function · ×0 files · ×0 uses
 
 ```ts
 export function cardTask({ key, title, state, interrupted, merged }: { key: string; title: string; state: string; interrupted: boolean; merged: string | null }): CardTask
@@ -393,7 +428,7 @@ A task: its title, state (`interrupted` over its own) and, once merged, its comm
 
 <a id="interface-cardText"></a>
 
-**`cardText`** · `src/views/cards.ts:789-804` · function · ×0 files · ×0 uses
+**`cardText`** · `src/views/cards.ts:854-869` · function · ×0 files · ×0 uses
 
 ```ts
 export function cardText(built: FactoryCard): string
@@ -401,7 +436,7 @@ export function cardText(built: FactoryCard): string
 
 <a id="interface-contextLines"></a>
 
-**`contextLines`** · `src/views/cards.ts:605-614` · function · ×0 files · ×0 uses
+**`contextLines`** · `src/views/cards.ts:670-679` · function · ×0 files · ×0 uses
 
 ```ts
 export function contextLines(context: Partial<Record<string, RoleContext>>): string[]
@@ -411,7 +446,7 @@ Context cost per role: tokens summed and median per agent, cache share, and the 
 
 <a id="interface-errorLines"></a>
 
-**`errorLines`** · `src/views/cards.ts:696-711` · function · ×0 files · ×0 uses
+**`errorLines`** · `src/views/cards.ts:761-776` · function · ×0 files · ×0 uses
 
 ```ts
 export function errorLines(errors: ErrorLog | null): string[]
@@ -421,7 +456,7 @@ Provider events: counts by kind, incidents by provider, then the latest events.
 
 <a id="interface-failureLines"></a>
 
-**`failureLines`** · `src/views/cards.ts:666-671` · function · ×0 files · ×0 uses
+**`failureLines`** · `src/views/cards.ts:731-736` · function · ×0 files · ×0 uses
 
 ```ts
 export function failureLines(failures: readonly ToolFailures[] | null): string[]
@@ -431,7 +466,7 @@ The tools with most failed calls, by role.
 
 <a id="interface-overheadLines"></a>
 
-**`overheadLines`** · `src/views/cards.ts:647-653` · function · ×0 files · ×0 uses
+**`overheadLines`** · `src/views/cards.ts:712-718` · function · ×0 files · ×0 uses
 
 ```ts
 export function overheadLines({ cost, costShare, output, outputShare, firstTask }: OrchestrationOverhead): string[]
@@ -441,7 +476,7 @@ Orchestration overhead: cost and output of orchestrators, architects and scouts,
 
 <a id="interface-parallelismLines"></a>
 
-**`parallelismLines`** · `src/views/cards.ts:656-663` · function · ×0 files · ×0 uses
+**`parallelismLines`** · `src/views/cards.ts:721-728` · function · ×0 files · ×0 uses
 
 ```ts
 export function parallelismLines({ waves, box }: ParallelismInsight): string[]
@@ -451,7 +486,7 @@ Effective parallelism per wave (agent time over wall time) and its five numbers.
 
 <a id="interface-runtimeLines"></a>
 
-**`runtimeLines`** · `src/views/cards.ts:622-635` · function · ×0 files · ×0 uses
+**`runtimeLines`** · `src/views/cards.ts:687-700` · function · ×0 files · ×0 uses
 
 ```ts
 export function runtimeLines(runtime: RuntimeInsight): string[]
@@ -461,7 +496,7 @@ Runtime: the parts of the summed wall time with its gates and slowest gate steps
 
 <a id="interface-specificationOutcomeLines"></a>
 
-**`specificationOutcomeLines`** · `src/views/cards.ts:714-725` · function · ×0 files · ×0 uses
+**`specificationOutcomeLines`** · `src/views/cards.ts:779-790` · function · ×0 files · ×0 uses
 
 ```ts
 export function specificationOutcomeLines(specifications: readonly SpecificationOutcome[] | null): string[]
@@ -471,7 +506,7 @@ Each specification's inputs against its outcome; nothing in a wave scope.
 
 <a id="interface-toolInputLines"></a>
 
-**`toolInputLines`** · `src/views/cards.ts:638-644` · function · ×0 files · ×0 uses
+**`toolInputLines`** · `src/views/cards.ts:703-709` · function · ×0 files · ×0 uses
 
 ```ts
 export function toolInputLines(toolInput: Partial<Record<string, ToolInputShare[]>>): string[]
@@ -481,7 +516,7 @@ Per role: the tools with the largest share of its tool input, an estimate from c
 
 <a id="interface-waitingLines"></a>
 
-**`waitingLines`** · `src/views/cards.ts:686-693` · function · ×0 files · ×0 uses
+**`waitingLines`** · `src/views/cards.ts:751-758` · function · ×0 files · ×0 uses
 
 ```ts
 export function waitingLines(waiting: Partial<Record<string, RoleWaiting>>): string[]

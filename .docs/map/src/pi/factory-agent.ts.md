@@ -18,6 +18,7 @@ Provides:
 
 Invariants:
 - A variant without a called tool refuses the call with `is not a tool of this agent`
+- A role without an extension (the committer) is no variant: every factory tool call of it is refused
 - Without an assignment nothing is shown (no agent runs)
 - Tools a variant registers after loading (at session_start) reach pi as they are
 - Prices are recorded once per session and model (in-memory set), at an assistant message_end

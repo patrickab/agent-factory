@@ -19,6 +19,7 @@ Brings a running coder's worktree up to a commit of its mainBranch (contract tar
 
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
 - [`src/task/thread-task.ts`](thread-task.ts.md)
+- [`src/workspace/workspace-sync.ts`](../workspace/workspace-sync.ts.md)
 
 ## Interfaces
 
@@ -28,8 +29,8 @@ Brings a running coder's worktree up to a commit of its mainBranch (contract tar
 | [`boundarySync`](#interface-boundarySync) | function | ×2 | ×2 | Merges the mainBranch's tip into the worktree `cwd` of a running coder's `task`; the text the coder must read of it,… | `src/task/worktree-sync.ts:74-81` |
 | [`worktreeRefusal`](#interface-worktreeRefusal) | function | ×2 | ×2 | Why the call of `tool` writing `paths` must not run: one lies outside the worktree `cwd`; null when it may. | `src/task/worktree-sync.ts:119-124` |
 | [`SyncFacts`](#interface-SyncFacts) | interface | ×1 | ×1 | The plan's sync facts (`plan/sync-facts.ts`), handed in by the caller: this tier may not import them. | `src/task/worktree-sync.ts:31-37` |
-| [`WorktreeSync`](#interface-WorktreeSync) | interface | ×0 | ×0 |  | `src/task/worktree-sync.ts:39-46` |
-| [`syncWorktree`](#interface-syncWorktree) | function | ×0 | ×0 | Merges `commit` into the worktree `root` of `task`; null when HEAD holds it already, conflicts with it or a git… | `src/task/worktree-sync.ts:49-68` |
+| [`WorktreeSync`](#interface-WorktreeSync) | interface | ×1 | ×2 |  | `src/task/worktree-sync.ts:39-46` |
+| [`syncWorktree`](#interface-syncWorktree) | function | ×1 | ×1 | Merges `commit` into the worktree `root` of `task`; null when HEAD holds it already, conflicts with it or a git… | `src/task/worktree-sync.ts:49-68` |
 
 <a id="interface-SYNC_MESSAGE_TYPE"></a>
 
@@ -74,7 +75,7 @@ The plan's sync facts (`plan/sync-facts.ts`), handed in by the caller: this tier
 
 <a id="interface-WorktreeSync"></a>
 
-**`WorktreeSync`** · `src/task/worktree-sync.ts:39-46` · interface · ×0 files · ×0 uses
+**`WorktreeSync`** · `src/task/worktree-sync.ts:39-46` · interface · ×1 files · ×2 uses
 
 ```ts
 export interface WorktreeSync
@@ -82,7 +83,7 @@ export interface WorktreeSync
 
 <a id="interface-syncWorktree"></a>
 
-**`syncWorktree`** · `src/task/worktree-sync.ts:49-68` · function · ×0 files · ×0 uses
+**`syncWorktree`** · `src/task/worktree-sync.ts:49-68` · function · ×1 files · ×1 uses
 
 ```ts
 export async function syncWorktree(exec: Exec, root: string, task: Pick<Task, "branch" | "mainBranch">, commit: string): Promise<WorktreeSync | null>

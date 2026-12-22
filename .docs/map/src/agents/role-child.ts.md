@@ -16,7 +16,7 @@ Consumes:
 - $HOME at each thread start, for the global place file path
 
 Provides:
-- runRoleChild, withRoleSlot, composedPrompt, rateLimitError, RATE_LIMIT_RETRIES
+- runRoleChild (roles reviewer, orchestrator, architect, scout, committer), withRoleSlot, composedPrompt, rateLimitError, RATE_LIMIT_RETRIES
 - rateLimitWaitMs(retry), waitUnlessCancelled(ms, cancelled): the growing rate-limit wait, also used by thread coders' reruns (task/thread-task.ts)
 - recordingToolServer(grant, record): the factory tool server for one thread start, issuing only the given grant, writing the thread record on grant bind, with revokeUnsettled for a failed start; also used by thread coders
 - threadPlaces(): runRole's places input for a new factory thread ({ globalFile: $HOME/.config/agents/place.md }); also used by thread coders
@@ -33,7 +33,7 @@ Invariants:
 - The global place file is named from process.env.HOME at call time: harness-bridge's default and Bun's homedir() keep the start-up home, so tests' own homes would not hold otherwise
 - The thread record is written before every thread turn: inside the grant's bind for a new thread, before send on a resume
 - A new thread's tool grant is revoked when runRole throws and the grant was neither bound nor revoked (runRole revokes its own createSession failures)
-- Scout, reviewer and architect calls each start a new thread (resumed only by their own rate-limit reruns) and revoke it after; thread.json keeps it listed so its run stays readable; orchestrator threads are resumed
+- Scout, reviewer, architect and committer calls each start a new thread (resumed only by their own rate-limit reruns) and revoke it after; thread.json keeps it listed so its run stays readable; orchestrator threads are resumed
 - No thread event is written to a session file: readers use agentSessionEntries
 - A session counts as started (system prompt file kept) when it has a session file or a thread
 - A thread's briefing (system parts not in its role file) is sent on its first turn only; a resumed turn sends the prompt alone
@@ -75,28 +75,63 @@ Facts:
 
 - [`src/agents/scout-runner.ts`](scout-runner.ts.md)
 - [`src/plan/architect.ts`](../plan/architect.ts.md)
+- [`src/task/commit-writer.ts`](../task/commit-writer.ts.md)
 - [`src/task/reviewer.ts`](../task/reviewer.ts.md)
 - [`src/task/thread-task.ts`](../task/thread-task.ts.md)
 - [`src/wave/orchestrator.ts`](../wave/orchestrator.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
+- [`src/workspace/workspace-land.ts`](../workspace/workspace-land.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`composedPrompt`](#interface-composedPrompt) | constant | ×6 | ×6 |  | `src/agents/role-child.ts:222` |
+| [`withRoleSlot`](#interface-withRoleSlot) | function | ×6 | ×6 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:173-187` |
+| [`runRoleChild`](#interface-runRoleChild) | function | ×5 | ×6 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:195-204` |
 | [`ComposedPrompt`](#interface-ComposedPrompt) | type | ×4 | ×6 | A composed message and its volatile parts, to record with the launch. | `src/agents/role-child.ts:220` |
-| [`composedPrompt`](#interface-composedPrompt) | constant | ×4 | ×4 |  | `src/agents/role-child.ts:222` |
-| [`runRoleChild`](#interface-runRoleChild) | function | ×4 | ×5 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:195-204` |
-| [`withRoleSlot`](#interface-withRoleSlot) | function | ×4 | ×4 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:173-187` |
-| [`rateLimitError`](#interface-rateLimitError) | function | ×2 | ×3 | The provider's rate-limit error that ended the child's run, null when its run did not end on one. | `src/agents/role-child.ts:118-124` |
+| [`rateLimitError`](#interface-rateLimitError) | function | ×3 | ×4 | The provider's rate-limit error that ended the child's run, null when its run did not end on one. | `src/agents/role-child.ts:118-124` |
+| [`RoleRun`](#interface-RoleRun) | interface | ×2 | ×4 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:144-151` |
 | [`RATE_LIMIT_RETRIES`](#interface-RATE_LIMIT_RETRIES) | constant | ×1 | ×2 | Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. | `src/agents/role-child.ts:60` |
 | [`RoleLaunch`](#interface-RoleLaunch) | interface | ×1 | ×1 | A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. | `src/agents/role-child.ts:83-115` |
-| [`RoleRun`](#interface-RoleRun) | interface | ×1 | ×2 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:144-151` |
 | [`rateLimitWaitMs`](#interface-rateLimitWaitMs) | constant | ×1 | ×1 | The wait before the rerun after the `retry`-th rate limit (0 first); `FACTORY_RATE_LIMIT_WAIT_MS` sets the first. | `src/agents/role-child.ts:127` |
 | [`recordingToolServer`](#interface-recordingToolServer) | function | ×1 | ×1 | The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before the… | `src/agents/role-child.ts:438-463` |
 | [`threadPlaces`](#interface-threadPlaces) | constant | ×1 | ×1 | The places a new factory thread resolves in: the global place file and the workspace's project place file. The global… | `src/agents/role-child.ts:80` |
 | [`waitUnlessCancelled`](#interface-waitUnlessCancelled) | function | ×1 | ×1 | Sleeps `ms`, ending within a second once `cancelled()`; answers whether it slept to the end. | `src/agents/role-child.ts:130-137` |
 | [`RoleSlotRequest`](#interface-RoleSlotRequest) | interface | ×0 | ×0 |  | `src/agents/role-child.ts:155-167` |
+
+<a id="interface-composedPrompt"></a>
+
+**`composedPrompt`** · `src/agents/role-child.ts:222` · constant · ×6 files · ×6 uses
+
+```ts
+export const composedPrompt
+```
+
+<a id="interface-withRoleSlot"></a>
+
+**`withRoleSlot`** · `src/agents/role-child.ts:173-187` · function · ×6 files · ×6 uses
+
+```ts
+export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot, folder: string) => Promise<T>): Promise<T | null>
+```
+
+Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued.
+`run` gets the folder its prompts name and read: the request's session folder, else the slot's.
+
+<a id="interface-runRoleChild"></a>
+
+**`runRoleChild`** · `src/agents/role-child.ts:195-204` · function · ×5 files · ×6 uses
+
+```ts
+export async function runRoleChild(role: ReadOnlyRole, input: RoleLaunch): Promise<RoleRun | null>
+```
+
+A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early.
+- A run that ends on a rate limit runs again in the same session and slot after a growing wait; after
+  `RATE_LIMIT_RETRIES` the last run is answered as it is
+- Null: cancelled between runs
 
 <a id="interface-ComposedPrompt"></a>
 
@@ -108,47 +143,27 @@ export type ComposedPrompt
 
 A composed message and its volatile parts, to record with the launch.
 
-<a id="interface-composedPrompt"></a>
-
-**`composedPrompt`** · `src/agents/role-child.ts:222` · constant · ×4 files · ×4 uses
-
-```ts
-export const composedPrompt
-```
-
-<a id="interface-runRoleChild"></a>
-
-**`runRoleChild`** · `src/agents/role-child.ts:195-204` · function · ×4 files · ×5 uses
-
-```ts
-export async function runRoleChild(role: ReadOnlyRole, input: RoleLaunch): Promise<RoleRun | null>
-```
-
-A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early.
-- A run that ends on a rate limit runs again in the same session and slot after a growing wait; after
-  `RATE_LIMIT_RETRIES` the last run is answered as it is
-- Null: cancelled between runs
-
-<a id="interface-withRoleSlot"></a>
-
-**`withRoleSlot`** · `src/agents/role-child.ts:173-187` · function · ×4 files · ×4 uses
-
-```ts
-export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot, folder: string) => Promise<T>): Promise<T | null>
-```
-
-Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued.
-`run` gets the folder its prompts name and read: the request's session folder, else the slot's.
-
 <a id="interface-rateLimitError"></a>
 
-**`rateLimitError`** · `src/agents/role-child.ts:118-124` · function · ×2 files · ×3 uses
+**`rateLimitError`** · `src/agents/role-child.ts:118-124` · function · ×3 files · ×4 uses
 
 ```ts
 export function rateLimitError(events: readonly PiEvent[]): string | null
 ```
 
 The provider's rate-limit error that ended the child's run, null when its run did not end on one.
+
+<a id="interface-RoleRun"></a>
+
+**`RoleRun`** · `src/agents/role-child.ts:144-151` · interface · ×2 files · ×4 uses
+
+```ts
+export interface RoleRun
+```
+
+A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).
+`isSystemPromptWritten`: the run (or a rate-limited run before it) wrote the system prompt file, so the child got it.
+`handoff`: a thread turn's output, valid against its schema; null on Pi and for a turn that ended without one.
 
 <a id="interface-RATE_LIMIT_RETRIES"></a>
 
@@ -169,18 +184,6 @@ export interface RoleLaunch
 ```
 
 A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change.
-
-<a id="interface-RoleRun"></a>
-
-**`RoleRun`** · `src/agents/role-child.ts:144-151` · interface · ×1 files · ×2 uses
-
-```ts
-export interface RoleRun
-```
-
-A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).
-`isSystemPromptWritten`: the run (or a rate-limited run before it) wrote the system prompt file, so the child got it.
-`handoff`: a thread turn's output, valid against its schema; null on Pi and for a turn that ended without one.
 
 <a id="interface-rateLimitWaitMs"></a>
 

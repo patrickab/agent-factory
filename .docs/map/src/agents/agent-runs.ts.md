@@ -50,6 +50,7 @@ State:
 - [`src/plan/plan-views.ts`](../plan/plan-views.ts.md)
 - [`src/pool/pi-slot-host-runner.ts`](../pool/pi-slot-host-runner.ts.md)
 - [`src/stats/cold-resumes.ts`](../stats/cold-resumes.ts.md)
+- [`src/task/commit-writer.ts`](../task/commit-writer.ts.md)
 - [`src/task/merge.ts`](../task/merge.ts.md)
 - [`src/task/reviewer.ts`](../task/reviewer.ts.md)
 - [`src/task/runner.ts`](../task/runner.ts.md)
@@ -68,7 +69,7 @@ State:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`sessionFile`](#interface-sessionFile) | function | ×11 | ×19 | The session's file `&lt;time>_&lt;id>.jsonl` in its dir, null before it exists. | `src/agents/agent-runs.ts:79-82` |
-| [`AgentCaller`](#interface-AgentCaller) | type | ×6 | ×16 | `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). | `src/agents/agent-runs.ts:22` |
+| [`AgentCaller`](#interface-AgentCaller) | type | ×7 | ×17 | `id`: the task's, the wave's, the session's, the plan's store or the workspace's (null for a caller without one: the… | `src/agents/agent-runs.ts:22` |
 | [`readAgentRecords`](#interface-readAgentRecords) | function | ×6 | ×8 | The caller's records in file order; none without a log. | `src/agents/agent-runs.ts:41-43` |
 | [`agentSessions`](#interface-agentSessions) | function | ×5 | ×5 | The distinct sessions the records of `handle` name, in order of their first launch. | `src/agents/agent-runs.ts:56-58` |
 | [`AgentRecord`](#interface-AgentRecord) | type | ×3 | ×4 | `handle`: `&lt;type>:&lt;id>` (`contexts.get`'s handle); `at`: the launch, ISO. | `src/agents/agent-runs.ts:24` |
@@ -94,13 +95,13 @@ The session's file `<time>_<id>.jsonl` in its dir, null before it exists.
 
 <a id="interface-AgentCaller"></a>
 
-**`AgentCaller`** · `src/agents/agent-runs.ts:22` · type · ×6 files · ×16 uses
+**`AgentCaller`** · `src/agents/agent-runs.ts:22` · type · ×7 files · ×17 uses
 
 ```ts
 export type AgentCaller
 ```
 
-`id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI).
+`id`: the task's, the wave's, the session's, the plan's store or the workspace's (null for a caller without one: the CLI).
 
 <a id="interface-readAgentRecords"></a>
 

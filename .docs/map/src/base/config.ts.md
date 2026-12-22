@@ -54,13 +54,15 @@ Facts:
 - [`src/wave/review-preview.ts`](../wave/review-preview.ts.md)
 - [`src/wave/wave-process.ts`](../wave/wave-process.ts.md)
 - [`src/wave/wave-review.ts`](../wave/wave-review.ts.md)
+- [`src/workspace/workspace-land.ts`](../workspace/workspace-land.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`loadTaskFiles`](#interface-loadTaskFiles) | function | ×7 | ×10 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:196-206` |
-| [`FactoryConfig`](#interface-FactoryConfig) | interface | ×4 | ×7 |  | `src/base/config.ts:18-49` |
+| [`loadTaskFiles`](#interface-loadTaskFiles) | function | ×9 | ×13 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:196-206` |
+| [`FactoryConfig`](#interface-FactoryConfig) | interface | ×5 | ×8 |  | `src/base/config.ts:18-49` |
 | [`hookTimeoutMs`](#interface-hookTimeoutMs) | function | ×2 | ×3 | The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. | `src/base/config.ts:64-66` |
 | [`runAfterCreate`](#interface-runAfterCreate) | function | ×2 | ×2 | Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that… | `src/base/config.ts:69-77` |
 | [`ReviewPreview`](#interface-ReviewPreview) | interface | ×1 | ×2 |  | `src/base/config.ts:51-56` |
@@ -73,7 +75,7 @@ Facts:
 
 <a id="interface-loadTaskFiles"></a>
 
-**`loadTaskFiles`** · `src/base/config.ts:196-206` · function · ×7 files · ×10 uses
+**`loadTaskFiles`** · `src/base/config.ts:196-206` · function · ×9 files · ×13 uses
 
 ```ts
 export async function loadTaskFiles(exec: Exec, root: string, base: string): Promise<TaskFiles>
@@ -83,7 +85,7 @@ export async function loadTaskFiles(exec: Exec, root: string, base: string): Pro
 
 <a id="interface-FactoryConfig"></a>
 
-**`FactoryConfig`** · `src/base/config.ts:18-49` · interface · ×4 files · ×7 uses
+**`FactoryConfig`** · `src/base/config.ts:18-49` · interface · ×5 files · ×8 uses
 
 ```ts
 export interface FactoryConfig

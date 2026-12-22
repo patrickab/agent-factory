@@ -15,7 +15,7 @@ Provides:
 - a worked task gate for runners without a related mode (bun test, pytest variant)
 - a worked vitest task gate passing the lines of $FACTORY_CHANGED to `vitest related --run`
 - a commented review_preview example: start, stop, user_visible, ready_timeout_s (default 300)
-- a commented settings example: maxRounds, models, roles, outputReportTokens, outputStopTokens, fixMinors, preview, read only from the default branch's tip
+- a commented settings example: maxRounds, models, roles, outputReportTokens, outputStopTokens, fixMinors, preview, workspaceIdleDays, read only from the default branch's tip
 
 Invariants:
 - `gates: []` and `merge_gates: []` must stay whole lines of exactly that form: draft.ts fill() matches them by regex

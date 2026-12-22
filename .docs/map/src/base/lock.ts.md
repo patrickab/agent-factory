@@ -57,13 +57,14 @@ Invariants:
 - [`src/wave/wave-task-steps.ts`](../wave/wave-task-steps.ts.md)
 - [`src/wave/wave-test-kit.ts`](../wave/wave-test-kit.ts.md)
 - [`src/wave/wave-views.ts`](../wave/wave-views.ts.md)
+- [`src/workspace/workspaces.ts`](../workspace/workspaces.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`unlockFile`](#interface-unlockFile) | re-export | ×12 | ×16 |  | `src/base/lock.ts:18` |
-| [`withLock`](#interface-withLock) | re-export | ×11 | ×12 |  | `src/base/lock.ts:18` |
+| [`unlockFile`](#interface-unlockFile) | re-export | ×12 | ×17 |  | `src/base/lock.ts:18` |
+| [`withLock`](#interface-withLock) | re-export | ×12 | ×13 |  | `src/base/lock.ts:18` |
 | [`lockFile`](#interface-lockFile) | re-export | ×8 | ×8 |  | `src/base/lock.ts:18` |
 | [`lockHeld`](#interface-lockHeld) | re-export | ×7 | ×11 |  | `src/base/lock.ts:18` |
 | [`startRunner`](#interface-startRunner) | function | ×5 | ×5 | Starts `bun &lt;argv>` detached in `cwd` (`spawnDetached`), output appended to `log`, with `env` less the runner-only… | `src/base/lock.ts:47-61` |
@@ -74,11 +75,11 @@ Invariants:
 
 <a id="interface-unlockFile"></a>
 
-**`unlockFile`** · `src/base/lock.ts:18` · re-export · ×12 files · ×16 uses
+**`unlockFile`** · `src/base/lock.ts:18` · re-export · ×12 files · ×17 uses
 
 <a id="interface-withLock"></a>
 
-**`withLock`** · `src/base/lock.ts:18` · re-export · ×11 files · ×12 uses
+**`withLock`** · `src/base/lock.ts:18` · re-export · ×12 files · ×13 uses
 
 <a id="interface-lockFile"></a>
 

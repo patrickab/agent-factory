@@ -13,7 +13,7 @@ Provides:
 - src/answer-shapes.json (generated)
 
 Invariants:
-- The generated module's type literal names each published answer (waves.list, brainstorm.get, plans.get, insights): a new published answer is added to this template too
+- The generated module's type literal names each published answer (waves.list, brainstorm.get, plans.get, insights, workspaces.get, workspaces.list): a new published answer is added to this template too
 
 ## Directory
 

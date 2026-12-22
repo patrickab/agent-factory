@@ -45,13 +45,14 @@ State:
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
 - [`src/task/ops.ts`](ops.ts.md)
+- [`src/workspace/workspace-land.ts`](../workspace/workspace-land.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`pushLanded`](#interface-pushLanded) | function | ×2 | ×2 | Pushes `branch`, landed at `commit`, to its upstream; null with `push: false`. | `src/task/land-hook.ts:144-151` |
-| [`startLandHook`](#interface-startLandHook) | function | ×2 | ×2 | Starts the detached runner of `hook` in its repository with `env` plus `landHookEnv`, once per landing. Nothing to run… | `src/task/land-hook.ts:114-125` |
+| [`pushLanded`](#interface-pushLanded) | function | ×3 | ×3 | Pushes `branch`, landed at `commit`, to its upstream; null with `push: false`. | `src/task/land-hook.ts:144-151` |
+| [`startLandHook`](#interface-startLandHook) | function | ×3 | ×3 | Starts the detached runner of `hook` in its repository with `env` plus `landHookEnv`, once per landing. Nothing to run… | `src/task/land-hook.ts:114-125` |
 | [`LandHookEnd`](#interface-LandHookEnd) | interface | ×1 | ×2 |  | `src/task/land-hook.ts:48-55` |
 | [`endedLandHooksOf`](#interface-endedLandHooksOf) | function | ×1 | ×1 | The ended hooks `origin` declared. | `src/task/land-hook.ts:166-177` |
 | [`landHooksDir`](#interface-landHooksDir) | constant | ×1 | ×1 |  | `src/task/land-hook.ts:66` |
@@ -62,7 +63,7 @@ State:
 
 <a id="interface-pushLanded"></a>
 
-**`pushLanded`** · `src/task/land-hook.ts:144-151` · function · ×2 files · ×2 uses
+**`pushLanded`** · `src/task/land-hook.ts:144-151` · function · ×3 files · ×3 uses
 
 ```ts
 export async function pushLanded(repo: string, branch: string, commit: string, config: FactoryConfig): Promise<PushOutcome | null>
@@ -72,7 +73,7 @@ Pushes `branch`, landed at `commit`, to its upstream; null with `push: false`.
 
 <a id="interface-startLandHook"></a>
 
-**`startLandHook`** · `src/task/land-hook.ts:114-125` · function · ×2 files · ×2 uses
+**`startLandHook`** · `src/task/land-hook.ts:114-125` · function · ×3 files · ×3 uses
 
 ```ts
 export async function startLandHook(hook: LandHook, env: RunnerEnv): Promise<void>

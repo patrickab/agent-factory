@@ -1,11 +1,11 @@
 # `src/pi/map-tools.ts`
 
-`map_read` and `map_write` tools over the repo-map package, with context from the caller, never the model.
+`map_read` and `map_write` tools over memory-store's repo map, with context from the caller, never the model.
 
 `map_read` returns the module map, a directory page (logged as a read in the plan's map-use log) or a file's note with hash. `map_write` has four exclusive modes (overview, note, batch `notes` up to 150 written one by one, confirm), each checked against the working tree of `cwd` at a commit. Store, commit, author, plan, session and optional `writes`/`scoutDir` come from a context function asked at every call. A scout's `writes` restricts which directory overviews it may write (notes are free); its accepted writes go to its written log. `MAP_TOOL_SPECS` holds the same tools Pi-free for the agent tool table.
 
 Consumes:
-- repo-map package (readMapViews, readRepositoryIndex, writeNote, writeOverview, confirmNotes, guidance text)
+- memory-store/repo-map (readMapViews, readRepositoryIndex, writeNote, writeOverview, confirmNotes, guidance text)
 - agents/map-use.ts recordMapUse
 - agents/scouts.ts writtenLog, directoryPath
 - tool.ts toolText, toolError

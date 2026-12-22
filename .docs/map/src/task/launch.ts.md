@@ -85,6 +85,7 @@ Facts:
 - [`src/wave/wave-task-steps.ts`](../wave/wave-task-steps.ts.md)
 - [`src/wave/wave-test-kit.ts`](../wave/wave-test-kit.ts.md)
 - [`src/wave/wave-update.ts`](../wave/wave-update.ts.md)
+- [`src/workspace/workspaces.ts`](../workspace/workspaces.ts.md)
 
 ## Interfaces
 
@@ -92,13 +93,13 @@ Facts:
 | --- | --- | --- | --- | --- | --- |
 | [`RunnerEnv`](../base/spawn.ts.md#interface-RunnerEnv) | re-export | ×14 | ×30 | from src/base/spawn.ts | `src/task/launch.ts:39` |
 | [`liveRunners`](#interface-liveRunners) | function | ×6 | ×6 | The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. | `src/task/launch.ts:383-386` |
+| [`localBranchExists`](#interface-localBranchExists) | function | ×5 | ×5 |  | `src/task/launch.ts:41-44` |
 | [`messageTask`](#interface-messageTask) | function | ×5 | ×5 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:317-375` |
-| [`localBranchExists`](#interface-localBranchExists) | function | ×4 | ×4 |  | `src/task/launch.ts:41-44` |
+| [`requireTarget`](#interface-requireTarget) | function | ×4 | ×4 | Refuses a `branch` that does not exist in `repo` or holds no committed `factory.yaml`. | `src/task/launch.ts:47-52` |
 | [`stopRunners`](#interface-stopRunners) | function | ×4 | ×4 | Ends the task's runners (SIGTERM: the runner aborts its run and frees its pi-slot). | `src/task/launch.ts:389-391` |
 | [`DONE_REFUSAL`](#interface-DONE_REFUSAL) | constant | ×3 | ×3 | A done task of a wave takes no message: more work for the wave is `waves.add`; a cancelled one keeps what it did. | `src/task/launch.ts:302` |
 | [`deleteTask`](#interface-deleteTask) | function | ×3 | ×3 | Removes the task's own branch (through git), its record, its runner log, its lock and its inbox. The session file stays. | `src/task/launch.ts:419-426` |
 | [`refusesDone`](#interface-refusesDone) | constant | ×3 | ×3 | The one rule for a message to a done task, sent by an action or typed into its session: refused in a wave, else it runs… | `src/task/launch.ts:304` |
-| [`requireTarget`](#interface-requireTarget) | function | ×3 | ×3 | Refuses a `branch` that does not exist in `repo` or holds no committed `factory.yaml`. | `src/task/launch.ts:47-52` |
 | [`MERGING_REFUSAL`](#interface-MERGING_REFUSAL) | constant | ×2 | ×2 |  | `src/task/launch.ts:300` |
 | [`TASK_ID_VALUE`](#interface-TASK_ID_VALUE) | constant | ×2 | ×2 | The thread record value naming a coder thread's task id: its tools find their task by `readTask(value)`. | `src/task/launch.ts:30` |
 | [`TASK_WAVE_ENV`](#interface-TASK_WAVE_ENV) | constant | ×2 | ×2 | The env var naming a wave task's wave to its runner, which pokes that wave when it ends with the task at rest. | `src/task/launch.ts:28` |
@@ -130,6 +131,14 @@ export async function liveRunners(record: Pick<TaskRecord, "id" | "sessionId">):
 
 The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list.
 
+<a id="interface-localBranchExists"></a>
+
+**`localBranchExists`** · `src/task/launch.ts:41-44` · function · ×5 files · ×5 uses
+
+```ts
+export async function localBranchExists(repo: string, branch: string): Promise<boolean>
+```
+
 <a id="interface-messageTask"></a>
 
 **`messageTask`** · `src/task/launch.ts:317-375` · function · ×5 files · ×5 uses
@@ -148,13 +157,15 @@ keeps Pi open for a line it holds, so a line already in the inbox is left there 
 (a line appended meanwhile is taken back), a `busy` FactoryError while another holds its lock; a line already
 appended is never refused, it goes with the next runner. A done task outside a wave is not final here: it runs again.
 
-<a id="interface-localBranchExists"></a>
+<a id="interface-requireTarget"></a>
 
-**`localBranchExists`** · `src/task/launch.ts:41-44` · function · ×4 files · ×4 uses
+**`requireTarget`** · `src/task/launch.ts:47-52` · function · ×4 files · ×4 uses
 
 ```ts
-export async function localBranchExists(repo: string, branch: string): Promise<boolean>
+export async function requireTarget(repo: string, branch: string): Promise<void>
 ```
+
+Refuses a `branch` that does not exist in `repo` or holds no committed `factory.yaml`.
 
 <a id="interface-stopRunners"></a>
 
@@ -196,16 +207,6 @@ export const refusesDone
 ```
 
 The one rule for a message to a done task, sent by an action or typed into its session: refused in a wave, else it runs again.
-
-<a id="interface-requireTarget"></a>
-
-**`requireTarget`** · `src/task/launch.ts:47-52` · function · ×3 files · ×3 uses
-
-```ts
-export async function requireTarget(repo: string, branch: string): Promise<void>
-```
-
-Refuses a `branch` that does not exist in `repo` or holds no committed `factory.yaml`.
 
 <a id="interface-MERGING_REFUSAL"></a>
 

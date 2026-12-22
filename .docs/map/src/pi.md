@@ -19,7 +19,7 @@
 | [`feedback-tool.ts`](pi/feedback-tool.ts.md)           | The `feedback` tool: an agent reports what cost runtime or context; stored in the plan's brainstorm. |
 | [`git-tool.ts`](pi/git-tool.ts.md)                     | The read-only `git` tool of the agent tool table, and `gitRefusal`, the shared read-only git command check. |
 | [`index.ts`](pi/index.ts.md)                           | The factory's Pi extension entry: picks task or supervisor session kind and routes each Pi event to it. |
-| [`map-tools.ts`](pi/map-tools.ts.md)                   | `map_read` and `map_write` tools over the repo-map package, with context from the caller, never the model. |
+| [`map-tools.ts`](pi/map-tools.ts.md)                   | `map_read` and `map_write` tools over memory-store's repo map, with context from the caller, never the model. |
 | [`notifier.ts`](pi/notifier.ts.md)                     | Delivers factory notices into a Pi session: watches files, calls `notices.pending`, sends, feeds the widget. |
 | [`read-only-bash.ts`](pi/read-only-bash.ts.md)         | Read-only guard for `bash` in non-writing roles, and the read-only `bash` tool t3 threads get instead of a built-in. |
 | [`reviewer-tool.ts`](pi/reviewer-tool.ts.md)           | Pi tools of the role children (reviewer, orchestrator, architect) and the Pi-free effects of their turn-ending tools. |

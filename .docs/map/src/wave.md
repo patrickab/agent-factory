@@ -41,7 +41,7 @@
 | [`wave-test-kit.ts`](wave/wave-test-kit.ts.md)               | Shared test kit of wave tests: real git repos, waves with task records and sessions, fake pi, session writers. |
 | [`wave-update.ts`](wave/wave-update.ts.md)                   | tasks.update, waves.update, a coder's handover and the runner's `launchSpec` claim. |
 | [`wave-views.ts`](wave/wave-views.ts.md)                     | The wave as clients see it: lookWave, task views, agent rows, rest/attention checks and allowed actions. |
-| [`wave-wait.ts`](wave/wave-wait.ts.md)                       | tasks.wait: polls watched tasks, waves and gate proofs until all rest, one needs attention, or the timeout passes. |
+| [`wave-wait.ts`](wave/wave-wait.ts.md)                       | tasks.wait: polls watched tasks, waves, proofs and workspaces until all rest, one needs attention, or time runs out. |
 
 ## Imports from
 
@@ -128,6 +128,7 @@
 | [`RECENT_WAVES_MS`](wave/wave-store.ts.md#interface-RECENT_WAVES_MS) | constant | ×1 | ×1 | How long a final wave, from its last write, stays in the default listing and in its repository's index. | `src/wave/wave-store.ts:144` |
 | [`ReleaseStatus`](wave/release-promotion.ts.md#interface-ReleaseStatus) | interface | ×1 | ×2 |  | `src/wave/release-promotion.ts:46-62` |
 | [`RunPlace`](wave/wave-views.ts.md#interface-RunPlace) | type | ×1 | ×2 | Where a run belongs (contract wave-metrics-specification-39/runs). | `src/wave/wave-views.ts:141` |
+| [`WatchedWorkspaces`](wave/wave-wait.ts.md#interface-WatchedWorkspaces) | type | ×1 | ×1 | The workspaces (exact ids) a `tasks.wait` watches, and the reader of their current view. | `src/wave/wave-wait.ts:27` |
 | [`WaveDecision`](wave/contracts.ts.md#interface-WaveDecision) | type | ×1 | ×3 | One decision of a wave's contract fact `decisions`, with the reason a later reader needs not to undo it. | `src/wave/contracts.ts:41` |
 | [`WaveOrchestrator`](wave/orchestrator-session.ts.md#interface-WaveOrchestrator) | type | ×1 | ×1 | A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, the questions… | `src/wave/orchestrator-session.ts:55` |
 | [`WavePlanSteps`](wave/wave-declare.ts.md#interface-WavePlanSteps) | type | ×1 | ×1 | The plan steps of declaring or updating a plan's wave (`WAVE_PLAN_STEPS` in `plan-store.ts`), run where its checks… | `src/wave/wave-declare.ts:108-115` |
@@ -182,10 +183,11 @@
 | [`untoldContractChanges`](wave/wave-record.ts.md#interface-untoldContractChanges) | function | ×1 | ×1 | The contract changes no turn of the wave's orchestrator was told yet; never its own writes. | `src/wave/wave-record.ts:487-493` |
 | [`untoldMessages`](wave/wave-record.ts.md#interface-untoldMessages) | function | ×1 | ×1 | The supervisor's messages no turn of the orchestrator was told yet, each with the orchestrator's question it answers… | `src/wave/wave-record.ts:452-464` |
 | [`updateTask`](wave/wave-update.ts.md#interface-updateTask) | function | ×1 | ×1 | `tasks.update`: a pending task's change appended as one `update` event, a started task's body sent to its coder and… | `src/wave/wave-update.ts:72-132` |
-| [`waitForTasks`](wave/wave-wait.ts.md#interface-waitForTasks) | function | ×1 | ×3 | Polls the watched tasks and waves until all rest, one needs attention, the deadline passes or nothing is watched. A… | `src/wave/wave-wait.ts:31-59` |
-| [`watchedIds`](wave/wave-wait.ts.md#interface-watchedIds) | function | ×1 | ×1 | The tasks and gate proofs `ids` name (an id no task has may be a proof's). | `src/wave/wave-wait.ts:62-74` |
-| [`watchedTag`](wave/wave-wait.ts.md#interface-watchedTag) | function | ×1 | ×1 | The tasks and waves under `tag`. | `src/wave/wave-wait.ts:82-84` |
-| [`watchedWave`](wave/wave-wait.ts.md#interface-watchedWave) | function | ×1 | ×1 | The wave `waveId` and its tasks. | `src/wave/wave-wait.ts:77-79` |
+| [`waitForTasks`](wave/wave-wait.ts.md#interface-waitForTasks) | function | ×1 | ×1 | Polls the watched tasks and waves until all rest, one needs attention, the deadline passes or nothing is watched. A… | `src/wave/wave-wait.ts:41-74` |
+| [`watchedIds`](wave/wave-wait.ts.md#interface-watchedIds) | function | ×1 | ×1 | The tasks and gate proofs `ids` name (an id no task has may be a proof's). | `src/wave/wave-wait.ts:77-89` |
+| [`watchedNothing`](wave/wave-wait.ts.md#interface-watchedNothing) | constant | ×1 | ×1 | What a wait of workspaces alone watches. | `src/wave/wave-wait.ts:33` |
+| [`watchedTag`](wave/wave-wait.ts.md#interface-watchedTag) | function | ×1 | ×1 | The tasks and waves under `tag`. | `src/wave/wave-wait.ts:97-99` |
+| [`watchedWave`](wave/wave-wait.ts.md#interface-watchedWave) | function | ×1 | ×1 | The wave `waveId` and its tasks. | `src/wave/wave-wait.ts:92-94` |
 | [`waveClosed`](wave/wave-record.ts.md#interface-waveClosed) | constant | ×1 | ×1 |  | `src/wave/wave-record.ts:69` |
 | [`waveDir`](wave/wave-store.ts.md#interface-waveDir) | function | ×1 | ×2 | The wave's entry in `wavesDir()`: a link to its home. | `src/wave/wave-store.ts:59-61` |
 | [`waveNeedsAttention`](wave/wave-views.ts.md#interface-waveNeedsAttention) | function | ×1 | ×1 | It waits for the supervisor (invariant 8): resting `blocked` or interrupted, or stuck (building, whether or not its… | `src/wave/wave-views.ts:109-111` |
@@ -631,6 +633,14 @@ export type RunPlace
 
 Where a run belongs (contract wave-metrics-specification-39/runs).
 
+**`WatchedWorkspaces`** · `src/wave/wave-wait.ts:27` · type · ×1 files · ×1 uses
+
+```ts
+export type WatchedWorkspaces
+```
+
+The workspaces (exact ids) a `tasks.wait` watches, and the reader of their current view.
+
 **`WaveDecision`** · `src/wave/contracts.ts:41` · type · ×1 files · ×3 uses
 
 ```ts
@@ -1062,16 +1072,16 @@ export async function updateTask(update: TaskUpdate, env?: RunnerEnv): Promise<T
 
 `tasks.update`: a pending task's change appended as one `update` event, a started task's body sent to its coder and stored.
 
-**`waitForTasks`** · `src/wave/wave-wait.ts:31-59` · function · ×1 files · ×3 uses
+**`waitForTasks`** · `src/wave/wave-wait.ts:41-74` · function · ×1 files · ×1 uses
 
 ```ts
-export async function waitForTasks(watched: Watched, timeoutMs: number, signal: AbortSignal | undefined): Promise<WaitAnswer>
+export async function waitForTasks(watched: Watched, timeoutMs: number, signal: AbortSignal | undefined, workspaces?: WatchedWorkspaces): Promise<WaitAnswer>
 ```
 
 Polls the watched tasks and waves until all rest, one needs attention, the deadline passes or nothing is watched.
 A cancelled task of a watched wave needs no attention: it left the wave, which goes on without it.
 
-**`watchedIds`** · `src/wave/wave-wait.ts:62-74` · function · ×1 files · ×1 uses
+**`watchedIds`** · `src/wave/wave-wait.ts:77-89` · function · ×1 files · ×1 uses
 
 ```ts
 export async function watchedIds(ids: readonly string[]): Promise<Watched>
@@ -1079,7 +1089,15 @@ export async function watchedIds(ids: readonly string[]): Promise<Watched>
 
 The tasks and gate proofs `ids` name (an id no task has may be a proof's).
 
-**`watchedTag`** · `src/wave/wave-wait.ts:82-84` · function · ×1 files · ×1 uses
+**`watchedNothing`** · `src/wave/wave-wait.ts:33` · constant · ×1 files · ×1 uses
+
+```ts
+export const watchedNothing: Watched
+```
+
+What a wait of workspaces alone watches.
+
+**`watchedTag`** · `src/wave/wave-wait.ts:97-99` · function · ×1 files · ×1 uses
 
 ```ts
 export function watchedTag(tag: string): Watched
@@ -1087,7 +1105,7 @@ export function watchedTag(tag: string): Watched
 
 The tasks and waves under `tag`.
 
-**`watchedWave`** · `src/wave/wave-wait.ts:77-79` · function · ×1 files · ×1 uses
+**`watchedWave`** · `src/wave/wave-wait.ts:92-94` · function · ×1 files · ×1 uses
 
 ```ts
 export function watchedWave(waveId: string): Watched

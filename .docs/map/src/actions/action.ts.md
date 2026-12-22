@@ -67,6 +67,7 @@ Invariants:
 - [`src/actions/actions-settings.ts`](actions-settings.ts.md)
 - [`src/actions/actions-tasks.ts`](actions-tasks.ts.md)
 - [`src/actions/actions-waves.ts`](actions-waves.ts.md)
+- [`src/actions/actions-workspaces.ts`](actions-workspaces.ts.md)
 - [`src/actions/factory-tool.ts`](factory-tool.ts.md)
 - [`src/actions/namespaces.ts`](namespaces.ts.md)
 - [`src/cli.ts`](../cli.ts.md)
@@ -78,10 +79,10 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`action`](#interface-action) | function | ×16 | ×54 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
-| [`namespace`](#interface-namespace) | function | ×16 | ×16 | `declared` as it is, its action names and types inferred for `ActionName` and `ActionResult`. | `src/actions/action.ts:104-106` |
-| [`primaryOf`](#interface-primaryOf) | function | ×9 | ×17 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
-| [`REPO`](#interface-REPO) | constant | ×7 | ×14 |  | `src/actions/action.ts:137` |
+| [`action`](#interface-action) | function | ×17 | ×61 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
+| [`namespace`](#interface-namespace) | function | ×17 | ×17 | `declared` as it is, its action names and types inferred for `ActionName` and `ActionResult`. | `src/actions/action.ts:104-106` |
+| [`primaryOf`](#interface-primaryOf) | function | ×10 | ×19 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
+| [`REPO`](#interface-REPO) | constant | ×8 | ×16 |  | `src/actions/action.ts:137` |
 | [`ActionSpec`](#interface-ActionSpec) | interface | ×3 | ×2 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
 | [`AnyAction`](#interface-AnyAction) | type | ×2 | ×4 | An action as the core and the `factory` tool call it: params checked by the schema, result plain JSON. | `src/actions/action.ts:65` |
 | [`TAG`](#interface-TAG) | constant | ×2 | ×3 |  | `src/actions/action.ts:156` |
@@ -101,7 +102,7 @@ Invariants:
 
 <a id="interface-action"></a>
 
-**`action`** · `src/actions/action.ts:80-92` · function · ×16 files · ×54 uses
+**`action`** · `src/actions/action.ts:80-92` · function · ×17 files · ×61 uses
 
 ```ts
 export function action<const P extends Properties, R>(declared: ActionDeclaration<P, R>): Action<StaticObject<P>, R>
@@ -111,7 +112,7 @@ An action; its JSON keeps the key order clients print: summary, help, params, mu
 
 <a id="interface-namespace"></a>
 
-**`namespace`** · `src/actions/action.ts:104-106` · function · ×16 files · ×16 uses
+**`namespace`** · `src/actions/action.ts:104-106` · function · ×17 files · ×17 uses
 
 ```ts
 export function namespace<const Actions extends Record<string, AnyAction>>(declared: Namespace<Actions>): Namespace<Actions>
@@ -121,7 +122,7 @@ export function namespace<const Actions extends Record<string, AnyAction>>(decla
 
 <a id="interface-primaryOf"></a>
 
-**`primaryOf`** · `src/actions/action.ts:171-178` · function · ×9 files · ×17 uses
+**`primaryOf`** · `src/actions/action.ts:171-178` · function · ×10 files · ×19 uses
 
 ```ts
 export async function primaryOf(repo: string, cwd: string | undefined): Promise<string>
@@ -131,7 +132,7 @@ The primary checkout of the repository `repo` is in.
 
 <a id="interface-REPO"></a>
 
-**`REPO`** · `src/actions/action.ts:137` · constant · ×7 files · ×14 uses
+**`REPO`** · `src/actions/action.ts:137` · constant · ×8 files · ×16 uses
 
 ```ts
 export const REPO

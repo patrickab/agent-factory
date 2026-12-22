@@ -48,13 +48,14 @@ Facts:
 - [`src/task/ops.ts`](../task/ops.ts.md)
 - [`src/wave/orchestrator.ts`](../wave/orchestrator.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`deliveredUses`](#interface-deliveredUses) | function | ×5 | ×5 | The `delivered` lines of a launch context's map, for `recordMapUse`. | `src/agents/context-map.ts:44-46` |
-| [`taskMap`](#interface-taskMap) | function | ×3 | ×3 | The map of a task's `paths` (repository-relative files or directories; none = the root): the index of directories and… | `src/agents/context-map.ts:98-102` |
+| [`taskMap`](#interface-taskMap) | function | ×4 | ×4 | The map of a task's `paths` (repository-relative files or directories; none = the root): the index of directories and… | `src/agents/context-map.ts:98-102` |
 | [`DeliveredOverview`](#interface-DeliveredOverview) | type | ×2 | ×2 |  | `src/agents/context-map.ts:37` |
 | [`goalMap`](#interface-goalMap) | function | ×2 | ×2 | The map of a goal: the index with files and the `full` views of the directories the goal names (a path token that is a… | `src/agents/context-map.ts:167-182` |
 | [`MapContext`](#interface-MapContext) | type | ×1 | ×2 | The map parts of a launch context and the overviews they hold. | `src/agents/context-map.ts:39` |
@@ -73,7 +74,7 @@ The `delivered` lines of a launch context's map, for `recordMapUse`.
 
 <a id="interface-taskMap"></a>
 
-**`taskMap`** · `src/agents/context-map.ts:98-102` · function · ×3 files · ×3 uses
+**`taskMap`** · `src/agents/context-map.ts:98-102` · function · ×4 files · ×4 uses
 
 ```ts
 export async function taskMap(dir: string, paths: readonly string[], commit?: string): Promise<MapContext>

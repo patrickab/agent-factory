@@ -60,6 +60,7 @@ Facts:
 - [`src/agents/thread-transcript.ts`](../agents/thread-transcript.ts.md)
 - [`src/plan/architect.ts`](../plan/architect.ts.md)
 - [`src/pool/pi-slot-host-runner.ts`](pi-slot-host-runner.ts.md)
+- [`src/task/commit-writer.ts`](../task/commit-writer.ts.md)
 - [`src/task/reviewer.ts`](../task/reviewer.ts.md)
 - [`src/task/runner.ts`](../task/runner.ts.md)
 - [`src/task/thread-task.ts`](../task/thread-task.ts.md)
@@ -69,12 +70,12 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`PiEvent`](#interface-PiEvent) | type | ×9 | ×29 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
+| [`PiEvent`](#interface-PiEvent) | type | ×10 | ×30 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
 | [`Assignment`](#interface-Assignment) | interface | ×3 | ×6 |  | `src/pool/pi-slot-host.ts:26-35` |
+| [`isAssistantEnd`](#interface-isAssistantEnd) | constant | ×3 | ×3 |  | `src/pool/pi-slot-host.ts:335` |
 | [`AgentRun`](#interface-AgentRun) | interface | ×2 | ×3 |  | `src/pool/pi-slot-host.ts:50-58` |
 | [`RunEnd`](#interface-RunEnd) | interface | ×2 | ×6 |  | `src/pool/pi-slot-host.ts:40-43` |
 | [`SlotWait`](#interface-SlotWait) | interface | ×2 | ×2 | When a launch asked for its pi-slot and when it got it, ISO. | `src/pool/pi-slot-host.ts:296-299` |
-| [`isAssistantEnd`](#interface-isAssistantEnd) | constant | ×2 | ×2 |  | `src/pool/pi-slot-host.ts:335` |
 | [`recordLaunch`](#interface-recordLaunch) | function | ×2 | ×2 | Records the `launch` fact of `assignment` (awaited: call it before `startAgent`) and the slot wait before it; the… | `src/pool/pi-slot-host.ts:341-375` |
 | [`startAgent`](#interface-startAgent) | function | ×2 | ×2 | Runs `assignment` in the slot's warm pi, starting or replacing its host first when needed. | `src/pool/pi-slot-host.ts:134-150` |
 | [`CallerLine`](#interface-CallerLine) | type | ×1 | ×2 | What the caller sends the host. | `src/pool/pi-slot-host.ts:61-66` |
@@ -89,7 +90,7 @@ Facts:
 
 <a id="interface-PiEvent"></a>
 
-**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×9 files · ×29 uses
+**`PiEvent`** · `src/pool/pi-slot-host.ts:38` · type · ×10 files · ×30 uses
 
 ```ts
 export type PiEvent
@@ -103,6 +104,14 @@ One object of pi's rpc stdout, unchanged.
 
 ```ts
 export interface Assignment
+```
+
+<a id="interface-isAssistantEnd"></a>
+
+**`isAssistantEnd`** · `src/pool/pi-slot-host.ts:335` · constant · ×3 files · ×3 uses
+
+```ts
+export const isAssistantEnd
 ```
 
 <a id="interface-AgentRun"></a>
@@ -130,14 +139,6 @@ export interface SlotWait
 ```
 
 When a launch asked for its pi-slot and when it got it, ISO.
-
-<a id="interface-isAssistantEnd"></a>
-
-**`isAssistantEnd`** · `src/pool/pi-slot-host.ts:335` · constant · ×2 files · ×2 uses
-
-```ts
-export const isAssistantEnd
-```
 
 <a id="interface-recordLaunch"></a>
 

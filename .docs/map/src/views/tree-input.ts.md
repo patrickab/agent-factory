@@ -2,7 +2,7 @@
 
 The one assembly of the factory tree's input over wave looks (`waves.list`, Pi widget), plus the notifier's inputs.
 
-`treeInput` joins a listing's wave looks with the session's agents outside waves, its brainstorm, its ended waves as kept folds (computed with the async `keptOf`, table included, when missing, else reported `unknown`), plan views, map reports and plan identities. `noticeInputs` gathers what the notifier judges for a session. `sessionAgents`/`taskAgents` list agents outside waves.
+`treeInput` joins a listing's wave looks with the session's agents outside waves, its brainstorm, its ended waves as kept folds (computed with the async `keptOf`, table included, when missing, else reported `unknown`), plan views, map reports, plan identities and the open workspaces. `noticeInputs` gathers what the notifier judges for a session. `sessionAgents`/`taskAgents` list agents outside waves.
 
 Consumes:
 - plan/brainstorm, plan-store, plan-state, plan-views
@@ -10,6 +10,7 @@ Consumes:
 - wave-store/wave-views/wave-kept/wave-record
 - agents/map-use readMapReport
 - view-rows.ts types and LISTED_WINDOW
+- workspace/workspaces.ts listWorkspaces and workspaceView
 
 Provides:
 - treeInput, noticeInputs, sessionAgents, taskAgents
@@ -18,6 +19,10 @@ Invariants:
 - Rows come from wave-views' builders (`coderRow`, `scoutAgentRow`) only
 - A wave reports to a session when it declared it, or when it has no origin, belongs to a plan and lies in the session's repo (contract supervisor-notice-routing)
 - Ids in `skip` are not even read (the notifier's finished, delivered ones)
+- Workspaces: those not released or landed of `repo` (a primary checkout), every such one without `repo`; noticeInputs passes the session's repo
+
+Facts:
+- Each open workspace costs a workspaceView read (two git commands) per tree input
 
 ## Directory
 
@@ -39,6 +44,7 @@ Invariants:
 - [`src/wave/wave-record.ts`](../wave/wave-record.ts.md)
 - [`src/wave/wave-store.ts`](../wave/wave-store.ts.md)
 - [`src/wave/wave-views.ts`](../wave/wave-views.ts.md)
+- [`src/workspace/workspaces.ts`](../workspace/workspaces.ts.md)
 
 ## Imported by
 
@@ -50,14 +56,14 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`noticeInputs`](#interface-noticeInputs) | function | ×1 | ×1 | What notifications (`notify.ts`) judge for the Pi session `origin` of the repository `repo` (null: none), and its… | `src/views/tree-input.ts:82-104` |
-| [`taskAgents`](#interface-taskAgents) | function | ×1 | ×1 | The agents of a task outside a wave: its coder and its scouts. | `src/views/tree-input.ts:38-42` |
-| [`treeInput`](#interface-treeInput) | function | ×1 | ×1 | The tree's input over a listing's wave `looks`. With `origin` its agents outside waves and its brainstorm join; with… | `src/views/tree-input.ts:50-63` |
-| [`sessionAgents`](#interface-sessionAgents) | function | ×0 | ×0 | The agents of the Pi session `origin` that belong to no wave, by `started`: per task it started outside a wave the… | `src/views/tree-input.ts:29-35` |
+| [`noticeInputs`](#interface-noticeInputs) | function | ×1 | ×1 | What notifications (`notify.ts`) judge for the Pi session `origin` of the repository `repo` (null: none), and its… | `src/views/tree-input.ts:84-106` |
+| [`taskAgents`](#interface-taskAgents) | function | ×1 | ×1 | The agents of a task outside a wave: its coder and its scouts. | `src/views/tree-input.ts:39-43` |
+| [`treeInput`](#interface-treeInput) | function | ×1 | ×1 | The tree's input over a listing's wave `looks`. With `origin` its agents outside waves and its brainstorm join; with… | `src/views/tree-input.ts:51-65` |
+| [`sessionAgents`](#interface-sessionAgents) | function | ×0 | ×0 | The agents of the Pi session `origin` that belong to no wave, by `started`: per task it started outside a wave the… | `src/views/tree-input.ts:30-36` |
 
 <a id="interface-noticeInputs"></a>
 
-**`noticeInputs`** · `src/views/tree-input.ts:82-104` · function · ×1 files · ×1 uses
+**`noticeInputs`** · `src/views/tree-input.ts:84-106` · function · ×1 files · ×1 uses
 
 ```ts
 export async function noticeInputs(
@@ -79,7 +85,7 @@ even those (the notifier's finished, delivered ones).
 
 <a id="interface-taskAgents"></a>
 
-**`taskAgents`** · `src/views/tree-input.ts:38-42` · function · ×1 files · ×1 uses
+**`taskAgents`** · `src/views/tree-input.ts:39-43` · function · ×1 files · ×1 uses
 
 ```ts
 export async function taskAgents(record: TaskRecord): Promise<AgentRow[]>
@@ -89,23 +95,23 @@ The agents of a task outside a wave: its coder and its scouts.
 
 <a id="interface-treeInput"></a>
 
-**`treeInput`** · `src/views/tree-input.ts:50-63` · function · ×1 files · ×1 uses
+**`treeInput`** · `src/views/tree-input.ts:51-65` · function · ×1 files · ×1 uses
 
 ```ts
 export async function treeInput(
   looks: WaveLook[],
-  { origin, ended: endedScope, window, settled = [] }: { origin?: string; ended?: { shownIds: ReadonlySet<string>; filter: { repo?: string; tag?: string } }; window: TreeInput["window"]; settled?: readonly { plan: string | null }[] },
+  { origin, repo, ended: endedScope, window, settled = [] }: { origin?: string; repo?: string; ended?: { shownIds: ReadonlySet<string>; filter: { repo?: string; tag?: string } }; window: TreeInput["window"]; settled?: readonly { plan: string | null }[] },
 ): Promise<TreeInput>
 ```
 
 The tree's input over a listing's wave `looks`. With `origin` its agents outside waves and its brainstorm join; with
 `ended` too, its final waves outside `ended.shownIds` narrowed by `ended.filter` join as their kept folds
 (`sessionEndedFolds`). `settled`: the waves the caller adds from looks of its own (the notifier's final, delivered
-ones): their plans join.
+ones): their plans join. `repo`, a primary checkout: its open workspaces join, every open one without it.
 
 <a id="interface-sessionAgents"></a>
 
-**`sessionAgents`** · `src/views/tree-input.ts:29-35` · function · ×0 files · ×0 uses
+**`sessionAgents`** · `src/views/tree-input.ts:30-36` · function · ×0 files · ×0 uses
 
 ```ts
 export async function sessionAgents(origin: string): Promise<AgentRow[]>

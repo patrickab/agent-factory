@@ -46,6 +46,7 @@ Invariants:
 - [`src/actions/actions-settings.ts`](../actions/actions-settings.ts.md)
 - [`src/actions/actions-tasks.ts`](../actions/actions-tasks.ts.md)
 - [`src/actions/actions-waves.ts`](../actions/actions-waves.ts.md)
+- [`src/actions/actions-workspaces.ts`](../actions/actions-workspaces.ts.md)
 - [`src/actions/factory-tool.ts`](../actions/factory-tool.ts.md)
 - [`src/actions/namespaces.ts`](../actions/namespaces.ts.md)
 - [`src/agent-call.ts`](../agent-call.ts.md)
@@ -107,6 +108,7 @@ Invariants:
 - [`src/release.ts`](../release.ts.md)
 - [`src/stats/cold-resumes.ts`](../stats/cold-resumes.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
+- [`src/task/commit-writer.ts`](../task/commit-writer.ts.md)
 - [`src/task/commitmsg.ts`](../task/commitmsg.ts.md)
 - [`src/task/land-hook.ts`](../task/land-hook.ts.md)
 - [`src/task/launch.ts`](../task/launch.ts.md)
@@ -163,44 +165,49 @@ Invariants:
 - [`src/wave/wave-update.ts`](../wave/wave-update.ts.md)
 - [`src/wave/wave-views.ts`](../wave/wave-views.ts.md)
 - [`src/wave/wave-wait.ts`](../wave/wave-wait.ts.md)
+- [`src/workspace/workspace-land.ts`](../workspace/workspace-land.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
+- [`src/workspace/workspace-review.ts`](../workspace/workspace-review.ts.md)
+- [`src/workspace/workspace-sync.ts`](../workspace/workspace-sync.ts.md)
+- [`src/workspace/workspaces.ts`](../workspace/workspaces.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×78 | ×276 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×49 | ×121 |  | `src/base/util.ts:52-54` |
-| [`short`](#interface-short) | function | ×30 | ×134 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`writeAtomic`](#interface-writeAtomic) | re-export | ×24 | ×28 |  | `src/base/util.ts:14` |
+| [`FactoryError`](#interface-FactoryError) | class | ×82 | ×284 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×51 | ×124 |  | `src/base/util.ts:52-54` |
+| [`short`](#interface-short) | function | ×35 | ×158 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
+| [`writeAtomic`](#interface-writeAtomic) | re-export | ×26 | ×32 |  | `src/base/util.ts:14` |
+| [`ifMissing`](#interface-ifMissing) | re-export | ×23 | ×48 |  | `src/base/util.ts:14` |
 | [`isRecord`](#interface-isRecord) | function | ×22 | ×57 |  | `src/base/util.ts:56-58` |
-| [`ifMissing`](#interface-ifMissing) | re-export | ×21 | ×46 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×15 | ×29 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×21 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
-| [`plural`](#interface-plural) | function | ×10 | ×36 |  | `src/base/util.ts:81-83` |
-| [`isBusy`](#interface-isBusy) | re-export | ×8 | ×9 |  | `src/base/util.ts:14` |
-| [`NO_USAGE`](#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
-| [`addUsage`](#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
+| [`isBusy`](#interface-isBusy) | re-export | ×10 | ×11 |  | `src/base/util.ts:14` |
+| [`plural`](#interface-plural) | function | ×10 | ×40 |  | `src/base/util.ts:81-83` |
+| [`NO_USAGE`](#interface-NO_USAGE) | constant | ×7 | ×10 |  | `src/base/util.ts:114` |
+| [`addUsage`](#interface-addUsage) | function | ×7 | ×9 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
 | [`dollars`](#interface-dollars) | function | ×6 | ×28 | `$2.10`; `?` for an unknown cost. | `src/base/util.ts:105-107` |
 | [`FactoryErrorCode`](#interface-FactoryErrorCode) | type | ×5 | ×5 |  | `src/base/util.ts:25` |
+| [`byId`](#interface-byId) | function | ×5 | ×6 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`cacheHitRate`](#interface-cacheHitRate) | function | ×5 | ×5 | Cache reads over all input tokens (input + cacheRead + cacheWrite), 0..1; null without input tokens. | `src/base/util.ts:126-130` |
 | [`kiloTokens`](#interface-kiloTokens) | function | ×5 | ×11 | `115k`. | `src/base/util.ts:100-102` |
+| [`piUsage`](#interface-piUsage) | function | ×5 | ×5 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
 | [`readJsonl`](#interface-readJsonl) | function | ×5 | ×9 | `jsonLines` of the file `path`; none when it does not exist. | `src/base/util.ts:110-112` |
-| [`byId`](#interface-byId) | function | ×4 | ×5 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
 | [`duration`](#interface-duration) | function | ×4 | ×23 | Milliseconds as whole minutes, rounded: `41m`, `1h06m`. | `src/base/util.ts:71-74` |
 | [`jsonLines`](#interface-jsonLines) | re-export | ×4 | ×5 |  | `src/base/util.ts:14` |
-| [`piUsage`](#interface-piUsage) | function | ×4 | ×4 | Pi's `usage` of one assistant message, a field it left out counted 0; null without one. | `src/base/util.ts:133-137` |
 | [`FactoryErrorDetail`](#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`checked`](#interface-checked) | function | ×2 | ×2 | `value` when `validator` accepts it, else `invalid`: `&lt;name>: &lt;field> &lt;why>; ...`, the field a dotted JSON Pointer… | `src/base/util.ts:46-50` |
 | [`splitTitle`](#interface-splitTitle) | function | ×2 | ×4 | A title split at its conventional prefix; no prefix leaves `prefix` empty. | `src/base/util.ts:89-92` |
-| [`toCents`](#interface-toCents) | function | ×2 | ×5 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
+| [`toCents`](#interface-toCents) | function | ×2 | ×6 | A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. | `src/base/util.ts:66-68` |
 | [`withoutPaths`](#interface-withoutPaths) | function | ×2 | ×2 | Every absolute path in free text as `&lt;path>` (one rule for the agent view and a wave's stage details). | `src/base/util.ts:156-158` |
 | [`ERROR_TAIL_CHARS`](#interface-ERROR_TAIL_CHARS) | constant | ×1 | ×1 | How much of a failed command's output an error message keeps. | `src/base/util.ts:23` |
 | [`fileStamp`](#interface-fileStamp) | function | ×1 | ×4 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×78 files · ×276 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×82 files · ×284 uses
 
 ```ts
 export class FactoryError extends Error
@@ -210,7 +217,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×49 files · ×121 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×51 files · ×124 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -218,7 +225,7 @@ export function errorText(error: unknown): string
 
 <a id="interface-short"></a>
 
-**`short`** · `src/base/util.ts:95-97` · function · ×30 files · ×134 uses
+**`short`** · `src/base/util.ts:95-97` · function · ×35 files · ×158 uses
 
 ```ts
 export function short(id: string | null | undefined): string
@@ -228,7 +235,11 @@ An id as the views show it: its first 8 characters.
 
 <a id="interface-writeAtomic"></a>
 
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×24 files · ×28 uses
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×26 files · ×32 uses
+
+<a id="interface-ifMissing"></a>
+
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×23 files · ×48 uses
 
 <a id="interface-isRecord"></a>
 
@@ -237,10 +248,6 @@ An id as the views show it: its first 8 characters.
 ```ts
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
-
-<a id="interface-ifMissing"></a>
-
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×21 files · ×46 uses
 
 <a id="interface-oneLine"></a>
 
@@ -270,21 +277,21 @@ export function outputTail(output: string, chars: number = ERROR_TAIL_CHARS): st
 
 The trimmed end of a command's output, `"killed"` when it printed nothing.
 
+<a id="interface-isBusy"></a>
+
+**`isBusy`** · `src/base/util.ts:14` · re-export · ×10 files · ×11 uses
+
 <a id="interface-plural"></a>
 
-**`plural`** · `src/base/util.ts:81-83` · function · ×10 files · ×36 uses
+**`plural`** · `src/base/util.ts:81-83` · function · ×10 files · ×40 uses
 
 ```ts
 export function plural(count: number, word: string): string
 ```
 
-<a id="interface-isBusy"></a>
-
-**`isBusy`** · `src/base/util.ts:14` · re-export · ×8 files · ×9 uses
-
 <a id="interface-NO_USAGE"></a>
 
-**`NO_USAGE`** · `src/base/util.ts:114` · constant · ×6 files · ×8 uses
+**`NO_USAGE`** · `src/base/util.ts:114` · constant · ×7 files · ×10 uses
 
 ```ts
 export const NO_USAGE: Usage
@@ -292,7 +299,7 @@ export const NO_USAGE: Usage
 
 <a id="interface-addUsage"></a>
 
-**`addUsage`** · `src/base/util.ts:117` · function · ×6 files · ×8 uses
+**`addUsage`** · `src/base/util.ts:117` · function · ×7 files · ×9 uses
 
 ```ts
 export function addUsage(a: Usage, b: Usage | null): Usage
@@ -318,6 +325,16 @@ export function dollars(cost: number | null): string
 export type FactoryErrorCode
 ```
 
+<a id="interface-byId"></a>
+
+**`byId`** · `src/base/util.ts:140-149` · function · ×5 files · ×6 uses
+
+```ts
+export function byId<T>(items: readonly T[], idOf: (item: T) => string, id: unknown, noun: string): T
+```
+
+The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`.
+
 <a id="interface-cacheHitRate"></a>
 
 **`cacheHitRate`** · `src/base/util.ts:126-130` · function · ×5 files · ×5 uses
@@ -338,6 +355,16 @@ export function kiloTokens(tokens: number): string
 
 `115k`.
 
+<a id="interface-piUsage"></a>
+
+**`piUsage`** · `src/base/util.ts:133-137` · function · ×5 files · ×5 uses
+
+```ts
+export function piUsage(raw: unknown): Usage | null
+```
+
+Pi's `usage` of one assistant message, a field it left out counted 0; null without one.
+
 <a id="interface-readJsonl"></a>
 
 **`readJsonl`** · `src/base/util.ts:110-112` · function · ×5 files · ×9 uses
@@ -347,16 +374,6 @@ export async function readJsonl<T = Record<string, unknown>>(path: string): Prom
 ```
 
 `jsonLines` of the file `path`; none when it does not exist.
-
-<a id="interface-byId"></a>
-
-**`byId`** · `src/base/util.ts:140-149` · function · ×4 files · ×5 uses
-
-```ts
-export function byId<T>(items: readonly T[], idOf: (item: T) => string, id: unknown, noun: string): T
-```
-
-The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`.
 
 <a id="interface-duration"></a>
 
@@ -371,16 +388,6 @@ Milliseconds as whole minutes, rounded: `41m`, `1h06m`.
 <a id="interface-jsonLines"></a>
 
 **`jsonLines`** · `src/base/util.ts:14` · re-export · ×4 files · ×5 uses
-
-<a id="interface-piUsage"></a>
-
-**`piUsage`** · `src/base/util.ts:133-137` · function · ×4 files · ×4 uses
-
-```ts
-export function piUsage(raw: unknown): Usage | null
-```
-
-Pi's `usage` of one assistant message, a field it left out counted 0; null without one.
 
 <a id="interface-FactoryErrorDetail"></a>
 
@@ -415,7 +422,7 @@ A title split at its conventional prefix; no prefix leaves `prefix` empty.
 
 <a id="interface-toCents"></a>
 
-**`toCents`** · `src/base/util.ts:66-68` · function · ×2 files · ×5 uses
+**`toCents`** · `src/base/util.ts:66-68` · function · ×2 files · ×6 uses
 
 ```ts
 export function toCents(dollars: number | null | undefined): number | undefined

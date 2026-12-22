@@ -2,7 +2,7 @@
 
 The answers of `waves.get` (waveDetail) and `waves.list` (listWaveAnswer).
 
-`waveDetail` joins a wave look with its fold, each task's request and files, task reviews, contracts and the plan's feedback. `listWaveAnswer` narrows listed waves (repo, tag, origin, open, id, plan, all), reads the task records once, looks at each wave (one removed meanwhile is left out), builds the tree input and returns waves, orchestrator views, plans, tree, agents table and the session's brainstorm.
+`waveDetail` joins a wave look with its fold, each task's request and files, task reviews, contracts and the plan's feedback. `listWaveAnswer` narrows listed waves (repo, tag, origin, open, id, plan, all), reads the task records once, looks at each wave (one removed meanwhile is left out), builds the tree input and returns waves, orchestrator views, plans, tree, agents table, the session's brainstorm and the open workspaces.
 
 Consumes:
 - wave-store, wave-views lookWave, orchestrator-session
@@ -16,6 +16,10 @@ Invariants:
 - A published answer: `version` from ANSWER_VERSIONS['waves.list'], changes additive
 - A targeted or narrowed listing still reads every open wave for the `after` look of each listed one
 - With `origin` and no id/plan the tree holds every wave the session ever declared: those outside the listing come as kept folds
+- The answer's `workspaces` are the tree input's (the listing's repo, all without one), so answer and tree rows agree
+
+Facts:
+- waves.list does not resume a workspace's interrupted land or review job
 
 ## Directory
 

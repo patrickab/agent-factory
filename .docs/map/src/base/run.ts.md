@@ -85,12 +85,17 @@ Invariants:
 - [`src/wave/wave-runner.ts`](../wave/wave-runner.ts.md)
 - [`src/wave/wave-task-start.ts`](../wave/wave-task-start.ts.md)
 - [`src/wave/wave-task-steps.ts`](../wave/wave-task-steps.ts.md)
+- [`src/workspace/workspace-land.ts`](../workspace/workspace-land.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
+- [`src/workspace/workspace-review.ts`](../workspace/workspace-review.ts.md)
+- [`src/workspace/workspace-sync.ts`](../workspace/workspace-sync.ts.md)
+- [`src/workspace/workspaces.ts`](../workspace/workspaces.ts.md)
 
 ## Interfaces
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runCommand`](#interface-runCommand) | constant | ×40 | ×161 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`runCommand`](#interface-runCommand) | constant | ×45 | ×198 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`Exec`](#interface-Exec) | type | ×11 | ×69 |  | `src/base/run.ts:53` |
 | [`CommandResult`](#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`CommandRunner`](#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
@@ -103,7 +108,7 @@ Invariants:
 
 <a id="interface-runCommand"></a>
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×40 files · ×161 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×45 files · ×198 uses
 
 ```ts
 export const runCommand: Exec

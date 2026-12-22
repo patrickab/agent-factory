@@ -58,6 +58,7 @@ Facts:
 - [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
 - [`src/plan/target-sync.ts`](../plan/target-sync.ts.md)
 - [`src/stats/plan-report.ts`](../stats/plan-report.ts.md)
+- [`src/task/commit-writer.ts`](commit-writer.ts.md)
 - [`src/task/core-test-kit.ts`](core-test-kit.ts.md)
 - [`src/task/gates.ts`](gates.ts.md)
 - [`src/task/launch.ts`](launch.ts.md)
@@ -83,6 +84,8 @@ Facts:
 - [`src/wave/wave-table.ts`](../wave/wave-table.ts.md)
 - [`src/wave/wave-tasks.ts`](../wave/wave-tasks.ts.md)
 - [`src/wave/wave-views.ts`](../wave/wave-views.ts.md)
+- [`src/workspace/workspace-land.ts`](../workspace/workspace-land.ts.md)
+- [`src/workspace/workspace-review-runner.ts`](../workspace/workspace-review-runner.ts.md)
 
 ## Interfaces
 
@@ -90,25 +93,26 @@ Facts:
 | --- | --- | --- | --- | --- | --- |
 | [`isFinal`](#interface-isFinal) | constant | ×13 | ×16 |  | `src/task/state.ts:30` |
 | [`rebuild`](#interface-rebuild) | function | ×7 | ×9 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:299-307` |
+| [`messageText`](#interface-messageText) | function | ×6 | ×8 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:315-319` |
 | [`GateData`](#interface-GateData) | type | ×5 | ×10 | A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it. | `src/task/state.ts:74` |
 | [`Snapshot`](#interface-Snapshot) | interface | ×5 | ×24 | What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. | `src/task/state.ts:136-184` |
 | [`isResting`](#interface-isResting) | constant | ×5 | ×13 |  | `src/task/state.ts:28` |
-| [`messageText`](#interface-messageText) | function | ×5 | ×7 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:315-319` |
 | [`Spent`](#interface-Spent) | type | ×4 | ×5 | Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored. A… | `src/task/state.ts:120` |
 | [`Task`](#interface-Task) | interface | ×4 | ×8 |  | `src/task/state.ts:57-66` |
 | [`TaskAgents`](#interface-TaskAgents) | interface | ×4 | ×4 | A task's launches, written once by `launchTask`: they do not change between rounds. | `src/task/state.ts:36-38` |
 | [`passed`](#interface-passed) | function | ×4 | ×10 |  | `src/task/state.ts:374-376` |
 | [`CONFLICT_TASKS`](#interface-CONFLICT_TASKS) | constant | ×3 | ×4 | How many conflict rounds in a row a task gets, and conflict tasks (`conflict-&lt;n>`) a wave; the next conflict blocks it. | `src/task/state.ts:369` |
 | [`Draft`](#interface-Draft) | type | ×3 | ×23 |  | `src/task/state.ts:237` |
+| [`MergeIntentData`](#interface-MergeIntentData) | interface | ×3 | ×5 | Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume… | `src/task/state.ts:97-100` |
 | [`ReviewData`](#interface-ReviewData) | interface | ×3 | ×3 |  | `src/task/state.ts:80-91` |
 | [`StateData`](#interface-StateData) | interface | ×3 | ×5 |  | `src/task/state.ts:110-114` |
 | [`Trigger`](#interface-Trigger) | type | ×3 | ×5 |  | `src/task/state.ts:32` |
 | [`COMMIT_ASK_TYPE`](#interface-COMMIT_ASK_TYPE) | constant | ×2 | ×2 | The `custom_message` that asks the coder for the commit message once the last round passed. | `src/task/state.ts:188` |
 | [`EntryData`](#interface-EntryData) | interface | ×2 | ×3 | The data of each `custom` entry the extension writes, by its `customType`. | `src/task/state.ts:195-209` |
-| [`MergeIntentData`](#interface-MergeIntentData) | interface | ×2 | ×2 | Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume… | `src/task/state.ts:97-100` |
 | [`ReviewStatus`](#interface-ReviewStatus) | type | ×2 | ×3 |  | `src/task/state.ts:33` |
 | [`StartPayload`](#interface-StartPayload) | interface | ×2 | ×4 |  | `src/task/state.ts:40-55` |
 | [`applyEntry`](#interface-applyEntry) | function | ×2 | ×3 |  | `src/task/state.ts:293-296` |
+| [`approvedFrom`](#interface-approvedFrom) | function | ×2 | ×2 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:379-381` |
 | [`conflictFeedback`](#interface-conflictFeedback) | function | ×2 | ×4 | The task branch does not rebase cleanly onto `branch`: the conflicting files and how to resolve them. `leftOpen`: a… | `src/task/state.ts:425-430` |
 | [`customDraft`](#interface-customDraft) | function | ×2 | ×10 |  | `src/task/state.ts:356-358` |
 | [`isFactoryTurn`](#interface-isFactoryTurn) | constant | ×2 | ×2 |  | `src/task/state.ts:29` |
@@ -123,7 +127,6 @@ Facts:
 | [`RETRY_PROMPT`](#interface-RETRY_PROMPT) | constant | ×1 | ×1 | The prompt of `/factory retry`. | `src/task/state.ts:190` |
 | [`RoundData`](#interface-RoundData) | interface | ×1 | ×2 |  | `src/task/state.ts:68-71` |
 | [`SNAPSHOT_VERSION`](#interface-SNAPSHOT_VERSION) | constant | ×1 | ×2 | The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise… | `src/task/state.ts:133` |
-| [`approvedFrom`](#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:379-381` |
 | [`closeSpan`](#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:123-125` |
 | [`commandFeedback`](#interface-commandFeedback) | function | ×1 | ×2 | A failed gate: its command, exit and the last lines of its output; the rerun through a test slot shows the rest. | `src/task/state.ts:392-397` |
 | [`conflictMarkersFeedback`](#interface-conflictMarkersFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:432-434` |
@@ -163,6 +166,16 @@ export function rebuild(entries: Iterable<{ type?: unknown }>): Snapshot | undef
 
 The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries are skipped.
 
+<a id="interface-messageText"></a>
+
+**`messageText`** · `src/task/state.ts:315-319` · function · ×6 files · ×8 uses
+
+```ts
+export function messageText(message: { content?: unknown }): string
+```
+
+The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines.
+
 <a id="interface-GateData"></a>
 
 **`GateData`** · `src/task/state.ts:74` · type · ×5 files · ×10 uses
@@ -190,16 +203,6 @@ What the extension knows about its task: rebuilt from the session's entries, upd
 ```ts
 export const isResting
 ```
-
-<a id="interface-messageText"></a>
-
-**`messageText`** · `src/task/state.ts:315-319` · function · ×5 files · ×7 uses
-
-```ts
-export function messageText(message: { content?: unknown }): string
-```
-
-The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines.
 
 <a id="interface-Spent"></a>
 
@@ -256,6 +259,17 @@ How many conflict rounds in a row a task gets, and conflict tasks (`conflict-<n>
 export type Draft
 ```
 
+<a id="interface-MergeIntentData"></a>
+
+**`MergeIntentData`** · `src/task/state.ts:97-100` · interface · ×3 files · ×5 uses
+
+```ts
+export interface MergeIntentData
+```
+
+Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume
+whether the merge landed: `commit` is the commit the main branch moves to, `before` where it was.
+
 <a id="interface-ReviewData"></a>
 
 **`ReviewData`** · `src/task/state.ts:80-91` · interface · ×3 files · ×3 uses
@@ -300,17 +314,6 @@ export interface EntryData
 
 The data of each `custom` entry the extension writes, by its `customType`.
 
-<a id="interface-MergeIntentData"></a>
-
-**`MergeIntentData`** · `src/task/state.ts:97-100` · interface · ×2 files · ×2 uses
-
-```ts
-export interface MergeIntentData
-```
-
-Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume
-whether the merge landed: `commit` is the commit the main branch moves to, `before` where it was.
-
 <a id="interface-ReviewStatus"></a>
 
 **`ReviewStatus`** · `src/task/state.ts:33` · type · ×2 files · ×3 uses
@@ -334,6 +337,16 @@ export interface StartPayload
 ```ts
 export function applyEntry<K extends EntryType>(snapshot: Snapshot | undefined, customType: K, data: EntryData[K], at = new Date().toISOString()): Snapshot | undefined
 ```
+
+<a id="interface-approvedFrom"></a>
+
+**`approvedFrom`** · `src/task/state.ts:379-381` · function · ×2 files · ×2 uses
+
+```ts
+export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
+```
+
+`approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects.
 
 <a id="interface-conflictFeedback"></a>
 
@@ -455,16 +468,6 @@ export const SNAPSHOT_VERSION
 ```
 
 The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot or of the summary.
-
-<a id="interface-approvedFrom"></a>
-
-**`approvedFrom`** · `src/task/state.ts:379-381` · function · ×1 files · ×1 uses
-
-```ts
-export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
-```
-
-`approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects.
 
 <a id="interface-closeSpan"></a>
 

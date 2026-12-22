@@ -2,13 +2,14 @@
 
 The factory tree and agents table view model (contract factory-tree) every surface renders; pure.
 
-`factoryTree(input, now)` builds three groups: `now` (work at it or waiting for a ruling), `plans` (brainstorm row, then open plans and open waves without a plan), `history` (ended plans, waves without a plan, finished tasks outside a wave), with a header (active count, session cost, per-task averages over the last 10 ended plans) and `unknown`. `agentTable` gives the agents of one window with a foot of per-type sums and session totals. Input is `TreeInput` (state files only). Raw numbers and nested rows: formatting, widths and open state belong to the surface.
+`factoryTree(input, now)` builds three groups: `now` (work at it or waiting for a ruling, open workspaces included), `plans` (brainstorm row, then open plans and open waves without a plan), `history` (ended plans, waves without a plan, finished tasks outside a wave), with a header (active count, session cost, per-task averages over the last 10 ended plans) and `unknown`. `agentTable` gives the agents of one window with a foot of per-type sums and session totals. Input is `TreeInput` (state files only). Raw numbers and nested rows: formatting, widths and open state belong to the surface.
 
 Consumes:
 - WaveLook (wave/wave-views.ts), EndedFold (wave/wave-record.ts), RECENT_WAVES_MS (wave/wave-store.ts)
 - recordGraph (plan/brainstorm-graph.ts), MapReport (agents/map-use.ts)
 - agents/metrics aggregates
 - cards.ts slotWait/unreachableTasks, agent-view.ts scrub
+- WorkspaceView (answers.ts) in TreeInput.workspaces
 
 Provides:
 - factoryTree, agentTable, TreeInput, TreeWave, PlanIdentity, LISTED_WINDOW
@@ -19,6 +20,9 @@ Invariants:
 - The table's totals and the header cost are the session's runs (`sessionRuns`), so they agree by construction
 - Open rows order by needs-ruling first, then oldest first; history by newest end first
 - Every row text is whitespace-collapsed and scrubbed (`rowText`)
+- A workspace row (id `workspace:<id>`, kind workspace) stands in `now` only: title split into prefix/description, status its state, cost its own, its branch the one fact; type, detail, count and time null
+- A workspace's mark: attention in conflict or with a refused lastLand (sorts first), working while landing or reviewing, else waiting
+- A workspace's cost is not in the header's session cost or the agents table
 
 ## Directory
 
@@ -50,16 +54,16 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`TreeInput`](#interface-TreeInput) | type | ×5 | ×9 | What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves… | `src/views/view-rows.ts:439-450` |
-| [`LISTED_WINDOW`](#interface-LISTED_WINDOW) | constant | ×4 | ×4 | The agents window of a listing without `all`: its waves' window. | `src/views/view-rows.ts:43` |
-| [`agentTable`](#interface-agentTable) | function | ×3 | ×3 | The agents of `input.window`: every agent of the listed waves, and each plan agent and agent outside a wave that is… | `src/views/view-rows.ts:524-532` |
-| [`factoryTree`](#interface-factoryTree) | function | ×3 | ×3 | `now`: ISO time, the end of everything still open. | `src/views/view-rows.ts:480-518` |
-| [`TreeWave`](#interface-TreeWave) | type | ×2 | ×3 | A wave for the tree: its view with its agents and runs and when it began and ended. | `src/views/view-rows.ts:40` |
-| [`PlanIdentity`](#interface-PlanIdentity) | type | ×1 | ×2 | A brainstorm plan (contract waves-list-answer, tree): `key` `&lt;basename of the brainstorm repo>/&lt;plan_name>`, `name` its… | `src/views/view-rows.ts:431` |
+| [`TreeInput`](#interface-TreeInput) | type | ×5 | ×9 | What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves… | `src/views/view-rows.ts:464-476` |
+| [`LISTED_WINDOW`](#interface-LISTED_WINDOW) | constant | ×4 | ×4 | The agents window of a listing without `all`: its waves' window. | `src/views/view-rows.ts:44` |
+| [`agentTable`](#interface-agentTable) | function | ×3 | ×3 | The agents of `input.window`: every agent of the listed waves, and each plan agent and agent outside a wave that is… | `src/views/view-rows.ts:550-558` |
+| [`factoryTree`](#interface-factoryTree) | function | ×3 | ×3 | `now`: ISO time, the end of everything still open. | `src/views/view-rows.ts:506-544` |
+| [`TreeWave`](#interface-TreeWave) | type | ×2 | ×3 | A wave for the tree: its view with its agents and runs and when it began and ended. | `src/views/view-rows.ts:41` |
+| [`PlanIdentity`](#interface-PlanIdentity) | type | ×1 | ×2 | A brainstorm plan (contract waves-list-answer, tree): `key` `&lt;basename of the brainstorm repo>/&lt;plan_name>`, `name` its… | `src/views/view-rows.ts:456` |
 
 <a id="interface-TreeInput"></a>
 
-**`TreeInput`** · `src/views/view-rows.ts:439-450` · type · ×5 files · ×9 uses
+**`TreeInput`** · `src/views/view-rows.ts:464-476` · type · ×5 files · ×9 uses
 
 ```ts
 export type TreeInput
@@ -67,12 +71,12 @@ export type TreeInput
 
 What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves
 left out of `waves`; `unknown`: those of them whose record could not be read or computed; `maps`, `planIdentities`:
-by plan store, every store of `waves`, `ended` and `plans` has its identity; `others`: the agents outside the waves and plans (`sessionAgents`); `window`: which agents the table's rows are;
-`at`: ISO, when it was read.
+by plan store, every store of `waves`, `ended` and `plans` has its identity; `others`: the agents outside the waves and plans (`sessionAgents`);
+`workspaces`: the open workspaces of the listing; `window`: which agents the table's rows are; `at`: ISO, when it was read.
 
 <a id="interface-LISTED_WINDOW"></a>
 
-**`LISTED_WINDOW`** · `src/views/view-rows.ts:43` · constant · ×4 files · ×4 uses
+**`LISTED_WINDOW`** · `src/views/view-rows.ts:44` · constant · ×4 files · ×4 uses
 
 ```ts
 export const LISTED_WINDOW: Window
@@ -82,7 +86,7 @@ The agents window of a listing without `all`: its waves' window.
 
 <a id="interface-agentTable"></a>
 
-**`agentTable`** · `src/views/view-rows.ts:524-532` · function · ×3 files · ×3 uses
+**`agentTable`** · `src/views/view-rows.ts:550-558` · function · ×3 files · ×3 uses
 
 ```ts
 export function agentTable(read: TreeInput, now: string): AgentTable
@@ -93,7 +97,7 @@ active or started within the window before `now` (all of them for window `all`).
 
 <a id="interface-factoryTree"></a>
 
-**`factoryTree`** · `src/views/view-rows.ts:480-518` · function · ×3 files · ×3 uses
+**`factoryTree`** · `src/views/view-rows.ts:506-544` · function · ×3 files · ×3 uses
 
 ```ts
 export function factoryTree(read: TreeInput, now: string): FactoryTree
@@ -103,7 +107,7 @@ export function factoryTree(read: TreeInput, now: string): FactoryTree
 
 <a id="interface-TreeWave"></a>
 
-**`TreeWave`** · `src/views/view-rows.ts:40` · type · ×2 files · ×3 uses
+**`TreeWave`** · `src/views/view-rows.ts:41` · type · ×2 files · ×3 uses
 
 ```ts
 export type TreeWave
@@ -113,7 +117,7 @@ A wave for the tree: its view with its agents and runs and when it began and end
 
 <a id="interface-PlanIdentity"></a>
 
-**`PlanIdentity`** · `src/views/view-rows.ts:431` · type · ×1 files · ×2 uses
+**`PlanIdentity`** · `src/views/view-rows.ts:456` · type · ×1 files · ×2 uses
 
 ```ts
 export type PlanIdentity
