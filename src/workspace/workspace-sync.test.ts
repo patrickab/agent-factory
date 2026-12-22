@@ -64,6 +64,21 @@ test("a file both sides changed holds markers and sets the conflict, which a syn
   expect(await view(workspace.id)).toMatchObject({ state: "open", conflict: null });
 });
 
+test("a branch whose own commits conflict with the target is reported in conflict without markers, its worktree untouched", async () => {
+  const { repo, workspace, path } = await openWorkspace();
+  writeFileSync(join(path, "a.txt"), "workspace a\n");
+  git(path, "commit", "--quiet", "-am", "workspace edit");
+  const head = git(path, "rev-parse", "HEAD");
+  commitOnTarget(repo, { "a.txt": "target a\n" });
+
+  const answer = await sync(workspace.id);
+
+  expect(answer).toMatchObject({ merged: 0, conflict: { files: ["a.txt"], target: "main" } });
+  expect(await view(workspace.id)).toMatchObject({ state: "conflict", conflict: { files: ["a.txt"] } });
+  expect(git(path, "rev-parse", "HEAD")).toBe(head);
+  expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("workspace a\n");
+});
+
 test("a target tip that is not green merges nothing", async () => {
   const { repo, workspace, path } = await openWorkspace();
   const head = git(path, "rev-parse", "HEAD");

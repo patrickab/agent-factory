@@ -3360,19 +3360,31 @@ export const ANSWER_SAMPLES: {
     "owner": "thread-42",
     "branch": "workspace-5b1e0c7a",
     "target": "master",
-    "path": null,
-    "state": "landed",
+    "path": "/home/me/.pi/agent/factory/pi-slots/app/2",
+    "state": "conflict",
     "base": "9c4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b",
-    "behind": 0,
-    "conflict": null,
-    "lastLand": {
-      "ok": true,
-      "commit": "1d2e3f4a5b6c7d8e9f00112233445566778899aa"
+    "behind": 2,
+    "conflict": {
+      "files": [
+        "src/login.ts"
+      ],
+      "target": "master"
     },
-    "review": null,
+    "lastLand": {
+      "ok": false,
+      "reason": "gates",
+      "detail": "bun run types: src/login.ts(12,3): error TS2322"
+    },
+    "review": {
+      "state": "done",
+      "verdict": "changes",
+      "findings": [
+        "src/login.ts:12 major: the password is logged"
+      ]
+    },
     "createdAt": "2025-01-02T09:00:00.000Z",
     "lastActiveAt": "2025-01-02T10:20:00.000Z",
-    "releasesAt": null,
+    "releasesAt": "2025-01-09T10:20:00.000Z",
     "cost": 0.42
   },
   "workspaces.list": {

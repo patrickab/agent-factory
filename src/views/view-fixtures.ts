@@ -461,16 +461,8 @@ export function workspace(over: Partial<WorkspaceView> = {}): WorkspaceView {
   return { ...WORKSPACE, ...over };
 }
 
-/** `workspaces.get` of a workspace that landed and was released. */
-const workspaceSample = (): WorkspaceView => ({
-  ...WORKSPACE,
-  path: null,
-  state: "landed",
-  behind: 0,
-  lastLand: { ok: true, commit: "1d2e3f4a5b6c7d8e9f00112233445566778899aa" },
-  review: null,
-  releasesAt: null,
-});
+/** `workspaces.get` of a workspace in conflict: every object member of the view is present, so the committed shape types them. */
+const workspaceSample = (): WorkspaceView => ({ ...WORKSPACE, state: "conflict", conflict: { files: ["src/login.ts"], target: "master" } });
 
 /** `workspaces.list`: one open workspace refused at its gates, one in conflict whose review runs. */
 const workspacesListSample = (): WorkspacesListAnswer => ({

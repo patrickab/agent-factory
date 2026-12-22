@@ -6,8 +6,9 @@
  * - Its outcome goes to the record: `review` done with one line per finding (`<file>:<line> <severity>: <text>`) and
  *   the verdict by `approvedFrom`; a failed or malformed run, or a thrown error, ends done with verdict `changes` and
  *   one finding saying the review failed. Its cost goes to `costs`, the state back to `open` (`conflict` when markers remain)
- * - A stop (SIGTERM) or a cancel while queued records nothing and keeps the snapshot ref: the job reads interrupted
- *   and the next reader resumes it on the same snapshot; the ref goes once the outcome is recorded
+ * - A stop (SIGTERM) records only its cost, a cancel while queued nothing, and both keep the snapshot ref: the job reads
+ *   interrupted and the next reader resumes it on the same snapshot; the ref goes once the outcome is recorded, or when
+ *   the workspace no longer reviews
  * - Its main runs through `runJob`
  */
 import { join } from "node:path";
@@ -25,7 +26,7 @@ import { errorText } from "../base/util.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 import { runReviewer, verdictEnding, type ReviewerRun } from "../task/reviewer.ts";
 import { approvedFrom } from "../task/state.ts";
-import { reviewDir, reviewJob, reviewSnapshotRef } from "./workspace-review.ts";
+import { dropReviewSnapshot, reviewDir, reviewJob, reviewSnapshotRef } from "./workspace-review.ts";
 import { findWorkspace, restingState, updateWorkspace, type WorkspaceRecord } from "./workspaces.ts";
 
 type ReviewOutcome = { verdict: "approve" | "changes"; findings: string[]; usd: number };
@@ -42,15 +43,17 @@ function outcomeOf(run: ReviewerRun): ReviewOutcome {
   return { verdict: approvedFrom(run.status, run.findings) ? "approve" : "changes", findings: run.findings.map(findingLine), usd };
 }
 
+const reviewerCost = (usd: number): WorkspaceRecord["costs"][number] => ({ role: "reviewer", usd, at: new Date().toISOString() });
+
 /** The review's end in the record, then its snapshot ref deleted; the state goes back to its resting one (`restingState`) unless the workspace was released meanwhile. */
-async function endReview(id: string, outcome: ReviewOutcome): Promise<void> {
-  const { repo } = await updateWorkspace(id, (current) => ({
+async function endReview({ id, repo }: WorkspaceRecord, outcome: ReviewOutcome): Promise<void> {
+  await updateWorkspace(id, (current) => ({
     ...current,
     state: current.state === "reviewing" ? restingState(current.conflict) : current.state,
     review: { state: "done", verdict: outcome.verdict, findings: outcome.findings },
-    costs: [...current.costs, { role: "reviewer", usd: outcome.usd, at: new Date().toISOString() }],
+    costs: [...current.costs, reviewerCost(outcome.usd)],
   }));
-  await git(runCommand, repo, ["update-ref", "-d", reviewSnapshotRef(id)]);
+  await dropReviewSnapshot(repo, id);
 }
 
 /** The reviewer's run on the snapshot; null when stopped. */
@@ -100,18 +103,28 @@ async function main(id: string): Promise<void> {
   let isStopping = false;
   process.on("SIGTERM", () => (isStopping = true));
   const record = await findWorkspace(id);
-  if (record.state !== "reviewing") return;
-  const run = await review(record, () => isStopping);
-  if (run === null || run.status === "aborted") return;
-  await endReview(id, outcomeOf(run));
+  if (record.state !== "reviewing") {
+    await dropReviewSnapshot(record.repo, id);
+    return;
+  }
+  let outcome: ReviewOutcome;
+  try {
+    const run = await review(record, () => isStopping);
+    if (run === null) return;
+    if (run.status === "aborted") {
+      // The resume pays for a second run: the first one's cost is kept.
+      await updateWorkspace(id, (current) => ({ ...current, costs: [...current.costs, reviewerCost(run.usage.cost)] }));
+      return;
+    }
+    outcome = outcomeOf(run);
+  } catch (error) {
+    await endReview(record, failedOutcome(errorText(error)));
+    throw error;
+  }
+  await endReview(record, outcome);
 }
 
 if (import.meta.main) {
   const id = process.argv[2];
-  await runJob(reviewJob, id, async () => {
-    await main(id).catch(async (error: unknown) => {
-      await endReview(id, failedOutcome(errorText(error)));
-      throw error;
-    });
-  });
+  await runJob(reviewJob, id, () => main(id));
 }

@@ -2,8 +2,9 @@
  * Workspaces (contract `workspaces`): the record of an outside agent's long-lived worktree, its store and its open
  * and release. A workspace is set up as a task outside a wave is: its branch forked from the repository's default
  * branch, its folder a pi-slot prepared by the pool and pinned to `{kind: "workspace", id}`, no `.deps` links.
- * - One JSON record per workspace under `<factory home>/workspaces/`, written only under its lock (`updateWorkspace`);
- *   a released one stays on disk, so a second release answers the same
+ * - One JSON record per workspace under `<factory home>/workspaces/`, written only under its lock (`withWorkspace`,
+ *   `updateWorkspace`); a step that must not meet a land or review starting (a release, a sync) holds the lock all along.
+ *   A released one stays on disk, so a second release answers the same
  * - Every release but the one after a landing first commits the worktree's open work onto the branch (a snapshot
  *   commit: also mid rebase nothing is lost), then unpins the slot; the branch goes only when the target holds it all
  * - A released record keeps `landed` when it landed; `listWorkspaces` leaves out both, they hold no worktree
@@ -83,13 +84,21 @@ export async function listWorkspaces(filter: { repo?: string; owner?: string } =
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** `change` applied to the record `id` (exact) under its lock, and written. */
-export async function updateWorkspace(id: string, change: (record: WorkspaceRecord) => WorkspaceRecord): Promise<WorkspaceRecord> {
-  return withRecordLock(id, async () => {
-    const changed = change(await readRecord(id));
+/** `act` on the record `id` (exact), read under its lock that is held until `act` ends; `save` writes a changed record. */
+export async function withWorkspace<T>(
+  id: string,
+  act: (record: WorkspaceRecord, save: (changed: WorkspaceRecord) => Promise<WorkspaceRecord>) => Promise<T>,
+): Promise<T> {
+  const save = async (changed: WorkspaceRecord): Promise<WorkspaceRecord> => {
     await writeAtomic(recordPath(id), JSON.stringify(changed));
     return changed;
-  });
+  };
+  return withRecordLock(id, async () => act(await readRecord(id), save));
+}
+
+/** `change` applied to the record `id` (exact) under its lock, and written. */
+export function updateWorkspace(id: string, change: (record: WorkspaceRecord) => WorkspaceRecord): Promise<WorkspaceRecord> {
+  return withWorkspace(id, (record, save) => save(change(record)));
 }
 
 async function idleDays(repo: string): Promise<number> {
@@ -156,16 +165,18 @@ export async function openWorkspace(input: { repo: string; title: string; owner?
 
 /**
  * Frees the workspace's slot; its open work committed onto its branch first unless it landed. The branch stays while
- * it holds commits its target lacks. Idempotent; refused while it lands.
+ * it holds commits its target lacks. Idempotent; refused while it lands. Under the record's lock: no land starts meanwhile.
  */
 export async function releaseWorkspace(id: string): Promise<WorkspaceRecord> {
-  const record = await findWorkspace(id);
-  if (record.state === "landing") throw new FactoryError("refused", `workspace ${short(record.id)} is landing: release it once the land ended (tasks.wait)`);
-  if (record.path === null) return record;
-  if (record.state !== "landed") await commitOpenWork(record.repo, record.path, record.branch);
-  await unpinSlot(slotOwner(record.id));
-  if (await isHeldByTarget(record)) await git(runCommand, record.repo, ["branch", "-D", record.branch]);
-  return updateWorkspace(record.id, (current) => ({ ...current, path: null, state: current.state === "landed" ? "landed" : "released" }));
+  const { id: exactId } = await findWorkspace(id);
+  return withWorkspace(exactId, async (record, save) => {
+    if (record.state === "landing") throw new FactoryError("refused", `workspace ${short(record.id)} is landing: release it once the land ended (tasks.wait)`);
+    if (record.path === null) return record;
+    if (record.state !== "landed") await commitOpenWork(record.repo, record.path, record.branch);
+    await unpinSlot(slotOwner(record.id));
+    if (await isHeldByTarget(record)) await git(runCommand, record.repo, ["branch", "-D", record.branch]);
+    return save({ ...record, path: null, state: record.state === "landed" ? "landed" : "released" });
+  });
 }
 
 /** The working tree as a commit on the branch's tip, without touching index or files; nothing when it matches the tip. */

@@ -134,10 +134,10 @@ const turnDeps = (id: string, recordClosing: RecordClosing): TurnDeps => ({ canc
 async function dueOrchestratorTurn(fold: WaveFold, states: TaskStates, views: ReadonlyMap<string, TaskView>, callTool: FactoryToolCall, planDocumentOf: PlanDocumentOf, recordClosing: RecordClosing): Promise<TurnJob | null> {
   if (fold.goal === undefined) return null;
   const { fold: now, events } = await readWave(fold.id);
-  // A turn that ended during this look may have moved the stage (blocked the wave): no turn on the look's stale stage.
+  // A turn that ended during this look may have moved the wave: the pickers read the fold of now, and no turn on a stale stage.
   if (now.stage !== fold.stage) return null;
   const deps = turnDeps(fold.id, recordClosing);
-  return questionTurn(fold, views, events, callTool, deps) ?? rulingTurn(fold, views, events, recordClosing) ?? orchestratingTurn(fold, events, planDocumentOf, deps) ?? (await relayTurn(fold, states, events, deps));
+  return questionTurn(now, views, events, callTool, deps) ?? rulingTurn(now, views, events, recordClosing) ?? orchestratingTurn(now, events, planDocumentOf, deps) ?? (await relayTurn(now, states, events, deps));
 }
 
 /**

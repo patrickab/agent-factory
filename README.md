@@ -1,6 +1,6 @@
 # agent-factory
 
-Background coding for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi) works in rounds, gates check them, a passed round lands on the target branch. A **wave** is a planned set of tasks on a branch of its own: each task is reviewed, then how they fit together, and the wave lands as a whole. Agents and hosts reach one core (`src/core.ts`) through the CLI `factory` and the Pi extension. State is plain files; no daemon.
+Background coding for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi) works in rounds, gates check them, a passed round lands on the target branch. A **wave** is a planned set of tasks on a branch of its own: each is reviewed, then how they fit together, and the wave lands as a whole. Agents and hosts reach one core (`src/core.ts`) through the CLI `factory` and the Pi extension. State is plain files.
 
 ## Concepts
 
@@ -47,7 +47,7 @@ Background coding for agents. A **task** is one request in its own git worktree 
 
 ## Target sync
 
-A commit reaches every branch forked from it: each branch merges its source (target → plan central → wave branch → task worktree; a lone task or workspace its `mainBranch`). A task never merges the target directly, so its diff stays its own.
+A commit reaches every branch forked from it; each merges its source (target → plan central → wave branch → task worktree; a lone task or workspace its `mainBranch`). A task never merges the target directly, so its diff stays its own.
 
 - **Gate first**: a target commit syncs once its `targetGate` proof is green; central and wave tips merge ungated
 - **Turn boundaries**: a coder merges at turn ends, never mid-tool; uncommitted work is kept, conflicts leave markers
@@ -55,22 +55,22 @@ A commit reaches every branch forked from it: each branch merges its source (tar
 
 ## Workspaces
 
-An outside agent host (gigachad) keeps a **workspace** per thread: a worktree in a pinned pi-slot on a branch forked from the default branch, set up as a task outside a wave is. It reuses sync, gates, merge and `after_land`; shapes: `WorkspaceView` in `src/answers.ts`.
+An outside agent host (gigachad) keeps a **workspace** per thread: a worktree in a pinned pi-slot on a branch forked from the default branch, set up as a task outside a wave is. It reuses sync, gates, merge and `after_land`: `WorkspaceView` in `src/answers.ts`.
 
-- `open {repo, title, owner?}`: `owner` is an opaque handle; refused with no free pi-slot
-- `sync`: called at the agent's turn boundary, never mid-tool; the factory never touches the worktree. Merges the target's green commits (no rebase, open work kept); markers set state `conflict`, the answer's `conflict` is the event to deliver. A changed lockfile reinstalls the slot's packages before gates
-- `land`: a detached job: the `committer` (read-only, `scout` tier) writes the message from the diff, a task's merge lands one gated commit at most once, then `after_land`, release. A refusal (`lastLand.reason`: `conflict`, `gates`, `empty`, `moved`, `failed`) keeps the work, state `open`
+- `open {repo, title, owner?}`: `owner` an opaque handle; refused with no free pi-slot
+- `sync`: called at the agent's turn boundary, never mid-tool; the factory never touches the worktree. Merges the target's green commits (open work kept); markers set state `conflict`, the answer's `conflict` is the event to deliver. A changed lockfile reinstalls the slot's packages before gates
+- `land`: a detached job: the read-only `committer` (`scout` tier) writes the message from the diff, a task's merge lands one gated commit at most once, `after_land`, release. A refusal (`lastLand.reason` `conflict`, `gates`, `empty`, `moved`, `failed`) keeps the work, state `open`
 - `review`: a detached job; the reviewer judges the diff against `base`
 - `release`: commits open work to the branch, frees the slot; the branch stays while the target lacks its commits
 - Idle expiry: no `workspaces.*` call naming it for `workspaceIdleDays` (repo setting, default 7) releases it at the next `open` or `list`
-- `tasks.wait {workspaces}` waits for a land or review; `get`, `list` and the wait resume an interrupted one
-- Board: `waves.list` answers `workspaces`; the tree shows a `workspace` row each (`VIEWS.md`)
+- `tasks.wait {workspaces}` waits for a land or review; `get`, `list`, the wait resume an interrupted one
+- Board: `waves.list` answers `workspaces`, a `workspace` tree row each (`VIEWS.md`)
 
 ## The supervisor's loop
 
 1. Declare the whole plan: approve its brainstorm plan record (one wave per specification), else `waves.start` per wave with `after`; settle shared interfaces in contracts
 2. Wait: notices arrive in Pi, else `tasks.wait`; decide from the view's `next:` line: answer, correct, retry after fixing the cause, or cancel
-3. At landing read the plan's card and `plans.report`
+3. At landing read the plan's card, `plans.report`
 
 ## `factory.yaml`
 
@@ -88,10 +88,10 @@ The repository's contract with the factory, read from a target-branch commit, `s
 | `protected` | globs the coder must not touch (default `.factory/**`) |
 | `push` | push a landed target upstream (default `true`) |
 | `render_map` | a landing first commits the changed rendered map (default `true`) |
-| `review_preview`, `preview` | the app a reviewer checks live while a task changing a `user_visible` path is reviewed (`start`, `stop`: argv; `ready_timeout_s`); clients only |
+| `review_preview`, `preview` | the app a reviewer checks live while a task changing a `user_visible` path is reviewed (`start`, `stop`: argv; `user_visible`: globs; `ready_timeout_s`, default 300); clients only |
 | `settings` | repo settings (`maxRounds`, `models`, `roles`, `workspaceIdleDays`, ...) under start overrides |
 
-Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails; a failed step reruns once (passing then: `flaky`). Task gate runs get `FACTORY_BASE` and `FACTORY_CHANGED`; every other gate run runs the whole suite.
+Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails; a failed step reruns once (passing then: `flaky`). Task gate runs get `FACTORY_BASE` and `FACTORY_CHANGED` (a file of the changed paths; both or neither); every other gate run runs the whole suite.
 
 ## Install
 

@@ -40,8 +40,7 @@ import { updateTask } from "../wave/wave-update.ts";
 import { taskView } from "../wave/wave-views.ts";
 import { waitForTasks, watchedIds, watchedNothing, watchedTag, watchedWave, type WatchedWorkspaces } from "../wave/wave-wait.ts";
 import { findWorkspace, workspaceView } from "../workspace/workspaces.ts";
-import { resumeLand } from "../workspace/workspace-land.ts";
-import { resumeReview } from "../workspace/workspace-review.ts";
+import { resumeWorkspaceJob } from "../workspace/workspace-land.ts";
 
 /** A text param that must not be empty. */
 function requiredText(action: string, key: string, value: string): string {
@@ -55,8 +54,7 @@ async function watchedWorkspaces(ids: string[], env: RunnerEnv): Promise<Watched
   const exactIds = await Promise.all(ids.map(async (id) => (await findWorkspace(id)).id));
   const read = async (id: string) => {
     const record = await findWorkspace(id);
-    if (record.state === "landing") await resumeLand(record, env);
-    if (record.state === "reviewing") await resumeReview(record, env);
+    await resumeWorkspaceJob(record, env);
     return workspaceView(await findWorkspace(id));
   };
   return { ids: exactIds, read };

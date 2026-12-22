@@ -23,6 +23,10 @@ export const reviewDir = (id: string): string => join(factoryHome(), "workspace-
 /** The ref that keeps the snapshot of the reviewed worktree alive while its review runs. */
 export const reviewSnapshotRef = (id: string): string => `refs/factory/workspace-reviews/${id}`;
 
+export async function dropReviewSnapshot(repo: string, id: string): Promise<void> {
+  await git(runCommand, repo, ["update-ref", "-d", reviewSnapshotRef(id)]);
+}
+
 export const reviewJob: JobKind<WorkspaceRecord> = {
   name: "workspace review",
   runner: join(import.meta.dirname, "workspace-review-runner.ts"),
@@ -45,10 +49,15 @@ export async function startReview(id: string, env: RunnerEnv): Promise<Workspace
     declare: async () => {
       const snapshot = await snapshotCommit(runCommand, record.path!, `chore: the worktree of workspace ${short(record.id)} under review`);
       await git(runCommand, record.repo, ["update-ref", reviewSnapshotRef(record.id), snapshot]);
-      reviewing = await updateWorkspace(record.id, (current) => {
-        requireOpen(current);
-        return { ...current, state: "reviewing", review: { state: "running" } };
-      });
+      try {
+        reviewing = await updateWorkspace(record.id, (current) => {
+          requireOpen(current);
+          return { ...current, state: "reviewing", review: { state: "running" } };
+        });
+      } catch (error) {
+        await dropReviewSnapshot(record.repo, record.id);
+        throw error;
+      }
     },
     discard: async () => {
       await updateWorkspace(record.id, (current) => ({ ...current, state: restingState(current.conflict), review: record.review }));

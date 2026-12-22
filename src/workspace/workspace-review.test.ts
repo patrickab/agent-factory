@@ -3,8 +3,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkspaceView } from "../answers.ts";
 import { callAction } from "../actions/namespaces.ts";
+import { lockHeld } from "../base/lock.ts";
 import { registerRepo } from "../base/settings.ts";
 import { caseDir, git, makeRepo, noted, until, useCoreFixture } from "../task/core-test-kit.ts";
+import { reviewJob } from "./workspace-review.ts";
 import { findWorkspace, updateWorkspace } from "./workspaces.ts";
 
 useCoreFixture();
@@ -88,6 +90,26 @@ test(
 
     expect((await findWorkspace(workspace.id)).state).toBe("conflict");
     await expect(callAction("workspaces.review", { id: workspace.id })).rejects.toThrow();
+  },
+  REVIEW_TEST_TIMEOUT_MS,
+);
+
+test(
+  "a review of a workspace released meanwhile keeps it released and leaves no snapshot ref behind",
+  async () => {
+    const gate = join(caseDir, "review-gate");
+    process.env.FAKE_REVIEW_GATE = gate;
+    const workspace = await workspaceWithOpenWork();
+    await callAction("workspaces.review", { id: workspace.id });
+    await until(() => noted<string>("reviewing").length > 0, REVIEW_TEST_TIMEOUT_MS);
+    expect(git(workspace.path!, "for-each-ref", "refs/factory/workspace-reviews")).not.toBe("");
+
+    await callAction("workspaces.release", { id: workspace.id });
+    writeFileSync(gate, "");
+    await until(async () => !(await lockHeld(reviewJob.files(workspace.id).lock)), REVIEW_TEST_TIMEOUT_MS);
+
+    expect(await findWorkspace(workspace.id)).toMatchObject({ state: "released", path: null });
+    expect(git(workspace.path!, "for-each-ref", "refs/factory/workspace-reviews")).toBe("");
   },
   REVIEW_TEST_TIMEOUT_MS,
 );

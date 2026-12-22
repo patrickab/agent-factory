@@ -459,13 +459,14 @@ describe("mergeTask", () => {
 
     const outcome = await mergeTask(input(worktree, task, config, 1));
 
+    expect(outcome.result).toMatchObject({ kind: "failed", movedEveryAttempt: true });
     expect(mergeData(outcome)).toMatchObject({ ok: false, commit: null, depsSynced: false });
     expect(outcome.gates).toHaveLength(MERGE_ATTEMPTS);
     expect(gitIn(repo(), "log", "--format=%s")).toBe(`${"raced\n".repeat(MERGE_ATTEMPTS)}earlier\nbase`);
     expect(existsSync(join(repo(), "feature.txt"))).toBe(false);
   });
 
-  test("a rebased change holding a file with a stale note ends stale_notes naming it; the target does not move", async () => {
+  test("a rebased change holding a file with a stale note ends stale_notes naming it, unless the input ignores them; the target does not move", async () => {
     writeFileSync(join(repo(), "noted.ts"), "/** Noted. */\nexport const n = 1;\n");
     gitIn(repo(), "add", "-A");
     gitIn(repo(), "commit", "--quiet", "-m", "noted");
@@ -482,6 +483,9 @@ describe("mergeTask", () => {
 
     expect(outcome.result).toEqual({ kind: "stale_notes", files: ["noted.ts"] });
     expect(gitIn(repo(), "rev-parse", "main")).toBe(target);
+
+    const ignoring = await mergeTask({ ...input(worktree, task, noGates), ignoreStaleNotes: true });
+    expect(ignoring.result.kind).toBe("merged");
   });
 
   test("a rebase conflict is aborted and reported with its files, a failing merge gate stops before the merge", async () => {

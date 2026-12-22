@@ -2,17 +2,16 @@
  * The workspaces namespace (contract `workspaces`): an outside agent's long-lived worktree, opened, read, synced,
  * landed, reviewed and released over the CLI and the supervisor's `factory` tool.
  * - Every call naming a workspace moves its `lastActiveAt` first; open and list first release the idle ones
- * - A `landing` or `reviewing` record read by get or list has its job resumed first (`resumeLand`, `resumeReview`):
+ * - A `landing` or `reviewing` record read by get or list has its job resumed first (`resumeWorkspaceJob`):
  *   that is how a job survives a restart
  * - The steps live in `src/workspace/`: the record and its open and release in `workspaces.ts`, one module per job
  */
 import { opt, str } from "@earendil-works/pi-schema";
 import { ANSWER_VERSIONS, type WorkspacesListAnswer } from "../answers.ts";
-import type { RunnerEnv } from "../base/spawn.ts";
 import { short } from "../base/util.ts";
 import { workspaceCard, workspaceSyncCard, workspacesCard } from "../views/cards.ts";
-import { resumeLand, startLand } from "../workspace/workspace-land.ts";
-import { resumeReview, startReview } from "../workspace/workspace-review.ts";
+import { resumeWorkspaceJob, startLand } from "../workspace/workspace-land.ts";
+import { startReview } from "../workspace/workspace-review.ts";
 import { syncWorkspace } from "../workspace/workspace-sync.ts";
 import {
   findWorkspace,
@@ -33,12 +32,6 @@ const OWNER = str({ description: "An opaque handle of the caller (e.g. a thread 
 async function touchWorkspace(id: string): Promise<WorkspaceRecord> {
   const { id: exactId } = await findWorkspace(id);
   return updateWorkspace(exactId, (record) => ({ ...record, lastActiveAt: new Date().toISOString() }));
-}
-
-/** Starts the interrupted job of a `landing` or `reviewing` record again; nothing for any other. */
-async function resumeJob(record: WorkspaceRecord, env: RunnerEnv): Promise<void> {
-  if (record.state === "landing") await resumeLand(record, env);
-  if (record.state === "reviewing") await resumeReview(record, env);
 }
 
 export const WORKSPACES = namespace({
@@ -67,10 +60,10 @@ export const WORKSPACES = namespace({
       summary: "Show one workspace",
       help: "- Answers its WorkspaceView; a land or review interrupted by a restart starts again first",
       params: { id: WORKSPACE_ID },
-      mutates: false,
+      mutates: true,
       run: async (params, { env }) => {
         const record = await touchWorkspace(params.id);
-        await resumeJob(record, env ?? process.env);
+        await resumeWorkspaceJob(record, env ?? process.env);
         return workspaceView(await findWorkspace(record.id));
       },
       view: (workspace) => workspaceCard(workspace, `workspace ${short(workspace.id)} ${workspace.state}`),
@@ -82,12 +75,12 @@ export const WORKSPACES = namespace({
         "- First releases every workspace idle longer than its repository's workspaceIdleDays, its open work committed to its branch",
       ].join("\n"),
       params: { repo: opt(REPO), owner: opt(OWNER) },
-      mutates: false,
+      mutates: true,
       run: async (params, { cwd, env }): Promise<WorkspacesListAnswer> => {
         const repo = params.repo === undefined ? undefined : await primaryOf(params.repo, cwd);
         await releaseIdleWorkspaces();
         const records = await listWorkspaces({ repo, owner: params.owner });
-        for (const record of records) await resumeJob(record, env ?? process.env);
+        for (const record of records) await resumeWorkspaceJob(record, env ?? process.env);
         const workspaces = await Promise.all(records.map(async (record) => workspaceView(await findWorkspace(record.id))));
         return { version: ANSWER_VERSIONS["workspaces.get"], workspaces };
       },

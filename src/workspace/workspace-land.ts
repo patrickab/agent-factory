@@ -9,7 +9,8 @@
  *   its `detail` the way out
  * - At most once: the merge's intent (`<id>.intent.json` under `workspace-lands/`) is written before the target moves;
  *   a resumed job whose target holds that commit finishes the landing and merges nothing
- * - The record stays `landing` until push and hook started, so a runner that dies before is resumed and finishes them
+ * - The record stays `landing` until push and hook started, so a runner that dies before is resumed and finishes them;
+ *   an error after the target holds the intent's commit is no refusal: the record stays `landing` for that resume
  */
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,6 +28,7 @@ import { commitMessageFallback, type CommitMessage } from "../task/commitmsg.ts"
 import { pushLanded, startLandHook } from "../task/land-hook.ts";
 import { mergeTask, saveDeadTaskWork, type MergedTask, type MergeResult } from "../task/merge.ts";
 import type { MergeIntentData } from "../task/state.ts";
+import { resumeReview } from "./workspace-review.ts";
 import { findWorkspace, listWorkspaces, releaseWorkspace, restingState, updateWorkspace, type WorkspaceRecord } from "./workspaces.ts";
 
 type LandOutcome = NonNullable<WorkspaceView["lastLand"]>;
@@ -73,7 +75,7 @@ export async function startLand(id: string, env: RunnerEnv): Promise<WorkspaceRe
 }
 
 /** Starts an interrupted land of a `landing` workspace again; nothing while its job runs. */
-export async function resumeLand(record: WorkspaceRecord, env: RunnerEnv): Promise<void> {
+async function resumeLand(record: WorkspaceRecord, env: RunnerEnv): Promise<void> {
   if (record.state !== "landing") return;
   if ((await readJob(landJob, record.id)).state !== "interrupted") return;
   await mkdir(landsDir(), { recursive: true });
@@ -81,6 +83,12 @@ export async function resumeLand(record: WorkspaceRecord, env: RunnerEnv): Promi
   await startJob(landJob, record.id, { env, cwd: record.repo }).catch((error: unknown) => {
     if (!isBusy(error)) throw error;
   });
+}
+
+/** Starts the interrupted job of a `landing` or `reviewing` record again; nothing for any other. */
+export async function resumeWorkspaceJob(record: WorkspaceRecord, env: RunnerEnv): Promise<void> {
+  if (record.state === "landing") await resumeLand(record, env);
+  if (record.state === "reviewing") await resumeReview(record, env);
 }
 
 /** Records the intent of the land's merge right before the target moves; the resume reads it. */
@@ -105,7 +113,9 @@ export async function landWorkspace(id: string, env: RunnerEnv): Promise<void> {
   } catch (error) {
     // A release that failed after the landing leaves the record `landed`: the runner's log keeps why.
     if ((await findWorkspace(id)).state !== "landing") throw error;
-    await endRefused(id, refusal("failed", `${errorText(error)}; land again once that is fixed`));
+    // The commit is on the target: a refusal would make the next land `empty` and never release the workspace.
+    if ((await landedIntent(record)) !== null) throw error;
+    await endRefused(id, refusal("failed", `${errorText(error)}; land again once that is fixed`), { markersChecked: false });
   }
   await rm(intentPath(id), { force: true });
 }
@@ -186,10 +196,10 @@ async function finishLanding(record: WorkspaceRecord, commit: string, config: Fa
   await releaseWorkspace(record.id);
 }
 
-/** Back to `open` (or `conflict`) with `outcome`; a refusal for other reasons than a conflict found no markers left. */
-async function endRefused(id: string, outcome: Refusal): Promise<void> {
+/** Back to `open` (or `conflict`) with `outcome`; a refusal that checked the markers for other reasons than a conflict found none left. */
+async function endRefused(id: string, outcome: Refusal, { markersChecked = true } = {}): Promise<void> {
   await updateWorkspace(id, (current) => {
-    const conflict = outcome.reason === "conflict" ? current.conflict : null;
+    const conflict = outcome.reason === "conflict" || !markersChecked ? current.conflict : null;
     return { ...current, state: restingState(conflict), conflict, lastLand: outcome };
   });
 }

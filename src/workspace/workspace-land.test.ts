@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkspaceView } from "../answers.ts";
 import { callAction } from "../actions/namespaces.ts";
 import { lockHeld } from "../base/lock.ts";
+import { factoryHome } from "../base/settings.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { git, registeredRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
 import { landJob, recordLandIntent } from "./workspace-land.ts";
@@ -130,6 +131,45 @@ test(
     expect(landed).toMatchObject({ state: "landed", path: null, lastLand: { ok: true, commit } });
     expect(commitCount(repo)).toBe(2);
     expect(git(repo, "rev-parse", "main")).toBe(commit);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+test(
+  "a land resumed whose finishing throws after the target holds the intent's commit stays landing: not refused, its intent kept",
+  async () => {
+    const repo = await registeredRepo();
+    const workspace = await open(repo);
+    const path = workspace.path!;
+    writeFileSync(join(path, "b.txt"), "b\n");
+    git(path, "add", "b.txt");
+    git(path, "commit", "-qm", "feat: add b");
+    const commit = git(path, "rev-parse", "HEAD");
+    git(repo, "merge", "-q", "--ff-only", commit);
+    await updateWorkspace(workspace.id, (record) => ({ ...record, state: "landing" }));
+    // A `before` the repository does not hold: the resume's read of the files at it throws.
+    await recordLandIntent(workspace.id, { commit, before: "0".repeat(40) });
+
+    await callAction("workspaces.get", { id: workspace.id });
+    const ended = await landEnded(workspace.id);
+
+    expect(ended).toMatchObject({ state: "landing", lastLand: null });
+    expect(existsSync(join(factoryHome(), "workspace-lands", `${workspace.id}.intent.json`))).toBe(true);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+test(
+  "a land that failed for another reason than its markers keeps the conflict of a workspace in conflict",
+  async () => {
+    const repo = await registeredRepo();
+    const workspace = await open(repo);
+    const conflict = { files: ["a.txt"], target: "main" };
+    await updateWorkspace(workspace.id, (record) => ({ ...record, state: "conflict", conflict, path: join(workspace.path!, "missing") }));
+
+    const failed = await land(workspace);
+
+    expect(failed).toMatchObject({ state: "conflict", conflict, lastLand: { ok: false, reason: "failed" } });
   },
   TEST_TIMEOUT_MS,
 );
