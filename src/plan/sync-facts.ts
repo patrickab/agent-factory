@@ -14,7 +14,7 @@ import type { WaveFile } from "../wave/wave-record.ts";
 import { git, nulList, worktreeChangedPaths } from "../base/git.ts";
 import { runCommand } from "../base/run.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
-import { readRepository } from "repo-map";
+import { readRepository } from "memory-store/repo-map";
 import { readPlanState } from "./plan-state.ts";
 import { findBrainstorm } from "./brainstorm.ts";
 

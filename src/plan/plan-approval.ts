@@ -19,7 +19,7 @@
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Item } from "memory-store";
-import { noteStates } from "repo-map";
+import { noteStates } from "memory-store/repo-map";
 import { card } from "../base/card.ts";
 import { git, nulList } from "../base/git.ts";
 import { withLock } from "../base/lock.ts";

@@ -27,7 +27,7 @@
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { arr, map, obj, oneOf, opt, str, unknown, type Schema, type Static } from "@earendil-works/pi-schema";
-import { headCommit } from "repo-map";
+import { headCommit } from "memory-store/repo-map";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_MAP_STORE_ENV, readScout } from "../agents/scouts.ts";
 import { AGENT_ROLE_ENV, ROLES, roleTools, type ToolRole } from "../agents/agent-roles.ts";
 import { readThreadRecord } from "../agents/tool-server.ts";

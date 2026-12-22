@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readNote, repoStoreName, writeNote } from "repo-map";
+import { readNote, repoStoreName, writeNote } from "memory-store/repo-map";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "../base/config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "../base/git.ts";
 import { STACK_SUBJECT } from "./launch.ts";

@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readNote, readPage, writeNote, writeOverview, type Author } from "repo-map";
+import { readNote, readPage, writeNote, writeOverview, type Author } from "memory-store/repo-map";
 import { git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { snapshotCommit } from "../base/git.ts";
 import { mapGaps, NO_MAP_GAPS, staleNotes, type MapGaps } from "./map-gaps.ts";

@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { affectedTests, type AffectedTests } from "repo-map";
+import { affectedTests, type AffectedTests } from "memory-store/repo-map";
 import { rerunsTrailer } from "../src/task/gates.ts";
 import { CommandRunner } from "../src/base/run.ts";
 import { SCENARIOS_DIR } from "../src/release.ts";

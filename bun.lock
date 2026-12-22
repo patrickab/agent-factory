@@ -7,8 +7,7 @@
       "dependencies": {
         "@earendil-works/pi-schema": "1.10.0",
         "harness-bridge": "git+ssh://git@github.com/patrickab/harness-bridge.git#b25377301c78e86ac90f260a4c7e5565c95628e4",
-        "memory-store": "github:patrickab/memory-store#fbb9210e5f1fa94f8f095c8eceb555ff279a4559",
-        "repo-map": "github:patrickab/repo-map#0ac8de53159717e30792a3a4f594bb5ef7f6c203",
+        "memory-store": "github:patrickab/memory-store#19e18b845e3d111f3a5979958b233607a27295c1",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.10.0",
@@ -19,7 +18,7 @@
     },
   },
   "overrides": {
-    "memory-store": "github:patrickab/memory-store#fbb9210e5f1fa94f8f095c8eceb555ff279a4559",
+    "memory-store": "github:patrickab/memory-store#19e18b845e3d111f3a5979958b233607a27295c1",
   },
   "packages": {
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.129.0", "", { "dependencies": { "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw=="],
@@ -302,7 +301,7 @@
 
     "media-typer": ["media-typer@1.1.1", "", {}, "sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ=="],
 
-    "memory-store": ["memory-store@github:patrickab/memory-store#fbb9210", { "bin": { "memory-store": "ts/cli/main.ts" } }, "patrickab-memory-store-fbb9210", "sha512-PSVwmcBvAJ+EmHdrTJRG6PQLRRVfZuPupszhjGgQnR1XcEgUP4QUI1EL8V7Yqa+j7m6KNiUpbVjGuGMkt2oN5Q=="],
+    "memory-store": ["memory-store@github:patrickab/memory-store#19e18b8", { "dependencies": { "tree-sitter-wasms": "0.1.13", "web-tree-sitter": "0.25.10" }, "bin": { "memory-store": "ts/cli/main.ts", "repo-map": "ts/repo_map/cli.ts" } }, "patrickab-memory-store-19e18b8", "sha512-lJxrtHkodibfupj5nekSZXSCd6N5kIB+7YWAtyRjHZr8Ba+uqbxy1q+HEhX6pLKAttj+HM2wIMbPE6/JJvpF7w=="],
 
     "merge-descriptors": ["merge-descriptors@2.0.0", "", {}, "sha512-Snk314V5ayFLhp3fkUREub6WtjBfPdCPY1Ln8/8munuLuiYhsABgBVWsozAG+MWMbVEvcdcpbi9R7ww22l9Q3g=="],
 
@@ -357,8 +356,6 @@
     "range-parser": ["range-parser@1.3.0", "", {}, "sha512-hek2mFQpPuI4E1BBKrSto+BU3e3x4xuarsbiwr3+lf7p44juvFMV0XFWQAP3xUyqXA4RrXLIoaSUGbSt056ZMw=="],
 
     "raw-body": ["raw-body@3.0.2", "", { "dependencies": { "bytes": "~3.1.2", "http-errors": "~2.0.1", "iconv-lite": "~0.7.0", "unpipe": "~1.0.0" } }, "sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA=="],
-
-    "repo-map": ["repo-map@github:patrickab/repo-map#0ac8de5", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425", "tree-sitter-wasms": "0.1.13", "web-tree-sitter": "0.25.10" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-0ac8de5", "sha512-ir+KNnOlJFc/X22BoP16VHHCxWzrIi//ua5iTpAtqHtL/4+NSe5I6206pvVyjZsGSElJc2Am+5tybEfb9hroHA=="],
 
     "require-from-string": ["require-from-string@2.0.2", "", {}, "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw=="],
 

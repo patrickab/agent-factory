@@ -28,7 +28,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { isRenderedPath, renderMap, repoStoreName } from "repo-map";
+import { isRenderedPath, renderMap, repoStoreName } from "memory-store/repo-map";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
 import { hookTimeoutMs, loadTaskFiles, type FactoryConfig } from "../base/config.ts";
 import { gateStep, runGates, type GateRecord, type GateRun } from "./gates.ts";

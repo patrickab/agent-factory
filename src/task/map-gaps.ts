@@ -9,7 +9,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { confirmNotes, noteStates, type Author, type DirectoryPath, type StaleReason, type StoreOptions } from "repo-map";
+import { confirmNotes, noteStates, type Author, type DirectoryPath, type StaleReason, type StoreOptions } from "memory-store/repo-map";
 import { pageOrNull } from "../agents/context-map.ts";
 
 /** Extensions of the files a header comment is asked for; markup, docs and data files never. */

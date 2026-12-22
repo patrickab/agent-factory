@@ -14,7 +14,7 @@
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { repoStoreName } from "repo-map";
+import { repoStoreName } from "memory-store/repo-map";
 import { commitMessageFallback, isConventionalTitle, parseCommitMessage } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "../base/config.ts";
 import { initDraft } from "../base/draft.ts";

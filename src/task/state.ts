@@ -8,7 +8,7 @@
  * - Feedback texts are as short as what the coder must act on (thread coders pay per token): the recorded entries
  *   keep the full detail, and a shortened text names where to find it
  */
-import type { StaleReason } from "repo-map";
+import type { StaleReason } from "memory-store/repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
 import type { AgentLaunch, DecisionAsk, Finding, MergeData, MinorFinding, NoteData, RoundTrigger, Settings, State, TaskRole, Timeout, UiCheck, Usage } from "../answers.ts";

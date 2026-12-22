@@ -26,7 +26,7 @@ import {
   type Page,
   type RepositoryIndex,
   type StoreOptions,
-} from "repo-map";
+} from "memory-store/repo-map";
 import type { MapAgentView, MapPartKind, MapViewPart, MapViewRole } from "../answers.ts";
 import { CHARS_PER_TOKEN } from "./agent-contexts.ts";
 import type { AgentRole } from "./agent-roles.ts";

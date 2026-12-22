@@ -19,7 +19,7 @@
 import { realpathSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { repoStoreName } from "repo-map";
+import { repoStoreName } from "memory-store/repo-map";
 import { git, snapshotCommit } from "../base/git.ts";
 import { readJob, startJob, stopJob, type JobKind } from "../base/job.ts";
 import { choice, line, lines, Log, record, StaleEdit, text, type Item } from "memory-store";

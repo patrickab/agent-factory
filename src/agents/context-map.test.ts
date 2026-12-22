@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repoStoreName, writeOverview } from "repo-map";
+import { repoStoreName, writeOverview } from "memory-store/repo-map";
 import { agentMapView, goalMap, taskMap } from "./context-map.ts";
 import { git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 

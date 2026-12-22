@@ -9,7 +9,7 @@
  *   landing (`land-hook.ts`), never on a task branch
  */
 import { join } from "node:path";
-import { isRenderedPath } from "repo-map";
+import { isRenderedPath } from "memory-store/repo-map";
 import { git } from "./git.ts";
 import { timedOut, type Exec } from "./run.ts";
 import { checkSettings } from "./settings.ts";

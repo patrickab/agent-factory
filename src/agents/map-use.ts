@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { choice, line, Log, record } from "memory-store";
-import type { DirectoryState, Overview } from "repo-map";
+import type { DirectoryState, Overview } from "memory-store/repo-map";
 import type { AgentRole } from "./agent-roles.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { ifMissing, writeAtomic } from "../base/util.ts";

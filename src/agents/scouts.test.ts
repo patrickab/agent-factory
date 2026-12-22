@@ -7,7 +7,7 @@ import { scoutTier, sendScout, waitForScout } from "./scouts.ts";
 import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { AgentLaunch, Tier } from "../answers.ts";
 import { FactoryError } from "../base/util.ts";
-import { readPage } from "repo-map";
+import { readPage } from "memory-store/repo-map";
 import { acquireSlot, type SlotLease, type SlotOwner } from "../pool/pi-slots.ts";
 import { createWave } from "../wave/wave-store.ts";
 import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";

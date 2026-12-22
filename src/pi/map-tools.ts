@@ -38,7 +38,7 @@ import {
   type MapViewRequest,
   type Overview,
   type WriteResult,
-} from "repo-map";
+} from "memory-store/repo-map";
 import { directoryOverviewState, recordMapUse, type MapUse, type NoteOutcome } from "../agents/map-use.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
 import { directoryPath, writtenLog } from "../agents/scouts.ts";

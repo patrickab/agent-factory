@@ -2,7 +2,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { headCommit, readNote, readPage } from "repo-map";
+import { headCommit, readNote, readPage } from "memory-store/repo-map";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { caseDir, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import { snapshotCommit } from "../base/git.ts";
