@@ -76,8 +76,28 @@ test("a supervisor write without a brainstorm tool result shows as one line; a u
 test("a view's edit or purge of another session's record is refused and writes nothing", async () => {
   const ideaOfA = await sessionA.logs.idea.add({ title: "of a", text: "" }, "supervisor");
   await expect(viewEdit(SESSION_B, ideaOfA, { text: "by b" })).rejects.toMatchObject({ code: "refused" });
-  await expect(viewCall(SESSION_B, "idea", { op: "purge", id: ideaOfA.id })).rejects.toMatchObject({ code: "refused" });
+  const questionOfA = await sessionA.logs.question.add({ title: "q of a", text: "" }, "supervisor");
+  await expect(viewCall(SESSION_B, "question", { op: "purge", id: questionOfA.id })).rejects.toMatchObject({ code: "refused" });
   expect(await sessionless.logs.idea.get(ideaOfA.id)).toEqual(ideaOfA);
+  expect(await sessionless.logs.question.get(questionOfA.id)).toEqual(questionOfA);
+});
+
+test("a view parks, unparks and purges another session's idea, which stays that session's; nothing else of it changes", async () => {
+  const ideaOfA = await sessionA.logs.idea.add({ title: "of a", text: "" }, "supervisor");
+  const parked = await viewEdit(SESSION_B, ideaOfA, { parked: "yes" });
+  expect(parked.parked).toBe("yes");
+  expect(sessionsOf(parked)).toEqual([SESSION_A]);
+  expect(await turnDiff(SESSION_A)).toContain(ideaOfA.id);
+  await expect(viewEdit(SESSION_B, parked, { parked: "no", text: "by b" })).rejects.toMatchObject({ code: "refused" });
+  const unparked = await viewEdit(SESSION_B, parked, { parked: "no" });
+  expect(unparked.parked).toBe("no");
+  await viewCall(SESSION_B, "idea", { op: "purge", id: ideaOfA.id });
+  expect((await sessionless.logs.idea.state()).map((idea) => idea.id)).not.toContain(ideaOfA.id);
+});
+
+test("a view's purge of another session's plan is refused", async () => {
+  const planOfA = await sessionA.logs.plan.add({ plan_name: "plan-of-a", approved: "no" }, "supervisor");
+  await expect(viewCall(SESSION_B, "plan", { op: "purge", id: planOfA.id })).rejects.toMatchObject({ code: "refused" });
 });
 
 test("a record without sessions is adopted by the first session that edits it in a view", async () => {

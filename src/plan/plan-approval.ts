@@ -470,10 +470,18 @@ export function approvalPlanName(record: string, item: Item | null): string | un
 /** One user op of `brainstorm.call`: the item id it names, the seq it was based on, its data and reason. */
 type UserBrainstormCall = { op: string; id?: string; based_on_seq?: number; data?: Record<string, unknown>; reason?: string };
 
+/** Whether the call only parks, unparks or purges an idea. */
+function isIdeaHousekeeping(record: BrainstormRecordName, call: UserBrainstormCall): boolean {
+  if (record !== "idea") return false;
+  const changedFields = Object.keys(call.data ?? {});
+  return call.op === "purge" || (changedFields.length === 1 && changedFields[0] === "parked");
+}
+
 /**
  * `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification.
  * - `brainstorm` writes as the calling session `context.origin`: an add belongs to it, an edit adopts a record without owner
- * - An edit or purge of a record of another brainstorm session is refused before the write
+ * - An edit or purge of a record of another brainstorm session is refused before the write, except parking, unparking or
+ *   purging an idea (`isIdeaHousekeeping`): the owner clears ideas from any session, and the idea keeps its session
  * - An edit of a specification whose wave takes no new goal is refused before the write
  * - A plan that fails to start after the write keeps the item written; the error says so
  */
@@ -493,7 +501,7 @@ export async function performUserCall(
   if (userOp !== "add") {
     const owners = sessionsOf(await log.get(call.id as string));
     const isOtherSessionRecord = owners.length > 0 && !owners.includes(context.origin);
-    if (isOtherSessionRecord) throw new FactoryError("refused", `brainstorm.call: ${call.id} belongs to another brainstorm session`);
+    if (isOtherSessionRecord && !isIdeaHousekeeping(record, call)) throw new FactoryError("refused", `brainstorm.call: ${call.id} belongs to another brainstorm session`);
   }
   if (record === "specification" && userOp === "edit") await requireSpecificationEditable(brainstorm, call.id as string);
   const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
