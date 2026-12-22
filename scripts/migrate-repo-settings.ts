@@ -6,13 +6,15 @@
  *   (`by` and keys of removed settings are dropped)
  * - Only after the report is written is each file emptied; it stays in place, its existence is the registration
  * - Never edits or commits to a repository: the supervisor commits the blocks
- * - A second run finds only emptied files: it says so and leaves the earlier report alone, so no value is lost
+ * - A second run finds only emptied files: it says so and leaves the earlier report alone, so no value is lost. A run
+ *   that stopped while emptying leaves non-empty files: the rerun appends their sections to the report, never replaces it
  * - A file that is not a YAML map stops the run before anything is written
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { factoryHome, SETTINGS } from "../src/base/settings.ts";
+import { writeAtomic } from "../src/base/util.ts";
 
 const REPORT_NAME = "settings-migration.md";
 
@@ -55,6 +57,8 @@ if (files.every((file) => file.isEmpty)) {
 }
 
 const reportPath = join(factoryHome(), REPORT_NAME);
-await writeFile(reportPath, report(files));
+const earlierReport = existsSync(reportPath) ? await readFile(reportPath, "utf8") : "";
+const pending = files.filter((file) => !file.isEmpty);
+await writeAtomic(reportPath, earlierReport === "" ? report(files) : `${earlierReport}\n${pending.map(repoSection).join("\n")}`);
 for (const file of files) await writeFile(file.path, "");
 console.log(reportPath);

@@ -21,6 +21,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { arr, bool, compile, int, obj, oneOf, opt, type Schema, str, type Validator } from "@earendil-works/pi-schema";
 import { MODEL_ROLES, type ModelRole, type Roles, type SettingsSource, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "../answers.ts";
 import { defaultBranch, piAgentDir, readCommittedFile } from "harness-bridge";
+import { parseFactoryConfig } from "./config.ts";
 import { checked, errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
@@ -266,7 +267,7 @@ export type CommittedSettings = { stored: StoredSettings; source: SettingsSource
 
 /**
  * The `settings` section of `factory.yaml` at the tip of `repo`'s default branch; `{}` without a default branch, the
- * file or the section. Throws `invalid` naming the key when the committed section is wrong.
+ * file or the section. Throws `invalid` naming the key when the committed file is wrong.
  */
 export async function committedSettings(repo: string): Promise<CommittedSettings> {
   const tip = await defaultBranch(repo);
@@ -277,6 +278,7 @@ export async function committedSettings(repo: string): Promise<CommittedSettings
   let parsed: unknown;
   try {
     parsed = Bun.YAML.parse(text);
+    parseFactoryConfig(parsed);
   } catch (error) {
     throw new FactoryError("invalid", `${where}: ${errorText(error)}`);
   }

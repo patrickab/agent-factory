@@ -9,7 +9,7 @@ Background coding for agents. A **task** is one request in its own git worktree 
 | **task** | One request, worktree and branch, driven by a detached runner; role `coder` (default) or `documenter`; outside a wave it merges when its agent ends, unreviewed |
 | **round** | A coder turn; in a wave, then gates and the reviewer; a failed round returns to the coder, up to `maxRounds`; `outputStopTokens` ends it `blocked` |
 | **gates** | The target's `factory.yaml` commands that must pass on exactly the tree that lands |
-| **wave** | Tasks on the branch `<target>-<tag with / as ->`, started by `after`, reviewed and landed by the runner as one commit, task commits under `refs/factory/waves/<tag>-<id>`; a `goal` wave gets an orchestrator writing its tasks |
+| **wave** | Tasks on the branch `<target>-<tag with / as ->`, started by `after`, reviewed and landed by the runner as one commit; a `goal` wave gets an orchestrator writing its tasks |
 | **plan, specification** | A plan is approved in the brainstorm; each specification is one wave's goal, built on the plan's central branch. A multi-repository plan lands once every specification is merged, in builds-on order; a failure stops the rest with a notice |
 | **dependency** | A (repository, merged commit) a wave builds on, read-only at `.deps/<repo dir name>` |
 | **point** | Something noted that no round acted on, `open` or `closed`, kept in the brainstorm |
@@ -46,7 +46,7 @@ Background coding for agents. A **task** is one request in its own git worktree 
 
 ## Target sync
 
-A commit reaches every branch forked from it: each branch merges its source (target → plan central → wave branch → task worktree; a lone task its `mainBranch`), as recorded. A task never merges the target directly, so its diff stays its own.
+A commit reaches every branch forked from it: each branch merges its source (target → plan central → wave branch → task worktree; a lone task its `mainBranch`). A task never merges the target directly, so its diff stays its own.
 
 - **Gate first**: a target commit syncs once its `targetGate` proof is green; a failing proof is told once. Central and wave tips merge ungated
 - **Turn boundaries**: a coder merges at turn ends, never mid-tool; uncommitted work is kept, conflicts leave markers
@@ -123,6 +123,8 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 
 `defaults.yaml`'s `agents` sets the extensions every factory pi loads and per role the extension tools, hidden tools and prompt fragments; `<home>/agents.yaml` replaces each key it sets whole.
 
+New threads also layer `~/.config/agents/place.md` and the repo's committed `.agents/place.md`.
+
 Role files `roles/<role>.role.md` hold a reading role's fixed prompt (Pi and threads share it), its built-in tools (`read`, `grep`, `find`, `ls`: the read-only guard), its served `factory` tools and its `handoff` schema (a thread's typed result).
 
 The **tool server** (one per machine, started on demand, port in `<home>/tool-server/port`) serves a run's token only its granted tools, each call in a child `src/agent-call.ts`. Orchestrator and coder threads resume across turns; others end revoked.
@@ -133,9 +135,9 @@ The **tool server** (one per machine, started on demand, port in `<home>/tool-se
 - The task runner steers the one thread through harness-bridge run hooks: a write outside the worktree is denied, `outputStopTokens` stops the round, and at a run end it syncs the target and runs the round's pipeline (gates, review, merge) as on Pi, then continues the thread or ends
 - Coder tools never write the task log: `ask` and `note` go to the task's tool outbox (`<id>.outbox.jsonl`), which the runner drains at each run end; an ask rests the task until the answer arrives as the next message
 - A task's session file holds only the factory's entries (feedback and state); `<dir>/thread.json` maps the factory session to its engine threads
-- Views, metrics and cost read transcript and usage through harness-bridge on demand (`src/agents/thread-transcript.ts`); no copy is stored; without a reachable engine only the file's entries show
+- Views, metrics and cost read transcript and usage through harness-bridge on demand (`src/agents/thread-transcript.ts`); without a reachable engine only the file's entries show
 
-**Thread supervisor**: a gigachad thread can take the supervisor role over MCP (the Pi supervisor is unchanged).
+**Thread supervisor**: a gigachad thread can take the supervisor role over MCP.
 - CLI-only actions, called by gigachad's pi-host as `factory <action> '<json>' --call`:
   - `grants.issue {role: "supervisor", tools}` answers an unbound grant, `mcpServer` url and header; needs a reachable engine
   - `grants.bind {grant, session}` binds it once to the engine session (`<home>/supervisors/<session>.json`); unbound grants live in the tool server's memory only, so after its restart: issue anew

@@ -86,6 +86,15 @@ test("a committed settings section with an unknown key or a value outside its sc
   }
 });
 
+test("a committed factory.yaml with an unknown top-level key is invalid even when its settings are fine", async () => {
+  const repo = await makeRepo();
+  await writeFile(join(repo, "factory.yaml"), "gatez: []\nsettings:\n  maxRounds: 3\n");
+  git(repo, "commit", "--quiet", "-am", "misspelt key");
+  const error = await committedSettings(repo).then(() => undefined, (caught: unknown) => caught);
+  expect((error as FactoryError).code).toBe("invalid");
+  expect((error as FactoryError).message).toContain("gatez");
+});
+
 test("roleModel: defaults < stored < overrides per name; a coder's tier must be one of its tiers, absent the last", () => {
   const stored: StoredSettings = { models: { small: "s/small", big: "s/big" }, roles: { coder: ["small", "big", "huge"], scout: "big" } };
   const overrides: StoredSettings = { models: { big: "o/big" }, roles: { reviewer: "huge" } };

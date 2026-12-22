@@ -431,8 +431,9 @@ async function threadWorkspace(input: RoleLaunch): Promise<string> {
 
 /**
  * The tool server's `factory` server for one thread start, writing the thread's record as its grant is bound, before
- * the first run. It issues `grant` whatever the places asked of it: the factory's tools are its own. `revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the
- * machine-wide tool server would keep it for the life of its process (runRole revokes its own failures).
+ * the first run. It issues `grant` whatever the places asked of it: the factory's tools are its own.
+ * `revokeUnsettled`: after a failed start, revokes the grant unless it was bound or revoked: the machine-wide tool
+ * server would keep it for the life of its process (runRole revokes its own failures).
  */
 export async function recordingToolServer(grant: { role: string; tools: readonly string[] }, record: ThreadRecord): Promise<{ server: ToolServer; revokeUnsettled(): Promise<void> }> {
   const server = await toolServerFor(grant);
